@@ -35,6 +35,8 @@ pub struct PreviewConfig {
     pub hardware_decoding: bool,
     /// Restarts the trailer at EOF so the popup keeps moving while hovered.
     pub loop_playback: bool,
+    /// Cuts off black rows above and below that are part of the film.
+    pub cut_bars: bool,
     /// Consecutive capture failures tolerated before the source is abandoned.
     pub max_capture_failures: u8,
     /// Explicit `yt-dlp` location for MPV's `ytdl_hook`. [`None`] leaves the
@@ -54,6 +56,7 @@ impl Default for PreviewConfig {
             load_timeout: Duration::from_secs(20),
             hardware_decoding: false,
             loop_playback: true,
+            cut_bars: true,
             max_capture_failures: 5,
             ytdl_path: None,
         }
@@ -455,7 +458,7 @@ fn worker_main(
             }
             continue;
         }
-        match capture_frame(&client, playing) {
+        match capture_frame(&client, playing, config.cut_bars) {
             Ok(frame) => {
                 playing.capture_failures = 0;
                 if is_source_current(&shared, revision) {
@@ -707,6 +710,7 @@ fn without_bars(
 fn capture_frame(
     client: &MpvClient,
     playing: &mut PlayingSource,
+    cut_bars: bool,
 ) -> Result<PreviewFrame, PreviewUnavailableReason> {
     let result = client
         .command_result(&["screenshot-raw", "video", "rgba"])
@@ -714,7 +718,11 @@ fn capture_frame(
     let raw = parse_screenshot(result.as_node()).map_err(PreviewUnavailableReason::InvalidFrame)?;
     let (width, height, rgba) = rotate_rgba(raw.width, raw.height, raw.rgba, playing.rotation)
         .map_err(PreviewUnavailableReason::InvalidFrame)?;
-    let (height, rgba) = without_bars(width, height, rgba, &mut playing.bars);
+    let (height, rgba) = if cut_bars {
+        without_bars(width, height, rgba, &mut playing.bars)
+    } else {
+        (height, rgba)
+    };
     let position = client
         .get_double("time-pos")
         .ok()

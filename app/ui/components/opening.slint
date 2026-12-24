@@ -15,6 +15,9 @@ component Glow inherits Rectangle {
 
 export component Opening inherits Rectangle {
     callback finished;
+    in property <bool> film: false;
+    in property <image> frame;
+    in property <bool> over: false;
     // Where it is, 0 to 1.
     in-out property <float> t: 0;
     animate t { duration: 2100ms; easing: linear; }
@@ -27,13 +30,38 @@ export component Opening inherits Rectangle {
     private property <float> through: pow(root.part(0.66, 1), 3);
     private property <float> gone: root.part(0.78, 1);
 
-    Timer { interval: 60ms; running: root.t == 0; triggered => { root.t = 1; } }
-    Timer { interval: 2180ms; running: true; triggered => { root.finished(); } }
+    // The program is busy for a moment right after its window comes up, and
+    // nothing moves then: it begins once half a second has gone by without a halt.
+    private property <duration> last;
+    private property <int> calm: 0;
+    Timer {
+        interval: 50ms;
+        running: !root.film && root.t == 0;
+        triggered => {
+            root.calm = animation-tick() - root.last > 170ms ? 0 : root.calm + 1;
+            root.last = animation-tick();
+            if (root.calm >= 10) { root.t = 1; }
+        }
+    }
+    Timer { interval: 2180ms; running: !root.film && root.t > 0; triggered => { root.finished(); } }
+    // The film: until it's over, or if none comes at all.
+    Timer { interval: 520ms; running: root.film && root.over; triggered => { root.finished(); } }
+    Timer { interval: 12s; running: root.film && root.frame.width == 0; triggered => { root.finished(); } }
 
-    Rectangle { background: #08080b; opacity: 1 - root.gone * root.gone; }
+    Rectangle { background: root.film ? #000000 : #08080b; opacity: root.film ? (root.over ? 0 : 1) : 1 - root.gone * root.gone; animate opacity { duration: root.film ? 480ms : 0ms; easing: ease-in-out; } }
+    if (root.film) : Image {
+        width: 100%;
+        height: 100%;
+        source: root.frame;
+        image-fit: contain;
+        opacity: root.over ? 0 : 1;
+        transform-scale: root.over ? 1.12 : 1;
+        animate opacity { duration: 380ms; easing: ease-in-out; }
+        animate transform-scale { duration: 480ms; easing: ease-in; }
+    }
     clip: true;
 
-    Rectangle {
+    if (!root.film) : Rectangle {
         opacity: root.out(root.part(0, 0.25)) * (1 - root.gone);
         for glow in [
             { tone: #2f7bff, x: -0.62, y: -0.26, size: 1.7 },
@@ -50,7 +78,7 @@ export component Opening inherits Rectangle {
     }
 
     // The button of glass.
-    Rectangle {
+    if (!root.film) : Rectangle {
         private property <float> grow: 0.72 + 0.28 * root.born + root.through * 11;
         x: (root.width - self.width) / 2;
         y: (root.height - self.height) / 2;

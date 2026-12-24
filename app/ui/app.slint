@@ -218,6 +218,11 @@ export component MainWindow inherits Window {
     callback board-featured-play(string, string);
     callback board-featured-library(string, string);
     private property <bool> opening: true;
+    // A film of the user's own, in place of the app's opening.
+    in-out property <bool> opening-film: false;
+    in-out property <image> opening-frame;
+    in-out property <bool> opening-over: false;
+    callback opening-done();
     callback window-close;
     callback window-minimize;
     callback window-zoom;
@@ -2716,7 +2721,10 @@ export component MainWindow inherits Window {
         // The way in, once each time the app starts.
         if (root.opening) : Opening {
             z: 1900;
-            finished => { root.opening = false; }
+            film: root.opening-film;
+            frame: root.opening-frame;
+            over: root.opening-over;
+            finished => { root.opening = false; root.opening-done(); }
         }
 
         // The window's edges, clockwise from the top.

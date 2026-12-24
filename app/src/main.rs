@@ -60,6 +60,7 @@ pub mod metadata_enrichment;
 mod models;
 mod mpv_integration;
 pub mod network_tools;
+mod opening;
 mod paths;
 mod performance;
 mod playback;
@@ -201,6 +202,7 @@ async fn run_app(
         shell_ready_ms = startup_started.elapsed().as_millis(),
         "Stremio client shell is ready"
     );
+    opening::prepare(&ui);
     if !start_hidden {
         ui.show()?;
     }
@@ -231,6 +233,9 @@ async fn run_app(
             os_media_session,
         )
         .await;
+        if !start_hidden {
+            opening::play(&failure_ui);
+        }
         if let Err(error) = &result {
             tracing::error!(%error, "application startup failed after opening the window");
             if let Some(ui) = failure_ui.upgrade() {
