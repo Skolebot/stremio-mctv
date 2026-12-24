@@ -17,6 +17,41 @@ import { IntegrationsManager } from "../components/integrations_manager.slint";
 import { OperationsManager } from "../components/operations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "../components/hotkey_editor.slint";
 
+// A field for something typed, with its own Save button: the rest of the
+// settings are kept the moment they're changed, this only when you say so.
+component SavedField inherits HorizontalLayout {
+    in property <length> unit: Theme.root-font-size;
+    in-out property <string> text;
+    in property <string> placeholder-text;
+    callback save(string);
+    private property <bool> changed-here: false;
+    private property <bool> just-saved: false;
+    function keep() {
+        root.save(root.text);
+        root.changed-here = false;
+        root.just-saved = true;
+    }
+    spacing: 0.6 * root.unit;
+    Timer { interval: 1800ms; running: root.just-saved; triggered => { root.just-saved = false; } }
+    NativeTextField {
+        width: 16 * root.unit;
+        unit: root.unit;
+        text <=> root.text;
+        placeholder-text: root.placeholder-text;
+        edited => { root.changed-here = true; root.just-saved = false; }
+        accepted => { root.keep(); }
+    }
+    PillButton {
+        width: 5.8 * root.unit;
+        unit: root.unit;
+        label: root.just-saved ? @tr("Saved") : @tr("Save");
+        primary: root.changed-here;
+        accent-color: Tv.accent;
+        enabled: root.changed-here || root.just-saved;
+        clicked => { if (root.changed-here) { root.keep(); } }
+    }
+}
+
 export struct OmniphonyAudioSettings {
     headphones: bool,
     hrir-source: string,
@@ -945,13 +980,12 @@ export component SettingsPage inherits Page {
                     if (root.spatial-audio-mode == "Omniphony 3D" && root.omniphony-audio.headphones && root.omniphony-audio.hrir-source == "sofa") : SettingsOption {
                         unit: root.unit;
                         label: @tr("SOFA HRTF file");
-                        description: @tr("Enter the full path to a local .sofa file and press Enter.");
-                        NativeTextField {
-                            width: 16 * root.unit;
+                        description: @tr("The full path to a local .sofa file.");
+                        SavedField {
                             unit: root.unit;
                             text: root.omniphony-audio.sofa-path;
                             placeholder-text: @tr("Path to .sofa file");
-                            accepted => { root.change-omniphony-string("sofa_path", self.text); }
+                            save(value) => { root.change-omniphony-string("sofa_path", value); }
                         }
                     }
 
@@ -1207,12 +1241,11 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("Head-tracking OSC address");
                         description: @tr("Leave empty to disable tracking. Sensors2OSC typically uses /gamerotationvector.");
-                        NativeTextField {
-                            width: 16 * root.unit;
+                        SavedField {
                             unit: root.unit;
                             text: root.omniphony-audio.tracking-address;
                             placeholder-text: "/gamerotationvector";
-                            accepted => { root.change-omniphony-string("tracking_address", self.text); }
+                            save(value) => { root.change-omniphony-string("tracking_address", value); }
                         }
                     }
 
@@ -1418,12 +1451,11 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: "TheIntroDB API Key";
                         description: @tr("Optional API Key for TheIntroDB Premium.");
-                        NativeTextField {
-                            width: 16 * root.unit;
+                        SavedField {
                             unit: root.unit;
                             text: root.tidb-api-key;
                             placeholder-text: @tr("Leave empty for free tier");
-                            accepted => { root.change-tidb-api-key(self.text); }
+                            save(value) => { root.change-tidb-api-key(value); }
                         }
                     }
                     SettingsOption {
