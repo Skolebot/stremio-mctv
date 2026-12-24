@@ -305,10 +305,21 @@ fn download_verified(url: &str, destination: &Path, expected: &str) -> Result<()
         .timeout(Duration::from_secs(300))
         .build()
         .map_err(|error| io::Error::other(format!("failed to create HTTP client: {error}")))?;
-    let mut response = client
-        .get(url)
-        .send()
-        .and_then(reqwest::blocking::Response::error_for_status)
+    // A server that's full for a moment mustn't cost the whole build.
+    let mut attempt = 1;
+    let answer = loop {
+        let answer = client
+            .get(url)
+            .send()
+            .and_then(reqwest::blocking::Response::error_for_status);
+        if answer.is_ok() || attempt == 5 {
+            break answer;
+        }
+        println!("cargo:warning=The download failed, trying again ({attempt} of 4)");
+        std::thread::sleep(Duration::from_secs(5 * attempt));
+        attempt += 1;
+    };
+    let mut response = answer
         .map_err(|error| io::Error::other(format!("failed to download MPV runtime: {error}")))?;
     let mut file = fs::File::create(&temporary)?;
     io::copy(&mut response, &mut file)?;
