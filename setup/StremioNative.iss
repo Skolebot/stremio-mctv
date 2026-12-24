@@ -43,7 +43,7 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 Name: "startup"; Description: "Start Stremio TV when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
 [InstallDelete]
-; Left by builds that read their look from files.
+; Clears old look files, so nothing stale is left before the new ones go in.
 Type: filesandordirs; Name: "{app}\ui"
 
 [Files]
