@@ -24,6 +24,7 @@ import { ColorInput, ColorPicker } from "components/color_input.slint";
 import { ColorUtils, ParsedColor, CursorSample, SavedGradient } from "components/color_utils.slint";
 import { SeeAllButton, MetaRow, MetaRowPlaceholder } from "components/meta_row.slint";
 import { TrailerHoverPopup } from "components/trailer_popup.slint";
+import { Opening } from "components/opening.slint";
 import { MetaActionButton, MetaLinkChip, MetaLinks, MetaPreview, MetaPreviewPlaceholder } from "components/meta_preview.slint";
 import { AuthPage } from "pages/auth.slint";
 import { BoardPage, BoardSection } from "pages/board.slint";
@@ -216,6 +217,7 @@ export component MainWindow inherits Window {
     in-out property <[FeaturedItem]> board-featured: [];
     callback board-featured-play(string, string);
     callback board-featured-library(string, string);
+    private property <bool> opening: true;
     callback window-close;
     callback window-minimize;
     callback window-zoom;
@@ -2709,6 +2711,12 @@ export component MainWindow inherits Window {
             minimize-window => { root.window-minimize(); }
             zoom-window => { root.window-zoom(); }
             drag-window => { root.window-drag(); }
+        }
+
+        // The way in, once each time the app starts.
+        if (root.opening) : Opening {
+            z: 1900;
+            finished => { root.opening = false; }
         }
 
         // The window's edges, clockwise from the top.

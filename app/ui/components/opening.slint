@@ -1,0 +1,72 @@
+import { Tv } from "cinema.slint";
+
+// The app's own opening: coloured light meets behind a play button of glass,
+// and the way in leads through it. Under two seconds, while Home gets ready
+// behind it; a click or a key skips the rest.
+component Glow inherits Rectangle {
+    in property <color> tone;
+    in property <length> size;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+// (It ends at the box's corners; the circle's edge is at 70 % of that.)
+    background: @radial-gradient(circle, root.tone.with-alpha(0.8) 0%, root.tone.with-alpha(0.7) 10%, root.tone.with-alpha(0.53) 20%, root.tone.with-alpha(0.35) 30%, root.tone.with-alpha(0.2) 40%, root.tone.with-alpha(0.09) 50%, root.tone.with-alpha(0.028) 60%, root.tone.with-alpha(0) 69%, root.tone.with-alpha(0) 100%);
+}
+
+export component Opening inherits Rectangle {
+    callback finished;
+    // Where it is, 0 to 1.
+    in-out property <float> t: 0;
+    animate t { duration: 2100ms; easing: linear; }
+    private property <length> s: min(root.width, root.height);
+    pure function part(from: float, to: float) -> float { return clamp((root.t - from) / (to - from), 0, 1); }
+    pure function out(x: float) -> float { return 1 - pow(1 - x, 3); }
+    pure function both(x: float) -> float { return x < 0.5 ? 4 * x * x * x : 1 - pow(-2 * x + 2, 3) / 2; }
+    private property <float> meet: root.both(root.part(0, 0.56));
+    private property <float> born: root.out(root.part(0.1, 0.5));
+    private property <float> through: pow(root.part(0.66, 1), 3);
+    private property <float> gone: root.part(0.78, 1);
+
+    Timer { interval: 60ms; running: root.t == 0; triggered => { root.t = 1; } }
+    Timer { interval: 2180ms; running: true; triggered => { root.finished(); } }
+
+    Rectangle { background: #08080b; opacity: 1 - root.gone * root.gone; }
+    clip: true;
+
+    Rectangle {
+        opacity: root.out(root.part(0, 0.25)) * (1 - root.gone);
+        for glow in [
+            { tone: #2f7bff, x: -0.62, y: -0.26, size: 1.7 },
+            { tone: #ff3d8b, x: 0.58, y: -0.34, size: 1.55 },
+            { tone: #ff9a2e, x: 0.3, y: 0.5, size: 1.5 },
+            { tone: #1fd6c4, x: -0.42, y: 0.46, size: 1.35 },
+        ] : Glow {
+            private property <float> away: 0.3 + 0.7 * (1 - root.meet) + root.through * 1.6;
+            tone: glow.tone;
+            size: root.s * glow.size * (0.75 + 0.25 * root.meet + root.through * 1.4);
+            x: (root.width - self.width) / 2 + root.s * glow.x * self.away;
+            y: (root.height - self.height) / 2 + root.s * glow.y * self.away;
+        }
+    }
+
+    // The button of glass.
+    Rectangle {
+        private property <float> grow: 0.72 + 0.28 * root.born + root.through * 11;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        width: root.s * 0.2 * self.grow;
+        height: self.width;
+        opacity: root.born * (1 - root.part(0.8, 0.97));
+        // (A play button's middle is a little left of its box.)
+        Path {
+            x: parent.width * 0.05;
+            viewbox-width: 100;
+            viewbox-height: 100;
+            commands: "M 22 16 Q 22 4 33 10 L 88 42 Q 98 48 88 56 L 33 90 Q 22 96 22 84 Z";
+            fill: @linear-gradient(118deg + 50deg * root.meet, #ffffff 0%, #ffffffd9 34%, #ffffff94 62%, #ffffffe6 100%);
+            stroke: #ffffffb3;
+            stroke-width: max(1px, parent.width * 0.008);
+        }
+    }
+    TouchArea { clicked => { root.finished(); } }
+}
