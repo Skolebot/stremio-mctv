@@ -42,6 +42,10 @@ VersionInfoProductVersion={#AppVersion}
 Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 Name: "startup"; Description: "Start Stremio TV when I sign in"; GroupDescription: "Startup:"; Flags: unchecked
 
+[InstallDelete]
+; Left by builds that read their look from files.
+Type: filesandordirs; Name: "{app}\ui"
+
 [Files]
 Source: "{#BuildRoot}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildRoot}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion

@@ -65,6 +65,21 @@ pub(crate) fn project_stream_selection_views(
                 )),
                 score_summary: score_summary.into(),
                 filtered: link.filtered,
+                state: link.source.state as i32,
+                resolution: link.source.resolution.into(),
+                quality: link.source.quality.into(),
+                stars: link.source.stars.map_or(-1, i32::from),
+                badges: ModelRc::new(slint::VecModel::from(
+                    link.source
+                        .badges
+                        .into_iter()
+                        .map(Into::into)
+                        .collect::<Vec<slint::SharedString>>(),
+                )),
+                facts: link.source.facts.join("  ·  ").into(),
+                note: link.source.note.into(),
+                in_library: link.source.in_library,
+                plain: link.source.plain,
             }
         })
         .collect();

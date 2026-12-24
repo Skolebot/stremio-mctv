@@ -50,6 +50,7 @@ pub struct StreamSelectionView {
     pub score: i32,
     pub score_reasons: Vec<String>,
     pub filtered: bool,
+    pub source: crate::stream_badges::Source,
 }
 
 #[derive(Clone)]
@@ -243,6 +244,12 @@ impl PlaybackSelections {
                                 .unwrap_or("Addon")
                                 .to_owned()
                         }),
+                    source: crate::stream_badges::read(
+                        &name,
+                        &description,
+                        stream.behavior_hints.filename.as_deref().unwrap_or_default(),
+                        size_bytes,
+                    ),
                     score: 0,
                     score_reasons: Vec::new(),
                     filtered: false,
