@@ -1683,10 +1683,8 @@ export component MainWindow inherits Window {
                         catalog-changed(c) => { discover-catalog-changed(c); }
                         genre-changed(g) => { discover-genre-changed(g); }
                         item-selected(id, media-type, video-id) => {
-                            discover-item-selected(id, media-type, video-id);
-                        }
-                        item-activated(id, media-type, video-id) => {
-                            discover-item-activated(id, media-type, video-id);
+                            // Straight to its page, as from Home.
+                            board-item-selected(id, media-type, video-id);
                         }
                         load-next-page => { discover-load-next-page(); }
                         extra-changed(name, value) => { discover-extra-changed(name, value); }

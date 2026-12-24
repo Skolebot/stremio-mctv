@@ -478,9 +478,7 @@ pub fn sync(
     }
 
     let metrics = crate::models::media_grid_metrics(ui);
-    // The official Discover route reserves a fixed 29rem metadata preview on
-    // desktop. Account for that drawer when chunking the virtualized grid.
-    let columns = metrics.columns.saturating_sub(2).max(4);
+    let columns = metrics.columns.max(4);
 
     // Compute active filters
     let active_type_raw = discover
