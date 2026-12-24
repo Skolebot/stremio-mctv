@@ -17,8 +17,8 @@ use tokio::task::JoinHandle;
 
 use crate::{MainWindow, tray};
 
-const REPOSITORY_OWNER: &str = "perpetus";
-const REPOSITORY_NAME: &str = "stremio-native";
+const REPOSITORY_OWNER: &str = "Skolebot";
+const REPOSITORY_NAME: &str = "stremio-mctv";
 #[cfg(target_os = "windows")]
 const WINDOWS_ASSET_IDENTIFIER: &str = "stremio-native";
 #[cfg(target_os = "windows")]

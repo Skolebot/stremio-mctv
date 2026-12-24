@@ -3,6 +3,11 @@ use slint::winit_030::winit;
 
 #[cfg(target_os = "windows")]
 pub fn apply(window: &winit::window::Window) -> bool {
+    use winit::platform::windows::{CornerPreference, WindowExtWindows};
+
+    // No Windows frame, but still its shadow and round corners.
+    window.set_undecorated_shadow(true);
+    window.set_corner_preference(CornerPreference::Round);
     apply_windows_caption(window)
 }
 
@@ -91,7 +96,7 @@ const fn colorref(red: u32, green: u32, blue: u32) -> u32 {
 /// The installer's Start Menu shortcut must carry the same id for Windows to
 /// resolve the friendly name and icon shown in the media overlay.
 #[cfg(target_os = "windows")]
-const APP_USER_MODEL_ID: &str = "com.stremio.native";
+const APP_USER_MODEL_ID: &str = "com.skolebot.stremio-mctv";
 
 /// Give the process an explicit AppUserModelID. Windows keys the media overlay's
 /// app identity off this, not the executable's version info, so without it the

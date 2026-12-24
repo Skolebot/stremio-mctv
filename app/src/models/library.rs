@@ -483,6 +483,7 @@ pub fn sync<F: LibraryFilter>(
                         video_id: video_id.clone(),
                     })
                 }),
+                ..Default::default()
             });
         }
         visible_items

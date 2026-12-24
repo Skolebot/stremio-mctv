@@ -77,6 +77,7 @@ mod theme_studio;
 mod thumbnail_preview;
 mod tray;
 mod window_events;
+mod window_controls;
 mod window_hooks;
 mod window_style;
 
@@ -541,6 +542,7 @@ async fn finish_startup(
             }
         });
     }
+    window_controls::setup(&ui);
     ui.on_request_poster(|url| image_cache::request_image(url.as_str()));
 
     {

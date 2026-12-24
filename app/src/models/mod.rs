@@ -399,6 +399,7 @@ pub(crate) fn catalog_media_card(item: &MetaItemPreview) -> MediaCardItem {
         progress_value: 0.0,
         new_videos: 0,
         can_play: false,
+        ..Default::default()
     }
 }
 
@@ -494,6 +495,7 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, urls: &[String]) -> u
     let mut updated = 0;
 
     updated += patch_cards(&ui.get_board_continue_watching(), &images);
+    updated += patch_featured(&ui.get_board_featured(), &images);
     let sections = ui.get_board_sections();
     for index in 0..sections.row_count() {
         if let Some(section) = sections.row_data(index) {
@@ -592,11 +594,44 @@ fn patch_cards(model: &ModelRc<MediaCardItem>, images: &HashMap<&str, slint::Ima
         let Some(mut card) = model.row_data(index) else {
             continue;
         };
-        let Some(poster) = images.get(card.poster_url.as_str()) else {
+        let poster = images.get(card.poster_url.as_str());
+        let backdrop = images.get(card.backdrop_url.as_str());
+        if poster.is_none() && backdrop.is_none() {
+            continue;
+        }
+        if let Some(poster) = poster {
+            card.poster = poster.clone();
+        }
+        if let Some(backdrop) = backdrop {
+            card.backdrop = backdrop.clone();
+        }
+        model.set_row_data(index, card);
+        updated += 1;
+    }
+    updated
+}
+
+fn patch_featured(
+    model: &ModelRc<crate::FeaturedItem>,
+    images: &HashMap<&str, slint::Image>,
+) -> usize {
+    let mut updated = 0;
+    for index in 0..model.row_count() {
+        let Some(mut item) = model.row_data(index) else {
             continue;
         };
-        card.poster = poster.clone();
-        model.set_row_data(index, card);
+        let backdrop = images.get(item.backdrop_url.as_str());
+        let logo = images.get(item.logo_url.as_str());
+        if backdrop.is_none() && logo.is_none() {
+            continue;
+        }
+        if let Some(backdrop) = backdrop {
+            item.backdrop = backdrop.clone();
+        }
+        if let Some(logo) = logo {
+            item.logo = logo.clone();
+        }
+        model.set_row_data(index, item);
         updated += 1;
     }
     updated

@@ -1,6 +1,6 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "theme.slint";
-import { Sidebar } from "components/sidebar.slint";
+import { TvSidebar, TvTitleBar, TvEdges, FeaturedItem, Tv } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
 import { SearchBox, SearchSuggestion } from "components/search.slint";
 import { ButtonSurface, MenuButton, PillButton, IconAction, IconActionPair } from "components/button.slint";
@@ -92,7 +92,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, SearchSuggestion, DownloadItem, HotkeyItem }
+export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, SearchSuggestion, DownloadItem, HotkeyItem }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -102,7 +102,7 @@ export { CrashDialog } from "crash_dialog.slint";
 
 export component AppTray inherits SystemTrayIcon {
     icon: @image-url("assets/images/app_icon.png");
-    title: "Stremio";
+    title: "Stremio TV";
     tooltip: "Stremio";
 
     in property <string> version: "";
@@ -177,7 +177,8 @@ export component AppTray inherits SystemTrayIcon {
 }
 
 export component MainWindow inherits Window {
-    title: "Stremio";
+    no-frame: true;
+    title: "Stremio TV";
     icon: @image-url("assets/images/app_icon.png");
     preferred-width: 1280px;
     preferred-height: 720px;
@@ -206,6 +207,18 @@ export component MainWindow inherits Window {
     in-out property <string> event-modal-addon-name: "";
     in-out property <string> event-modal-addon-manifest-url: "";
     in-out property <string> event-modal-external-url: "";
+    in-out property <[FeaturedItem]> board-featured: [];
+    callback board-featured-play(string, string);
+    callback board-featured-library(string, string);
+    callback window-close;
+    callback window-minimize;
+    callback window-zoom;
+    callback window-drag;
+    callback window-resize(int);
+    // Pages without the sidebar get a slim bar with the window's buttons.
+    private property <length> title-strip: root.is-fullscreen || root.player-pip-active
+        || (!root.show-auth-page && !root.effective-show-details && !root.effective-show-player)
+        ? 0px : 34 * root.ui-unit / 14;
     callback event-dismiss(string);
     callback event-action(string, string);
 
@@ -939,6 +952,7 @@ export component MainWindow inherits Window {
     callback board-see-all-continue-watching();
     callback board-see-all-clicked(int);
     callback board-catalog-visible(int);
+    callback board-catalog-retry(int);
     callback board-dismiss-server-warning();
     callback board-reload-server();
     callback board-open-server-settings();
@@ -1224,15 +1238,16 @@ export component MainWindow inherits Window {
             width: 100%;
             height: 100%;
             visible: !root.effective-show-player;
-            background: root.show-auth-page ? Theme.background : Theme.main-gradient;
+            background: root.show-auth-page ? Theme.background : Tv.page;
 
             Rectangle {
                 width: 100%;
                 height: 100%;
 
         if (root.show-auth-page) : AuthPage {
+            y: root.title-strip;
             width: 100%;
-            height: 100%;
+            height: parent.height - root.title-strip;
             unit: root.ui-unit;
             error-message: root.debug-preview-enabled && root.debug-preview-page == -1
                 ? (root.debug-preview-state == "auth-error" ? "The email or password is incorrect." : "")
@@ -1264,7 +1279,8 @@ export component MainWindow inherits Window {
 
             // Official horizontal navigation bar.
             Rectangle {
-                height: 5.5 * root.ui-unit;
+                height: 0px;
+                clip: true;
                 visible: !root.effective-show-details;
                 background: transparent;
                 z: 100;
@@ -1410,183 +1426,6 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if (root.profile-menu-open) : Rectangle {
-                    x: 0px;
-                    y: 0px;
-                    width: root.width;
-                    height: root.height;
-                    background: transparent;
-                    z: 190;
-
-                    TouchArea {
-                        clicked => { root.profile-menu-open = false; }
-                    }
-                }
-
-                if (root.profile-menu-open) : Rectangle {
-                    x: parent.width - 23 * root.ui-unit;
-                    y: 6.5 * root.ui-unit;
-                    width: 22 * root.ui-unit;
-                    height: layout.preferred-height;
-                    border-radius: 0.75 * root.ui-unit;
-                    background: Theme.modal-background;
-                    clip: true;
-                    z: 200;
-
-                    layout := VerticalLayout {
-                        spacing: 0px;
-
-                        HorizontalLayout {
-                            height: 7 * root.ui-unit;
-                            padding-left: root.ui-unit;
-                            padding-right: root.ui-unit;
-                            spacing: root.ui-unit;
-                            alignment: start;
-
-                            Rectangle {
-                                width: 4 * root.ui-unit;
-                                height: 4 * root.ui-unit;
-                                border-radius: self.width / 2;
-                                background: Theme.text-primary;
-                                clip: true;
-                                y: (parent.height - self.height) / 2;
-
-                                if (username == "" || username == "Guest") : Image {
-                                    source: anonymous-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                                if (username != "" && username != "Guest" && has-avatar-image) : Image {
-                                    source: avatar-image;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                                if (username != "" && username != "Guest" && !has-avatar-image) : Image {
-                                    source: default-avatar-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 0.5 * root.ui-unit;
-                                Text {
-                                    text: username == "" || username == "Guest" ? @tr("ANONYMOUS_USER" => "Anonymous user") : username;
-                                    color: Theme.text-primary;
-                                    font-size: root.ui-unit;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: username == "" || username == "Guest" ? @tr("Log in / Sign up") : @tr("LOG_OUT" => "Log out");
-                                    color: Theme.accent;
-                                    font-size: 0.9 * root.ui-unit;
-                                    font-weight: 600;
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.profile-menu-open = false;
-                                            if (username == "" || username == "Guest") {
-                                                username = "";
-                                            } else {
-                                                root.logout();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode");
-                            show-icon: true;
-                            icon-source: root.is-fullscreen ? @image-url("assets/images/icons/minimize.svg") : @image-url("assets/images/icons/maximize.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.toggle-fullscreen();
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("SETTINGS" => "Settings");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/settings.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.tab-changed(4);
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("ADDONS" => "Addons");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/addons.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.tab-changed(3);
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet link");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/magnet-link.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.play-url-magnet-from-clipboard();
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("HELP_FEEDBACK" => "Help & Feedback");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/help.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://stremio.zendesk.com/");
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("TERMS_OF_SERVICE" => "Terms of Service");
-                            show-icon: false;
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/tos");
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("PRIVACY_POLICY" => "Privacy Policy");
-                            show-icon: false;
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/privacy");
-                            }
-                        }
-                        if (username != "" && username != "Guest") : MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("USER_PANEL" => "User Panel");
-                            show-icon: false;
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/acc-settings");
-                            }
-                        }
-                    }
-                }
             }
 
             if (root.settings-update-state == 2 && !root.updater-banner-dismissed) : Rectangle {
@@ -1634,23 +1473,14 @@ export component MainWindow inherits Window {
                 padding: 0;
                 vertical-stretch: 1;
 
-                Sidebar {
+                TvSidebar {
+                    z: 5;
                     unit: root.ui-unit;
-                    visible: !root.effective-show-details
-                        && (root.home-layout-preset == "Side Rail" || root.home-layout-preset == "Classic Home");
                     active-tab: root.effective-active-tab;
-                    server-status: server-status;
-                    username: username;
-                    avatar-letter: avatar-letter;
-                    
-                    board-icon: board-icon;
-                    discover-icon: discover-icon;
-                    library-icon: library-icon;
-                    calendar-icon: calendar-icon;
-                    addons-icon: addons-icon;
-                    settings-icon: settings-icon;
-                    logout-icon: logout-icon;
-
+                    username: username == "Guest" ? "" : username;
+                    initial: avatar-letter;
+                    query <=> root.search-query;
+                    suggestions: root.search-suggestions;
                     change-tab(tab) => {
                         root.theme-studio-open = false;
                         if (tab == 4) {
@@ -1660,7 +1490,21 @@ export component MainWindow inherits Window {
                         }
                         root.tab-changed(tab);
                     }
-                    logout => { logout(); }
+                    search-edited(value) => {
+                        global-search-edited(value);
+                        if (root.effective-active-tab == 1 || root.effective-active-tab >= 8) {
+                            discover-search-changed(value);
+                        } else if (root.effective-active-tab == 2) {
+                            library-search-changed(value);
+                        }
+                    }
+                    search-accepted(value) => { if (value != "") { global-search-submitted(value); } }
+                    suggestion-selected(_id, _media-type, title) => { root.global-search-suggestion-selected(title); }
+                    profile-clicked => { root.profile-menu-open = !root.profile-menu-open; }
+                    close-window => { root.window-close(); }
+                    minimize-window => { root.window-minimize(); }
+                    zoom-window => { root.window-zoom(); }
+                    drag-window => { root.window-drag(); }
                 }
 
                 // Inner content area
@@ -1680,6 +1524,9 @@ export component MainWindow inherits Window {
                                 || root.debug-preview-state == "loading"
                                 || root.debug-preview-state == "catalogs-only")
                             ? [] : board-continue-watching;
+                        featured: root.board-featured;
+                        featured-play(id, media-type) => { root.board-featured-play(id, media-type); }
+                        featured-library(id, media-type) => { root.board-featured-library(id, media-type); }
                         sections: root.debug-preview-enabled && root.debug-preview-page == 0
                             && (root.debug-preview-state == "empty"
                                 || root.debug-preview-state == "loading"
@@ -1702,6 +1549,7 @@ export component MainWindow inherits Window {
                         }
                         see-all-clicked(index) => { board-see-all-clicked(index); }
                         catalog-visible(index) => { board-catalog-visible(index); }
+                        catalog-retry(index) => { root.board-catalog-retry(index); }
                         dismiss-server-warning => { board-dismiss-server-warning(); }
                         reload-server => { board-reload-server(); }
                         open-server-settings => { board-open-server-settings(); }
@@ -2236,9 +2084,9 @@ export component MainWindow inherits Window {
 
         if (root.effective-show-details) : DetailsPage {
             x: 0px;
-            y: 0px;
+            y: root.title-strip;
             width: 100%;
-            height: 100%;
+            height: parent.height - root.title-strip;
             z: 500;
             unit: root.ui-unit;
             item-title: root.debug-preview-enabled && root.debug-preview-page == 7
@@ -2403,8 +2251,9 @@ export component MainWindow inherits Window {
         }
 
         if (root.effective-show-player) : PlayerPage {
+            y: root.title-strip;
             width: 100%;
-            height: 100%;
+            height: parent.height - root.title-strip;
             z: 1000;
             
             item-title: player-title;
@@ -2595,6 +2444,202 @@ export component MainWindow inherits Window {
                     app-shortcuts.focus();
                 }
             }
+        }
+
+                if (root.profile-menu-open) : Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: root.width;
+                    height: root.height;
+                    background: transparent;
+                    z: 190;
+
+                    TouchArea {
+                        clicked => { root.profile-menu-open = false; }
+                    }
+                }
+
+                if (root.profile-menu-open) : Rectangle {
+                    x: 0.85 * root.ui-unit;
+                    y: root.height - self.height - 4.3 * root.ui-unit;
+                    width: 22 * root.ui-unit;
+                    height: layout.preferred-height;
+                    border-radius: 0.75 * root.ui-unit;
+                    background: #2c2c2e;
+                    clip: true;
+                    z: 200;
+
+                    layout := VerticalLayout {
+                        spacing: 0px;
+
+                        HorizontalLayout {
+                            height: 7 * root.ui-unit;
+                            padding-left: root.ui-unit;
+                            padding-right: root.ui-unit;
+                            spacing: root.ui-unit;
+                            alignment: start;
+
+                            Rectangle {
+                                width: 4 * root.ui-unit;
+                                height: 4 * root.ui-unit;
+                                border-radius: self.width / 2;
+                                background: Theme.text-primary;
+                                clip: true;
+                                y: (parent.height - self.height) / 2;
+
+                                if (username == "" || username == "Guest") : Image {
+                                    source: anonymous-icon;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    image-fit: cover;
+                                }
+                                if (username != "" && username != "Guest" && has-avatar-image) : Image {
+                                    source: avatar-image;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    image-fit: cover;
+                                }
+                                if (username != "" && username != "Guest" && !has-avatar-image) : Image {
+                                    source: default-avatar-icon;
+                                    width: parent.width;
+                                    height: parent.height;
+                                    image-fit: cover;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 0.5 * root.ui-unit;
+                                Text {
+                                    text: username == "" || username == "Guest" ? @tr("ANONYMOUS_USER" => "Anonymous user") : username;
+                                    color: Theme.text-primary;
+                                    font-size: root.ui-unit;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: username == "" || username == "Guest" ? @tr("Log in / Sign up") : @tr("LOG_OUT" => "Log out");
+                                    color: Theme.accent;
+                                    font-size: 0.9 * root.ui-unit;
+                                    font-weight: 600;
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.profile-menu-open = false;
+                                            if (username == "" || username == "Guest") {
+                                                username = "";
+                                            } else {
+                                                root.logout();
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.overlay; }
+
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode");
+                            show-icon: true;
+                            icon-source: root.is-fullscreen ? @image-url("assets/images/icons/minimize.svg") : @image-url("assets/images/icons/maximize.svg");
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.toggle-fullscreen();
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.overlay; }
+
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("SETTINGS" => "Settings");
+                            show-icon: true;
+                            icon-source: @image-url("assets/images/icons/settings.svg");
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.tab-changed(4);
+                            }
+                        }
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("ADDONS" => "Addons");
+                            show-icon: true;
+                            icon-source: @image-url("assets/images/icons/addons.svg");
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.tab-changed(3);
+                            }
+                        }
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet link");
+                            show-icon: true;
+                            icon-source: @image-url("assets/images/icons/magnet-link.svg");
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.play-url-magnet-from-clipboard();
+                            }
+                        }
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("HELP_FEEDBACK" => "Help & Feedback");
+                            show-icon: true;
+                            icon-source: @image-url("assets/images/icons/help.svg");
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.open-external-url("https://stremio.zendesk.com/");
+                            }
+                        }
+
+                        Rectangle { height: 1px; background: Theme.overlay; }
+
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("TERMS_OF_SERVICE" => "Terms of Service");
+                            show-icon: false;
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.open-external-url("https://www.stremio.com/tos");
+                            }
+                        }
+                        MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("PRIVACY_POLICY" => "Privacy Policy");
+                            show-icon: false;
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.open-external-url("https://www.stremio.com/privacy");
+                            }
+                        }
+                        if (username != "" && username != "Guest") : MenuButton {
+                            unit: root.ui-unit;
+                            label: @tr("USER_PANEL" => "User Panel");
+                            show-icon: false;
+                            clicked => {
+                                root.profile-menu-open = false;
+                                root.open-external-url("https://www.stremio.com/acc-settings");
+                            }
+                        }
+                    }
+                }
+
+        if (root.title-strip > 0px) : TvTitleBar {
+            y: 0px;
+            z: 2000;
+            height: root.title-strip;
+            unit: root.ui-unit;
+            background: root.effective-show-player ? #000000 : Tv.page;
+            close-window => { root.window-close(); }
+            minimize-window => { root.window-minimize(); }
+            zoom-window => { root.window-zoom(); }
+            drag-window => { root.window-drag(); }
+        }
+
+        // The window's edges, clockwise from the top.
+        if (!root.is-fullscreen) : TvEdges {
+            z: 2001;
+            resize(edge) => { root.window-resize(edge); }
         }
 
         if (root.hotkey-editor-open) : HotkeyEditor {

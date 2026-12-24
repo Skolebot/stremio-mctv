@@ -12,8 +12,8 @@ use tokio::{
     time::timeout,
 };
 
-const INSTANCE_ADDRESS: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 35_984);
-const PROTOCOL_MAGIC: &str = "STREMIO_NATIVE/1";
+const INSTANCE_ADDRESS: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 35_994);
+const PROTOCOL_MAGIC: &str = "STREMIO_MCTV/1";
 const MAX_COMMAND_BYTES: usize = 16 * 1024;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

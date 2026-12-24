@@ -1,3 +1,5 @@
+> **Stremio TV** is a changed version of [Stremio Native](https://github.com/stremio-native/stremio-native) (GPL-3.0), started in December 2026: a sidebar, banner and rows in the style of a Mac's TV app. It installs beside the original and keeps its own data. Not affiliated with Stremio or Apple.
+
 # <img src="app/assets/app.ico" width="36" align="center" /> Stremio Native
 
 ### A faster, lighter desktop client for Stremio — built from scratch in Rust.

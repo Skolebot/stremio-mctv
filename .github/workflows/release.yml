@@ -1,9 +1,18 @@
-name: Desktop release builds
+
+name: Build Stremio TV for Windows
 
 on:
   workflow_dispatch:
   push:
-    tags: ["v*"]
+    branches: ["apple-tv"]
+    paths-ignore: ["**.md"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -13,9 +22,9 @@ env:
 jobs:
   windows:
     name: Windows x64
-    runs-on: blacksmith-4vcpu-windows-2025
+    runs-on: windows-2025
     env:
-      VCPKG_BINARY_SOURCES: "clear;x-gha,readwrite"
+      VCPKG_BINARY_SOURCES: "clear"
     steps:
       - uses: actions/checkout@v7
         with:
@@ -182,284 +191,7 @@ jobs:
           call setup\create_setup.cmd
       - uses: actions/upload-artifact@v7
         with:
-          name: stremio-native-windows-x64
+          name: Stremio-TV-setup
           path: |
-            target/release/stremio-native.exe
-            target/release/libmpv-2.dll
-            target/release/msvc-runtime
-            target/release/licenses/mpv
             artifacts/StremioSetup-v*-x64.exe
-            artifacts/stremio-native-v*-x86_64-pc-windows-msvc.zip
           if-no-files-found: error
-
-  linux:
-    name: Linux x64
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    env:
-      VCPKG_ROOT: ${{ github.workspace }}/vcpkg
-      VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
-      VCPKG_DEFAULT_TRIPLET: x64-linux-v3-static-release
-      VCPKGRS_TRIPLET: x64-linux-v3-static-release
-      VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/triplets
-      VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
-      PKG_CONFIG_PATH: ${{ github.workspace }}/vcpkg_installed/x64-linux-v3-static-release/lib/pkgconfig
-      LIBTORRENT_STATIC: "1"
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          submodules: recursive
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: nightly-2026-07-31
-      - uses: Swatinem/rust-cache@v2
-      - name: Restore apt cache
-        id: apt-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: /var/cache/apt/archives
-          key: linux-apt-deps-v2
-      - name: Install native dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential clang cmake ninja-build pkg-config libssl-dev libclang-dev libgtk-3-dev libayatana-appindicator3-dev libmpv-dev libfontconfig1-dev libfreetype6-dev libxkbcommon-dev libwayland-dev libx11-xcb-dev libxcb-shape0-dev libxcb-xfixes0-dev libgl1-mesa-dev libegl1-mesa-dev
-      - name: Save apt cache
-        if: steps.apt-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: /var/cache/apt/archives
-          key: linux-apt-deps-v2
-      - name: Restore libtorrent cache
-        id: libtorrent-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: vcpkg_installed
-          key: Linux-vcpkg-x64-linux-v3-static-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
-          restore-keys: |
-            Linux-vcpkg-x64-linux-v3-static-release-v1-
-      - name: Install static libtorrent 2.1.1
-        uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgGitCommitId: "84bab45d415d22042bd0b9081aea57f362da3f35"
-          vcpkgDirectory: "${{ github.workspace }}/vcpkg"
-          vcpkgJsonGlob: "vcpkg.json"
-          runVcpkgInstall: true
-      - name: Save libtorrent cache
-        if: steps.libtorrent-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: vcpkg_installed
-          key: Linux-vcpkg-x64-linux-v3-static-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
-      - name: Build release
-        run: cargo build --locked --release --package stremio-native
-      - name: Install cargo-deb
-        uses: taiki-e/install-action@v2.85.4
-        with:
-          tool: cargo-deb
-      - name: Build DEB Package
-        run: cargo deb --package stremio-native --no-build
-      - uses: actions/upload-artifact@v7
-        with:
-          name: stremio-native-linux-x64
-          path: target/release/stremio-native
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v7
-        with:
-          name: stremio-native-linux-deb
-          path: target/debian/*.deb
-          if-no-files-found: error
-
-  arch:
-    name: Arch Linux x64
-    needs: linux
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    container: archlinux:latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Download Linux binary
-        uses: actions/download-artifact@v8
-        with:
-          name: stremio-native-linux-x64
-          path: target/release
-      - name: Install packaging dependencies
-        run: |
-          pacman -Syu --noconfirm
-          pacman -S --needed --noconfirm base-devel
-      - name: Create PKGBUILD
-        run: |
-          pkgver=$(grep -m1 'version = ' app/Cargo.toml | cut -d '"' -f2)
-          mkdir -p pkg
-          cat > pkg/PKGBUILD << EOF
-          # Maintainer: perpetus <perpetus.github@gmail.com>
-          pkgname=stremio-native
-          pkgver=${pkgver}
-          pkgrel=1
-          pkgdesc="High-performance native Stremio client built with Rust and Slint"
-          arch=('x86_64')
-          url="https://github.com/stremio-native/stremio-native"
-          license=('GPL-3.0')
-          depends=('openssl' 'mpv' 'gtk3' 'libayatana-appindicator' 'fontconfig' 'freetype2' 'libxkbcommon' 'libxcursor' 'libx11' 'wayland')
-          options=('!strip' '!debug')
-          source=("stremio-native")
-          sha256sums=('SKIP')
-
-          package() {
-              install -Dm755 "\$srcdir/stremio-native" "\$pkgdir/usr/bin/stremio-native"
-          }
-          EOF
-          cp target/release/stremio-native pkg/stremio-native
-      - name: Build package
-        run: |
-          cd pkg
-          mapfile -t runtime_deps < <(bash -c 'source ./PKGBUILD; printf "%s\n" "${depends[@]}"')
-          pacman -S --needed --noconfirm "${runtime_deps[@]}"
-          useradd -m builder
-          chown -R builder:builder .
-          su builder -c "makepkg --noconfirm"
-      - name: Upload Arch Package
-        uses: actions/upload-artifact@v7
-        with:
-          name: stremio-native-arch-pkg
-          path: pkg/*.pkg.tar.zst
-          if-no-files-found: error
-
-  fedora:
-    name: Fedora x64
-    needs: linux
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    container: fedora:latest
-    steps:
-      - uses: actions/checkout@v7
-      - name: Download Linux binary
-        uses: actions/download-artifact@v8
-        with:
-          name: stremio-native-linux-x64
-          path: target/release
-      - name: Restore dnf cache
-        id: dnf-cache
-        uses: actions/cache/restore@v6
-        with:
-          path: /var/cache/dnf
-          key: fedora-dnf-rpm-build
-      - name: Install packaging dependencies
-        run: |
-          dnf install -y rpm-build
-      - name: Save dnf cache
-        if: steps.dnf-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
-        with:
-          path: /var/cache/dnf
-          key: fedora-dnf-rpm-build
-      - name: Create RPM Spec
-        run: |
-          pkgver=$(grep -m1 'version = ' app/Cargo.toml | cut -d '"' -f2)
-          mkdir -p rpmbuild/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
-          cp target/release/stremio-native rpmbuild/SOURCES/
-          cat > rpmbuild/SPECS/stremio-native.spec << 'SPEC'
-          Name:           stremio-native
-          Version:        __VERSION__
-          Release:        1%{?dist}
-          Summary:        High-performance native Stremio client built with Rust and Slint
-          License:        GPLv3
-          URL:            https://github.com/stremio-native/stremio-native
-          Source0:        stremio-native
-          Requires:       openssl mpv-libs gtk3 libayatana-appindicator-gtk3 fontconfig freetype libxkbcommon libXcursor libX11 libwayland-client
-
-          %description
-          High-performance native Stremio client built with Rust and Slint.
-
-          %install
-          rm -rf %{buildroot}
-          mkdir -p %{buildroot}%{_bindir}
-          install -p -m 755 %{_sourcedir}/stremio-native %{buildroot}%{_bindir}/stremio-native
-
-          %files
-          %{_bindir}/stremio-native
-
-          %changelog
-          * Sun Jul 19 2026 perpetus <perpetus.github@gmail.com> - __VERSION__-1
-          - Initial release
-          SPEC
-          sed -i "s/__VERSION__/$pkgver/g" rpmbuild/SPECS/stremio-native.spec
-      - name: Validate RPM runtime dependencies
-        run: |
-          read -r -a runtime_deps <<< "$(sed -n 's/^Requires:[[:space:]]*//p' rpmbuild/SPECS/stremio-native.spec)"
-          dnf install -y "${runtime_deps[@]}"
-      - name: Build RPM Package
-        run: |
-          rpmbuild -bb rpmbuild/SPECS/stremio-native.spec --define "_topdir $(pwd)/rpmbuild"
-      - name: Upload RPM Package
-        uses: actions/upload-artifact@v7
-        with:
-          name: stremio-native-fedora-rpm
-          path: rpmbuild/RPMS/x86_64/*.rpm
-          if-no-files-found: error
-
-  release:
-    name: Publish tagged release
-    needs: [windows, linux, arch, fedora]
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    if: startsWith(github.ref, 'refs/tags/v')
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Download release artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-      - name: Prepare release assets
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p release
-
-          copy_latest() {
-            local pattern="$1"
-            local source
-            source="$(find artifacts -type f -name "$pattern" | sort -V | tail -n 1)"
-            if [[ -z "$source" ]]; then
-              echo "Missing required release asset: $pattern" >&2
-              exit 1
-            fi
-            cp "$source" release/
-          }
-
-          copy_latest "StremioSetup-v*-x64.exe"
-          copy_latest "stremio-native-v*-x86_64-pc-windows-msvc.zip"
-          copy_latest "*.deb"
-          copy_latest "stremio-native-[0-9]*.pkg.tar.zst"
-          copy_latest "*.rpm"
-
-          linux_binary="$(find artifacts/stremio-native-linux-x64 -type f -name stremio-native | head -n 1)"
-          if [[ -z "$linux_binary" ]]; then
-            echo "Missing required Linux release binary" >&2
-            exit 1
-          fi
-          linux_asset="release/stremio-native-${GITHUB_REF_NAME}-x86_64-unknown-linux-gnu"
-          cp "$linux_binary" "$linux_asset"
-          chmod +x "$linux_asset"
-
-          (cd release && sha256sum * > SHA256SUMS.txt)
-          find release -maxdepth 1 -type f -printf '%f\n' | sort
-      - name: Prepare release notes
-        shell: bash
-        run: |
-          previous_tag="$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)"
-          python scripts/generate_release_notes.py \
-            --repo "${GITHUB_REPOSITORY}" \
-            --tag "${GITHUB_REF_NAME}" \
-            --previous-tag "${previous_tag}" \
-            --asset-dir release \
-            --changelog CHANGELOG.md \
-            --output "${GITHUB_WORKSPACE}/RELEASE_BODY.md"
-          cat "${GITHUB_WORKSPACE}/RELEASE_BODY.md"
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v3
-        with:
-          files: release/*
-          body_path: RELEASE_BODY.md
-          fail_on_unmatched_files: true
-          generate_release_notes: false
-          prerelease: ${{ contains(github.ref, 'beta') || contains(github.ref, 'alpha') || contains(github.ref, 'rc') }}

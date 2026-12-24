@@ -1,8 +1,8 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { MediaCardItem } from "../components/media_card.slint";
-import { MediaCatalogRow } from "../components/media_carousel.slint";
 import { MetaRowPlaceholder } from "../components/meta_row.slint";
+import { FeaturedItem, TvBanner, TvRow, Tv } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { PillButton } from "../components/button.slint";
 
@@ -79,6 +79,7 @@ component StreamingServerWarning inherits Rectangle {
 export component BoardPage inherits Rectangle {
     in property <[MediaCardItem]> continue-watching: [];
     in property <[BoardSection]> sections: [];
+    in property <[FeaturedItem]> featured: [];
     in property <bool> loading: false;
     in property <bool> show-server-warning: false;
 
@@ -89,10 +90,13 @@ export component BoardPage inherits Rectangle {
     callback hover-preview-dismissed();
     callback item-selected(string, string, string);
     callback play-clicked(string);
+    callback featured-play(string, string);
+    callback featured-library(string, string);
     callback remove-continue-watching(string);
     callback see-all-continue-watching;
     callback see-all-clicked(int);
     callback catalog-visible(int);
+    callback catalog-retry(int);
     callback poster-requested(string);
     callback dismiss-server-warning;
     callback reload-server;
@@ -126,80 +130,64 @@ export component BoardPage inherits Rectangle {
         message: @tr("Your recommendations and continue-watching items will appear here.");
     }
 
-    // Board rows are virtualized vertically. This prevents every poster in
-    // every off-screen catalogue from becoming part of the active image set.
-    if (root.sections.length > 0) : ListView {
-        x: root.unit;
-        width: max(0px, root.width - 2 * root.unit);
+    // The first row carries the banner, so rows stay virtualized and posters
+    // far below never join the active image set.
+    if (root.sections.length > 0) : list := ListView {
+        width: root.width;
+        height: root.height;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        vertical-scrollbar-policy: ScrollBarPolicy.always-off;
 
-        for section in root.sections : Rectangle {
-            property <string> p-shape: section.poster-shape != "" ? section.poster-shape : "poster";
-            property <length> section-card-height: p-shape == "landscape"
-                ? (root.card-width - 2 * root.unit) * Theme.landscape-shape-ratio + 6 * root.unit
-                : (p-shape == "square"
-                    ? (root.card-width - 2 * root.unit) + 6 * root.unit
-                    : root.card-height);
-
+        for section[index] in root.sections : cell := Rectangle {
+            property <bool> crowned: index == 0 && root.featured.length > 0;
+            property <length> top: self.crowned ? self.banner-height : (index == 0 ? 24 * root.unit / 14 : 0px);
+            property <length> banner-height: max(26 * root.unit, root.height - 208 * root.unit / 14);
             width: parent.width;
-            height: 3 * root.unit + section-card-height + 2 * root.unit;
-            background: transparent;
+            height: self.top + row.tall;
 
             init => {
-                if (section.catalog-index >= 0) {
-                    root.catalog-visible(section.catalog-index);
-                }
+                if (section.catalog-index >= 0) { root.catalog-visible(section.catalog-index); }
             }
 
-            MediaCatalogRow {
+            Timer {
+                interval: 5s;
+                running: section.loading && section.items.length == 0 && section.catalog-index >= 0;
+                triggered => { root.catalog-retry(section.catalog-index); }
+            }
+
+            if (cell.crowned) : TvBanner {
+                y: 0px;
                 width: parent.width;
-                height: parent.height;
+                height: cell.banner-height;
                 unit: root.unit;
-                poster-shape: p-shape;
+                items: root.featured;
+                scrolled: -list.viewport-y;
+                play(id, media-type) => { root.featured-play(id, media-type); }
+                open(id, media-type) => { root.item-selected(id, media-type, ""); }
+                toggle-library(id, media-type) => { root.featured-library(id, media-type); }
+                picture-requested(url) => { root.poster-requested(url); }
+            }
+
+            row := TvRow {
+                y: cell.top;
+                width: parent.width;
+                unit: root.unit;
                 title: section.is-continue-watching
-                    ? @tr("BOARD_CONTINUE_WATCHING" => "Continue watching")
+                    ? @tr("Continue Watching")
                     : section.title;
+                note: section.error-message;
                 loading: section.loading;
-                message: section.error-message;
-                show-see-all: true;
-                card-width: root.card-width;
-                card-height: section-card-height;
+                wide: section.is-continue-watching;
+                shape: section.poster-shape != "" ? section.poster-shape : "poster";
                 items: section.items;
-                show-close-button: section.is-continue-watching;
-                show-play-button: section.is-continue-watching;
-                library-context-menu: section.is-continue-watching;
-                continue-watching-context-menu: section.is-continue-watching;
-                show-watched-context-action: false;
-                enable-hover-preview: root.enable-hover-preview;
-                hover-preview-delay: root.hover-preview-delay;
-                hover-preview-requested(id, media-type, x, y, width, height) => {
-                    root.hover-preview-requested(id, media-type, x, y, width, height);
+                see-all => {
+                    if (section.is-continue-watching) { root.see-all-continue-watching(); }
+                    else { root.see-all-clicked(section.catalog-index); }
                 }
-                hover-preview-dismissed => { root.hover-preview-dismissed(); }
-                see-all-requested => {
-                    if (section.is-continue-watching) {
-                        root.see-all-continue-watching();
-                    } else {
-                        root.see-all-clicked(section.catalog-index);
-                    }
-                }
-                item-selected(id, media-type, video-id) => {
-                    root.item-selected(id, media-type, video-id);
-                }
-                play-clicked(id) => {
-                    root.play-clicked(id);
-                }
-                remove-clicked(id) => {
-                    if (section.is-continue-watching) {
-                        root.remove-continue-watching(id);
-                    }
-                }
-                dismiss-clicked(id) => {
-                    if (section.is-continue-watching) {
-                        root.remove-continue-watching(id);
-                    }
-                }
-                poster-requested(url) => { root.poster-requested(url); }
+                item-selected(id, media-type, video-id) => { root.item-selected(id, media-type, video-id); }
+                play(id) => { root.play-clicked(id); }
+                remove(id) => { root.remove-continue-watching(id); }
+                picture-requested(url) => { root.poster-requested(url); }
             }
         }
     }

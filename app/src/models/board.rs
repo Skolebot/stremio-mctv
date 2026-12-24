@@ -1,6 +1,7 @@
 use crate::models::details::{load_meta_details_for_video, open_details_route};
 use crate::models::{
-    CatalogScope, Fingerprint, SyncFingerprint, catalog_name_index, fingerprint_catalog_projection,
+    CatalogScope, Fingerprint, SyncFingerprint, catalog_name_index, clear_sync_fingerprint,
+    fingerprint_catalog_projection,
     library_details_video_id, project_catalog_section, queue_visible_catalog,
     spawn_catalog_visibility_loader, sync_fingerprint_changed,
 };
@@ -13,16 +14,21 @@ use std::sync::{Arc, Mutex, OnceLock};
 static SECTION_FINGERPRINTS: OnceLock<Mutex<Vec<SyncFingerprint>>> = OnceLock::new();
 use stremio_core::{
     models::{
-        catalogs_with_extra::CatalogsWithExtra, continue_watching_preview::ContinueWatchingPreview,
+        catalogs_with_extra::CatalogsWithExtra, common::Loadable, continue_watching_preview::ContinueWatchingPreview,
     },
     runtime::{
         Runtime, RuntimeAction,
         msg::{Action, ActionCtx, ActionLoad},
     },
     types::addon::Descriptor,
+    types::library::LibraryItem,
+    types::resource::MetaItemPreview,
     types::streams::StreamsItemKey,
 };
 use url::Url;
+
+/// How many movies and how many shows the banner takes.
+const FEATURED_OF_EACH: usize = 3;
 
 static LAST_SYNC_STATE: OnceLock<Mutex<Option<SyncFingerprint>>> = OnceLock::new();
 
@@ -36,6 +42,77 @@ pub fn setup(
 
     ui.on_board_catalog_visible(move |index| {
         queue_visible_catalog(&catalog_loader, index);
+    });
+
+    // A row that is still empty after a few seconds asks again: the one request
+    // made when it first appears can be lost while a profile is still loading.
+    ui.on_board_catalog_retry({
+        let runtime = runtime.clone();
+        let ui_weak = ui_weak.clone();
+        let loader = spawn_catalog_visibility_loader(&runtime, CatalogScope::Board);
+        move |index| {
+            tracing::info!(index, "a home row is still empty; asking again");
+            queue_visible_catalog(&loader, index);
+            if let Some(ui) = ui_weak.upgrade() {
+                resync(&ui, &ui_weak, &runtime);
+            }
+        }
+    });
+
+    ui.on_board_featured_play({
+        let runtime = runtime.clone();
+        let ui_weak = ui_weak.clone();
+        let navigation = navigation.clone();
+        move |id, media_type| {
+            let id = id.to_string();
+            if let Some(ui) = ui_weak.upgrade() {
+                open_details_route(&ui, &runtime, &navigation, &id);
+            }
+            load_meta_details_for_video(&runtime, id, Some(media_type.to_string()), None);
+        }
+    });
+
+    ui.on_board_featured_library({
+        let runtime = runtime.clone();
+        let ui_weak = ui_weak.clone();
+        move |id, _media_type| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let featured = ui.get_board_featured();
+            let Some(row) = (0..featured.row_count()).find(|&row| {
+                featured
+                    .row_data(row)
+                    .is_some_and(|item| item.id == id)
+            }) else {
+                return;
+            };
+            let id = id.to_string();
+            let (kept, preview) = {
+                let Ok(model) = runtime.model() else {
+                    return;
+                };
+                (is_kept(&model.ctx.library.items, &id), find_preview(&model.board, &id).cloned())
+            };
+            let action = if kept {
+                ActionCtx::RemoveFromLibrary(id)
+            } else if let Some(preview) = preview {
+                ActionCtx::AddToLibrary(preview)
+            } else {
+                return;
+            };
+            if let Some(mut item) = featured.row_data(row) {
+                item.in_library = !kept;
+                featured.set_row_data(row, item);
+            }
+            let runtime = runtime.clone();
+            tokio::spawn(async move {
+                runtime.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(action),
+                });
+            });
+        }
     });
 
     ui.on_board_item_selected({
@@ -217,6 +294,160 @@ pub fn setup(
     });
 }
 
+/// Draws the home page again from what Core holds now, even if it looks unchanged.
+fn resync(
+    ui: &MainWindow,
+    ui_weak: &slint::Weak<MainWindow>,
+    runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
+) {
+    let snapshot = runtime.model().ok().map(|model| {
+        (
+            model.continue_watching_preview.clone(),
+            model.board.clone(),
+            model.ctx.profile.addons.clone(),
+        )
+    });
+    if let Some((continue_watching, board, addons)) = snapshot {
+        clear_sync_fingerprint(&LAST_SYNC_STATE);
+        sync(ui, &continue_watching, &board, &addons, ui_weak, runtime);
+    }
+}
+
+/// Metahub, where Cinemeta itself keeps its pictures, has them by IMDb id.
+fn metahub_picture(kind: &str, id: &str) -> Option<String> {
+    let id = id.split(':').next().unwrap_or(id);
+    let digits = id.strip_prefix("tt")?;
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
+        .then(|| format!("https://images.metahub.space/{kind}/medium/{id}/img"))
+}
+
+fn is_kept(items: &std::collections::HashMap<String, LibraryItem>, id: &str) -> bool {
+    items.get(id).is_some_and(|item| !item.removed)
+}
+
+fn find_preview<'a>(board: &'a CatalogsWithExtra, id: &str) -> Option<&'a MetaItemPreview> {
+    board
+        .catalogs
+        .iter()
+        .flatten()
+        .filter_map(|page| page.content.as_ref().and_then(Loadable::ready))
+        .flatten()
+        .find(|item| item.id == id)
+}
+
+/// What the wide card says under the title: "S1, E4 · 23 min left".
+fn progress_words(media_type: &str, video_id: Option<&str>, offset_ms: u64, duration_ms: u64) -> String {
+    let mut words = Vec::with_capacity(2);
+    if media_type != "movie"
+        && let Some(video_id) = video_id
+    {
+        let mut parts = video_id.rsplit(':');
+        if let (Some(Ok(episode)), Some(Ok(season)), Some(_)) = (
+            parts.next().map(str::parse::<u32>),
+            parts.next().map(str::parse::<u32>),
+            parts.next(),
+        ) {
+            if video_id.starts_with("tt") {
+                words.push(format!("S{season}, E{episode}"));
+            } else {
+                words.push(format!("E{episode}"));
+            }
+        }
+    }
+    let left = duration_ms.saturating_sub(offset_ms).div_ceil(60_000);
+    if duration_ms > 0 && left > 0 {
+        words.push(match (left / 60, left % 60) {
+            (0, minutes) => format!("{minutes} min left"),
+            (hours, 0) => format!("{hours} h left"),
+            (hours, minutes) => format!("{hours} h {minutes} min left"),
+        });
+    }
+    words.join(" · ")
+}
+
+/// The banner: the first few of the first movie row and the first series row,
+/// in turn. Only titles with a wide picture can be up there.
+fn featured_items(
+    board: &CatalogsWithExtra,
+    library: &std::collections::HashMap<String, LibraryItem>,
+) -> Vec<crate::FeaturedItem> {
+    let first_of = |media_type: &str| {
+        board
+            .catalogs
+            .iter()
+            .filter_map(|catalog| catalog.first())
+            .filter(|page| page.request.path.r#type == media_type)
+            .find_map(|page| page.content.as_ref().and_then(Loadable::ready))
+    };
+    let pick = |items: Option<&Vec<MetaItemPreview>>, kind: &str| {
+        items
+            .into_iter()
+            .flatten()
+            .filter_map(|item| {
+                let backdrop = item
+                    .background
+                    .as_ref()
+                    .map(|url| url.to_string())
+                    .or_else(|| metahub_picture("background", &item.id))?;
+                let logo = item
+                    .logo
+                    .as_ref()
+                    .map(|url| url.to_string())
+                    .or_else(|| metahub_picture("logo", &item.id))
+                    .unwrap_or_default();
+                let facts = [
+                    Some(kind.to_owned()),
+                    item.links
+                        .iter()
+                        .find(|link| link.category == "Genres")
+                        .map(|link| link.name.clone()),
+                    item.release_info.clone().filter(|info| !info.is_empty()),
+                    item.runtime.clone().filter(|runtime| !runtime.is_empty()),
+                ]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join("  ·  ");
+                Some(crate::FeaturedItem {
+                    id: item.id.as_str().into(),
+                    media_type: item.r#type.as_str().into(),
+                    title: item.name.as_str().into(),
+                    facts: facts.into(),
+                    description: item.description.as_deref().unwrap_or_default().into(),
+                    backdrop: crate::image_cache::get_cached_image_url(&backdrop),
+                    backdrop_url: backdrop.into(),
+                    logo: crate::image_cache::get_cached_image_url(&logo),
+                    logo_url: logo.into(),
+                    in_library: is_kept(library, &item.id),
+                })
+            })
+            .take(FEATURED_OF_EACH)
+            .collect::<Vec<_>>()
+    };
+    let mut movies = pick(first_of("movie"), "Movie").into_iter();
+    let mut series = pick(first_of("series"), "TV Show").into_iter();
+    let mut featured = Vec::with_capacity(2 * FEATURED_OF_EACH);
+    for _ in 0..FEATURED_OF_EACH {
+        featured.extend(movies.next());
+        featured.extend(series.next());
+    }
+    featured
+}
+
+/// Replaces the banner's titles only when they are others than before, so that
+/// it doesn't jump back while the rows below are still loading.
+fn show_featured(ui: &MainWindow, featured: Vec<crate::FeaturedItem>) {
+    let shown = ui.get_board_featured();
+    let same = shown.row_count() == featured.len()
+        && featured
+            .iter()
+            .enumerate()
+            .all(|(row, item)| shown.row_data(row).is_some_and(|old| old.id == item.id));
+    if !same && !featured.is_empty() {
+        ui.set_board_featured(slint::ModelRc::new(slint::VecModel::from(featured)));
+    }
+}
+
 #[tracing::instrument(skip_all)]
 #[cfg_attr(feature = "profiling", hotpath::measure)]
 pub fn sync(
@@ -286,6 +517,8 @@ pub fn sync(
         for item in &continue_watching.items {
             let library_item = &item.library_item;
             let prog = library_item.progress();
+            let backdrop_url =
+                metahub_picture("background", &library_item.id).unwrap_or_default();
             items.push(MediaCardItem {
                 id: library_item.id.as_str().into(),
                 media_type: library_item.r#type.as_str().into(),
@@ -305,7 +538,13 @@ pub fn sync(
                     .unwrap_or_default()
                     .into(),
                 poster: crate::image_cache::get_cached_image(&library_item.poster),
-                description: library_item.r#type.as_str().into(),
+                description: progress_words(
+                    &library_item.r#type,
+                    library_item.state.video_id.as_deref(),
+                    library_item.state.time_offset,
+                    library_item.state.duration,
+                )
+                .into(),
                 show_checkmark: false,
                 show_progress: prog > 0.0,
                 progress_value: (prog / 100.0).clamp(0.0, 1.0) as f32,
@@ -320,6 +559,8 @@ pub fn sync(
                             video_id: video_id.clone(),
                         })
                     }),
+                backdrop: crate::image_cache::get_cached_image_url(&backdrop_url),
+                backdrop_url: backdrop_url.into(),
             });
         }
         items
@@ -328,6 +569,12 @@ pub fn sync(
     let continue_watching_model =
         slint::ModelRc::new(slint::VecModel::from(continue_watching_items));
     ui.set_board_continue_watching(continue_watching_model.clone());
+
+    let featured = runtime
+        .model()
+        .ok()
+        .map(|model| featured_items(board, &model.ctx.library.items));
+    show_featured(ui, featured.unwrap_or_default());
 
     // 2. Sync Board Sections
     let board_sections = {
@@ -415,9 +662,42 @@ fn section_data_fingerprint(section: &BoardSection) -> SyncFingerprint {
             fp.str(item.media_type.as_str());
             fp.str(item.title.as_str());
             fp.str(item.poster_url.as_str());
+            fp.str(item.description.as_str());
             fp.bool(item.show_progress);
             fp.usize(item.new_videos.max(0) as usize);
         }
     }
     fp.finish()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{metahub_picture, progress_words};
+
+    #[test]
+    fn progress_is_said_like_on_a_mac() {
+        let minutes = |count: u64| count * 60_000;
+        assert_eq!(
+            progress_words("series", Some("tt0903747:1:4"), minutes(20), minutes(43)),
+            "S1, E4 · 23 min left"
+        );
+        assert_eq!(
+            progress_words("movie", Some("tt0133093"), minutes(4), minutes(136)),
+            "2 h 12 min left"
+        );
+        assert_eq!(progress_words("movie", None, minutes(0), minutes(120)), "2 h left");
+        assert_eq!(progress_words("series", Some("kitsu:12:3"), 0, 0), "E3");
+        assert_eq!(progress_words("movie", None, 5, 0), "");
+    }
+
+    #[test]
+    fn only_imdb_ids_have_metahub_pictures() {
+        assert_eq!(
+            metahub_picture("logo", "tt0133093:1:2").as_deref(),
+            Some("https://images.metahub.space/logo/medium/tt0133093/img")
+        );
+        assert_eq!(metahub_picture("logo", "kitsu:1"), None);
+        assert_eq!(metahub_picture("logo", "tt"), None);
+        assert_eq!(metahub_picture("logo", "tt12/../x"), None);
+    }
 }
