@@ -17,7 +17,7 @@ mod thumbnail;
 pub use actor::{
     AudioTrack, Chapter, EndReason, HdrMode, OmniphonyAudioSettings, PlaybackCommand,
     PlaybackController, PlaybackEvent, PlaybackRuntime, PlaybackState, PlayerConfig,
-    SpatialAudioMode, SubtitleTrack,
+    SpatialAudioMode, SubtitleTrack, is_remote,
 };
 pub use ffi::{ApiVersion, HEADER_CLIENT_API_VERSION, MpvError};
 pub use preview::{

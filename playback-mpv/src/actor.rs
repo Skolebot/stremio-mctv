@@ -439,11 +439,39 @@ fn needs_ytdl(url: &str) -> bool {
     HOSTS.iter().any(|host| trimmed.starts_with(host))
 }
 
+/// Whether a link leads out to the internet instead of to this computer.
+pub fn is_remote(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = host.rsplit('@').next().unwrap_or(host);
+    !(host.starts_with("127.") || host.starts_with("localhost") || host.starts_with("[::1]"))
+}
+
 /// Per-file `loadfile` options, or [`None`] when the defaults already suffice.
 fn load_file_options(url: &str, start_at: Option<f64>) -> Option<String> {
     let mut options = Vec::new();
     if needs_ytdl(url) {
         options.push("cache=yes".to_owned());
+    } else if is_remote(url) {
+        // Straight from the internet (a debrid link, say) nothing else buffers:
+        // without this every hiccup stops the picture, and every step back
+        // downloads again. Our own streaming server keeps torrents itself.
+        options.extend(
+            [
+                "cache=yes",
+                "cache-secs=600",
+                "demuxer-max-bytes=400MiB",
+                "demuxer-max-back-bytes=100MiB",
+                "stream-buffer-size=1MiB",
+                "network-timeout=20",
+            ]
+            .map(str::to_owned),
+        );
     }
     if let Some(start_at) = start_at.filter(|time| time.is_finite() && *time > 0.0) {
         options.push(format!("start={start_at:.3}"));

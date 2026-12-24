@@ -12,7 +12,7 @@ use stremio_core::{
         meta_details::{MetaDetails, Selected as DetailsSelected},
     },
     runtime::{
-        Runtime, RuntimeAction,
+        Env, Runtime, RuntimeAction,
         msg::{Action, ActionCtx, ActionLoad, ActionMetaDetails},
     },
     types::{
@@ -152,6 +152,29 @@ fn details_selection(meta_path: ResourcePath, video_id: Option<String>) -> Detai
         meta_path,
         stream_path,
         guess_stream: true,
+    }
+}
+
+/// Asks the add-ons for an episode's sources while the pointer is still on its
+/// way to a click. The answers wait in `core_env`'s memory for Core to ask.
+fn warm_sources(runtime: &Arc<Runtime<DesktopEnv, AppModel>>, video_id: &str) {
+    let Ok(model) = runtime.model() else { return };
+    let Some(selected) = model.meta_details.selected.as_ref() else {
+        return;
+    };
+    let path = ResourcePath {
+        resource: "stream".to_owned(),
+        r#type: selected.meta_path.r#type.clone(),
+        id: video_id.to_owned(),
+        extra: vec![],
+    };
+    for addon in &model.ctx.profile.addons {
+        if addon.manifest.is_resource_supported(&path) {
+            let asked = <DesktopEnv as Env>::addon_transport(&addon.transport_url).resource(&path);
+            tokio::spawn(async move {
+                let _ = asked.await;
+            });
+        }
     }
 }
 
@@ -337,6 +360,11 @@ pub fn setup(
                 reload_stream_for_video(&rt, video_id);
             });
         }
+    });
+
+    ui.on_details_episode_soon({
+        let runtime = runtime.clone();
+        move |video_id| warm_sources(&runtime, video_id.as_str())
     });
 
     ui.on_details_manual_episode_selected({

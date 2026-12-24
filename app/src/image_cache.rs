@@ -38,7 +38,9 @@ static REFRESH_PENDING: AtomicBool = AtomicBool::new(false);
 static MAINTENANCE_STARTED: AtomicBool = AtomicBool::new(false);
 
 const MEMORY_CAPACITY_BYTES: u64 = 32 * 1024 * 1024;
-const REQUIRED_IMAGE_CAPACITY_BYTES: u64 = 64 * 1024 * 1024;
+// Six banner pictures in full size and a screen full of posters. With less they
+// push each other out and are decoded again and again.
+const REQUIRED_IMAGE_CAPACITY_BYTES: u64 = 112 * 1024 * 1024;
 const REQUIRED_IMAGE_IDLE_TTL: Duration = Duration::from_secs(60);
 const DISK_CAPACITY_BYTES: u64 = 1536 * 1024 * 1024;
 const DISK_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);

@@ -665,6 +665,7 @@ export component MainWindow inherits Window {
     in-out property <string> detail-episode-search-query: "";
     in-out property <string> detail-share-url: "";
 
+    callback details-episode-soon(string);
     callback details-episode-search-changed(string);
     callback details-toggle-episode-watched(string);
     callback details-copy-stream-link(string);
@@ -2268,6 +2269,7 @@ export component MainWindow inherits Window {
                     details-episode-changed(idx, video-id);
                 }
             }
+            episode-soon(id) => { root.details-episode-soon(id); }
             toggle-episode-watched(id) => { details-toggle-episode-watched(id); }
             episode-search-changed(q) => {
                 detail-episode-search-query = q;

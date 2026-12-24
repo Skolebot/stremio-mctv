@@ -19,6 +19,7 @@ use stremio_core::{
 };
 
 mod http_cache;
+mod stream_cache;
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 static TOKIO_HANDLE: OnceLock<Handle> = OnceLock::new();
@@ -187,6 +188,9 @@ impl DesktopEnv {
         let client = get_http_client();
         if let Some(cache_request) = http_cache::CacheRequest::classify(&parts) {
             return http_cache::fetch(cache_request, client.clone()).await;
+        }
+        if let Some(url) = stream_cache::wanted(&parts) {
+            return stream_cache::fetch(url, &parts, client).await;
         }
         let method = match parts.method {
             http::Method::GET => reqwest::Method::GET,

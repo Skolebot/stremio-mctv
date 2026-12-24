@@ -46,6 +46,8 @@ use crate::{
 };
 use core_env::DesktopEnv;
 
+/// How long a film from the internet has its link to itself.
+const REMOTE_THUMBNAIL_DELAY: Duration = Duration::from_secs(10);
 const PLAYER_DEVICE: &str = "libmpv";
 
 type SharedPlaybackState = Arc<RwLock<Arc<PlaybackState>>>;
@@ -3039,7 +3041,17 @@ fn handle_event(
             };
             tracing::info!(?load_elapsed_ms, "MPV file loaded");
             if let Some(source) = thumbnail_source {
-                thumbnails.prewarm(source);
+                if playback_mpv::is_remote(&source.url) {
+                    // The timeline's pictures open the same link once more. Let
+                    // the film fill its buffer first.
+                    let thumbnails = thumbnails.clone();
+                    runtime_handle.spawn(async move {
+                        tokio::time::sleep(REMOTE_THUMBNAIL_DELAY).await;
+                        thumbnails.prewarm(source);
+                    });
+                } else {
+                    thumbnails.prewarm(source);
+                }
             }
             restore_stream_state(core, controller, ui);
             if let Some(controller) = controller.get() {
@@ -3105,6 +3117,8 @@ fn handle_event(
                         }
                     });
                 }
+            } else if reason == EndReason::Stopped {
+                // Closed or swapped for another source: nothing went wrong.
             } else {
                 match schedule_automatic_recovery(
                     &read_state(state_slot),
