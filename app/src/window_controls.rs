@@ -7,6 +7,8 @@ use slint::{
 };
 use winit::window::ResizeDirection;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use crate::MainWindow;
 
 pub fn setup(ui: &MainWindow) {
@@ -66,6 +68,53 @@ pub fn setup(ui: &MainWindow) {
             }
         }
     });
+}
+
+/// It filled the screen before, and does so again afterwards.
+static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
+
+/// Asks the window itself: what the interface remembers is behind when the
+/// small window or Windows changed it.
+pub fn is_fullscreen(ui: &MainWindow) -> bool {
+    ui.window()
+        .with_winit_window(|window| window.fullscreen().is_some())
+        .unwrap_or_else(|| ui.window().is_fullscreen())
+}
+
+/// Fullscreen on or off. A maximized window has to be let go first: Windows
+/// keeps its inside within the desktop's free part otherwise, short of the
+/// whole screen.
+pub fn set_fullscreen(ui: &MainWindow, on: bool) {
+    let done = ui.window().with_winit_window(|window| {
+        if on == window.fullscreen().is_some() {
+            return;
+        }
+        if on {
+            let maximized = window.is_maximized();
+            WAS_MAXIMIZED.store(maximized, Ordering::Relaxed);
+            if maximized {
+                window.set_maximized(false);
+            }
+            window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(
+                window.current_monitor(),
+            )));
+        } else {
+            window.set_fullscreen(None);
+            if WAS_MAXIMIZED.swap(false, Ordering::Relaxed) {
+                window.set_maximized(true);
+            }
+        }
+        tracing::info!(
+            on,
+            width = window.inner_size().width,
+            height = window.inner_size().height,
+            "fullscreen changed"
+        );
+    });
+    if done.is_none() {
+        ui.window().set_fullscreen(on);
+    }
+    ui.set_is_fullscreen(on);
 }
 
 /// The edges as app.slint numbers them, clockwise from the top.

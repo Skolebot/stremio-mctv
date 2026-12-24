@@ -2480,8 +2480,8 @@ impl NativePlaybackBridge {
                     ui.set_player_has_video_frame(false);
                     ui.set_player_video_frame(slint::Image::default());
                     clear_player_episode_selector(&ui);
-                    if ui.window().is_fullscreen() {
-                        ui.window().set_fullscreen(false);
+                    if crate::window_controls::is_fullscreen(&ui) {
+                        crate::window_controls::set_fullscreen(&ui, false);
                     }
                 }
             }
@@ -2590,8 +2590,8 @@ impl NativePlaybackBridge {
                     ui.set_player_has_video_frame(false);
                     ui.set_player_video_frame(slint::Image::default());
                     clear_player_episode_selector(&ui);
-                    if ui.window().is_fullscreen() {
-                        ui.window().set_fullscreen(false);
+                    if crate::window_controls::is_fullscreen(&ui) {
+                        crate::window_controls::set_fullscreen(&ui, false);
                     }
                 }
             }
@@ -2676,8 +2676,8 @@ impl NativePlaybackBridge {
                     ui.set_player_has_video_frame(false);
                     ui.set_player_video_frame(slint::Image::default());
                     clear_player_episode_selector(&ui);
-                    if ui.window().is_fullscreen() {
-                        ui.window().set_fullscreen(false);
+                    if crate::window_controls::is_fullscreen(&ui) {
+                        crate::window_controls::set_fullscreen(&ui, false);
                     }
                 }
             }
@@ -2717,8 +2717,8 @@ impl NativePlaybackBridge {
                     ui.set_player_has_video_frame(false);
                     ui.set_player_video_frame(slint::Image::default());
                     clear_player_episode_selector(&ui);
-                    if ui.window().is_fullscreen() {
-                        ui.window().set_fullscreen(false);
+                    if crate::window_controls::is_fullscreen(&ui) {
+                        crate::window_controls::set_fullscreen(&ui, false);
                         ui.set_is_fullscreen(false);
                     }
                 }
@@ -2789,9 +2789,8 @@ impl NativePlaybackBridge {
                         });
                         ui.set_player_pip_active(false);
                     }
-                    let fs = !ui.window().is_fullscreen();
-                    ui.window().set_fullscreen(fs);
-                    ui.set_is_fullscreen(fs);
+                    let fs = !crate::window_controls::is_fullscreen(&ui);
+                    crate::window_controls::set_fullscreen(&ui, fs);
                 }
             }
         });
