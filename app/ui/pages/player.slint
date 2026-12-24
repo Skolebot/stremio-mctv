@@ -1,5 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
+import { Tv, RoundButton, TvTitleBar } from "../components/cinema.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { Video } from "../components/media_rows.slint";
 import { SeasonSelectField } from "../components/select.slint";
@@ -26,11 +27,11 @@ component PlayerIconButton inherits IconAction {
     in property <bool> disabled: false;
     in property <string> tooltip: "";
 
-    width: 64px;
-    height: 64px;
-    unit: 16px;
-    icon-size: 35px;
-    border-radius: Theme.border-radius;
+    width: 38px;
+    height: 38px;
+    unit: 8px;
+    icon-size: 21px;
+    border-radius: self.height / 2;
     enabled: !root.disabled;
     label: root.tooltip;
     surface-color: transparent;
@@ -38,6 +39,22 @@ component PlayerIconButton inherits IconAction {
     active-color: Theme.overlay-pressed;
     foreground-color: Theme.text-primary;
     active-foreground-color: Theme.accent;
+}
+
+component Capsule inherits Rectangle {
+    border-radius: self.height / 2;
+    background: #2c2c2eb3;
+    border-width: 1px;
+    border-color: #ffffff29;
+}
+
+component JumpButton inherits RoundButton {
+    in property <float> seconds: 10;
+    width: 58px;
+    height: 58px;
+    icon-size: 32px;
+    background: self.has-hover ? #58585cd9 : #2c2c2eb3;
+    Text { y: 23px; text: round(root.seconds); color: white; font-family: Tv.text-font; font-size: 10.5px; font-weight: 700; horizontal-alignment: center; }
 }
 
 component TrackItem inherits ButtonSurface {
@@ -242,6 +259,19 @@ component SubtitleStepper inherits Rectangle {
 export component PlayerPage inherits Rectangle {
     width: 1280px;
     height: 720px;
+    in property <bool> fullscreen: false;
+    callback close-window;
+    callback minimize-window;
+    callback zoom-window;
+    callback drag-window;
+
+    function jump(direction: int) {
+        if (root.duration-seconds > 0) {
+            root.seek(clamp(root.progress + direction * root.seek-step-seconds / root.duration-seconds, 0, 1));
+        }
+        root.activity();
+    }
+
     in property <string> item-title: "";
     in property <string> stream-name: "";
     in property <string> info-hash: "";
@@ -802,39 +832,12 @@ export component PlayerPage inherits Rectangle {
         background: transparent;
         z: 20;
 
-        buffer-mark := Rectangle {
-            width: buffer-pulse ? buffer-logo-size * 1.05 : buffer-logo-size;
-            height: buffer-pulse ? buffer-logo-size * 1.05 : buffer-logo-size;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            background: transparent;
-            opacity: buffer-pulse ? 1.0 : 0.4;
-
-            animate width { duration: 1s; easing: ease-in-out; }
-            animate height { duration: 1s; easing: ease-in-out; }
-            animate opacity { duration: 1s; easing: ease-in-out; }
-
-            Image {
-                width: 100%;
-                height: 100%;
-                source: @image-url("../assets/images/stremio_symbol.png");
-                image-fit: contain;
-                opacity: 0.2;
-            }
-
-            Rectangle {
-                width: parent.width * max(0.0, min(100.0, buffer-visual-progress)) / 100.0;
-                height: parent.height;
-                clip: true;
-                background: transparent;
-
-                Image {
-                    width: buffer-mark.width;
-                    height: buffer-mark.height;
-                    source: @image-url("../assets/images/stremio_symbol.png");
-                    image-fit: contain;
-                }
-            }
+        Image {
+            width: 44px;
+            height: 44px;
+            source: @image-url("../assets/images/icons/tv/loader-circle.svg");
+            colorize: #ffffffcc;
+            rotation-angle: mod(animation-tick(), 900ms) / 900ms * 360deg;
         }
     }
 
@@ -844,82 +847,101 @@ export component PlayerPage inherits Rectangle {
     if (controls-visible && !pip-active) : Rectangle {
         y: 0px;
         width: 100%;
-        height: 128px;
-        background: @linear-gradient(180deg, Theme.scrim.with-alpha(0.35) 0%, Theme.scrim.with-alpha(0) 100%);
+        height: 150px;
+        background: @linear-gradient(180deg, #00000099 0%, #00000000 100%);
         z: 150;
 
-        PlayerIconButton {
-            x: 16px;
-            y: 16px;
-            width: 56px;
-            height: 56px;
-            icon-size: 32px;
-            icon-source: @image-url("../assets/images/icons/chevron-back.svg");
-            tooltip: @tr("BACK" => "Back") + " (Escape)";
+        if (!root.fullscreen) : TvTitleBar {
+            y: 0px;
+            height: 34px;
+            unit: 14px;
+            close-window => { root.close-window(); }
+            minimize-window => { root.minimize-window(); }
+            zoom-window => { root.zoom-window(); }
+            drag-window => { root.drag-window(); }
+        }
+
+        RoundButton {
+            x: 18px;
+            y: root.fullscreen ? 22px : 46px;
+            width: 38px;
+            height: 38px;
+            icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
+            icon-size: 21px;
+            accessible-name: @tr("BACK" => "Back");
             clicked => { close(); }
         }
 
-        HorizontalLayout {
-            x: 88px;
-            y: 0px;
-            width: max(0px, parent.width - 176px);
-            height: 88px;
-            spacing: 12px;
-            alignment: start;
-
-            Text {
-                text: item-title;
-                color: Theme.text-primary;
-                font-size: 19px;
-                font-weight: 500;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-
-            if (active-shader-preset > 0) : Rectangle {
-                height: 22px;
-                background: Theme.accent.with-alpha(0.9);
-                border-radius: Theme.compact-radius;
-                y: (parent.height - self.height) / 2;
-
-                HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    alignment: center;
-
-                    Text {
-                        text: active-shader-preset == 7 ? "FSR" : "4K HDR";
-                        color: Theme.surface-light;
-                        font-size: 12px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
+        // Sound and full screen, in a capsule at the top right.
+        Capsule {
+            x: parent.width - self.width - 20px;
+            y: 20px;
+            width: 188px;
+            height: 40px;
+            HorizontalLayout {
+                padding-top: 1px;
+                padding-left: 6px;
+                padding-right: 6px;
+                PlayerIconButton {
+                    icon-source: (muted || volume == 0.0)
+                        ? @image-url("../assets/images/icons/volume-mute.svg")
+                        : (volume < 0.7
+                            ? @image-url("../assets/images/icons/volume-medium.svg")
+                            : @image-url("../assets/images/icons/volume-high.svg"));
+                    tooltip: muted ? @tr("PLAYER_UNMUTE" => "Unmute") + " (M)" : @tr("PLAYER_MUTE" => "Mute") + " (M)";
+                    clicked => { toggle-mute(); }
+                }
+                Slider {
+                    width: 100px;
+                    height: 40px;
+                    unit: 16px;
+                    minimum: 0;
+                    maximum: 2;
+                    step: 0.01;
+                    value: muted ? 0.0 : volume;
+                    track-inset: 6px;
+                    track-size: 5px;
+                    thumb-size: 12px;
+                    track-color: white;
+                    track-opacity: 0.25;
+                    buffered-color: transparent;
+                    progress-color: white;
+                    thumb-color: white;
+                    changed(value) => { change-volume(value); }
+                }
+                PlayerIconButton {
+                    icon-source: root.fullscreen ? @image-url("../assets/images/icons/minimize.svg") : @image-url("../assets/images/icons/maximize.svg");
+                    tooltip: @tr("CTX_FULLSCREEN" => "Fullscreen") + " (F)";
+                    clicked => { toggle-fullscreen(); }
                 }
             }
         }
-
-        PlayerIconButton {
-            x: parent.width - 72px;
-            y: 16px;
-            width: 56px;
-            height: 56px;
-            icon-size: 32px;
-            icon-source: @image-url("../assets/images/icons/maximize.svg");
-            tooltip: @tr("CTX_FULLSCREEN" => "Fullscreen") + " (F)";
-            clicked => { toggle-fullscreen(); }
-        }
     }
 
-    // The web player exposes this handle for every ready metadata item, not
-    // only for series. For movies it opens the compact metadata-only drawer.
-    if (controls-visible && !pip-active && item-title != "") : PlayerSideDrawerButton {
-        x: parent.width - 56px;
+    // The three round buttons in the middle.
+    if (controls-visible && !pip-active && has-video-frame && error-message == "") : HorizontalLayout {
+        x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        drawer-open: root.show-playlist-drawer;
-        z: 173;
-        clicked => {
-            root.toggle-player-side-drawer();
-            root.activity();
+        width: self.preferred-width;
+        height: 84px;
+        spacing: 44px;
+        z: 151;
+        VerticalLayout {
+            alignment: center;
+            JumpButton { icon: @image-url("../assets/images/icons/tv/rotate-ccw.svg"); seconds: root.seek-step-seconds; accessible-name: @tr("Back {} seconds", root.seek-step-seconds); clicked => { root.jump(-1); } }
+        }
+        RoundButton {
+            width: 84px;
+            height: 84px;
+            icon-size: 34px;
+            background: self.has-hover ? #58585cd9 : #2c2c2eb3;
+            icon: paused ? @image-url("../assets/images/icons/tv/play.svg") : @image-url("../assets/images/icons/tv/pause.svg");
+            accessible-name: paused ? @tr("PLAYER_PLAY" => "Play") : @tr("PLAYER_PAUSE" => "Pause");
+            clicked => { toggle-pause(); }
+        }
+        VerticalLayout {
+            alignment: center;
+            JumpButton { icon: @image-url("../assets/images/icons/tv/rotate-cw.svg"); seconds: root.seek-step-seconds; accessible-name: @tr("Forward {} seconds", root.seek-step-seconds); clicked => { root.jump(1); } }
         }
     }
 
@@ -1188,26 +1210,27 @@ export component PlayerPage inherits Rectangle {
         y: parent.height - 160px;
         width: 100%;
         height: 160px;
-        background: @linear-gradient(0deg, Theme.scrim.with-alpha(0.35) 0%, Theme.scrim.with-alpha(0.18) 45%, Theme.scrim.with-alpha(0) 100%);
+        background: @linear-gradient(0deg, #000000b3 0%, #00000000 100%);
         z: 150;
 
         Text {
-            x: 32px;
-            y: 48px;
+            x: 40px;
+            y: 114px;
             width: 88px;
-            height: 40px;
+            height: 18px;
             text: elapsed-time-str;
-            color: Theme.primary-foreground;
-            font-size: 17px;
-            horizontal-alignment: center;
+            color: #ffffffb3;
+            font-size: 12.5px;
+            font-weight: 600;
+            horizontal-alignment: left;
             vertical-alignment: center;
         }
 
         Slider {
-            x: 120px;
-            y: 48px;
-            width: max(40px, parent.width - 240px);
-            height: 40px;
+            x: 30px;
+            y: 86px;
+            width: max(40px, parent.width - 60px);
+            height: 28px;
             unit: 16px;
             minimum: 0;
             maximum: 1;
@@ -1216,42 +1239,41 @@ export component PlayerPage inherits Rectangle {
             buffered: buffered-percent / 100;
             track-inset: 10px;
             track-size: 6px;
-            thumb-size: 19px;
-            hover-thumb-size: 23px;
-            track-color: Theme.primary-foreground;
-            track-opacity: 0.3;
-            buffered-color: Theme.primary-foreground.with-alpha(0.5);
-            progress-color: Theme.accent;
-            thumb-color: Theme.accent;
-            thumb-border-width: 4px;
-            thumb-border-color: Theme.primary-accent.with-alpha(0.6);
+            thumb-size: 6px;
+            hover-thumb-size: 16px;
+            track-color: white;
+            track-opacity: 0.28;
+            buffered-color: #ffffff4d;
+            progress-color: white;
+            thumb-color: white;
             completed(value) => { root.seek(value); }
             hover-position-changed(val) => { root.seek-hover(val); }
             hover-left => { root.seek-leave(); }
         }
 
         if (ab-loop-a >= 0 && duration-seconds > 0) : Rectangle {
-            x: 130px + (parent.width - 260px) * min(1, ab-loop-a / duration-seconds);
-            y: 51px;
+            x: 40px + (parent.width - 80px) * min(1, ab-loop-a / duration-seconds);
+            y: 91px;
             width: 3px;
-            height: 34px;
+            height: 18px;
             border-radius: 2px;
             background: Theme.primary-accent;
         }
 
         if (ab-loop-b >= 0 && duration-seconds > 0) : Rectangle {
-            x: 130px + (parent.width - 260px) * min(1, ab-loop-b / duration-seconds);
-            y: 51px;
+            x: 40px + (parent.width - 80px) * min(1, ab-loop-b / duration-seconds);
+            y: 91px;
             width: 3px;
-            height: 34px;
+            height: 18px;
             border-radius: 2px;
             background: Theme.secondary-accent;
         }
 
         if (thumbnail-visible) : Rectangle {
             x: max(12px, min(parent.width - self.width - 12px,
-                120px + (parent.width - 240px) * thumbnail-hover-x - self.width / 2));
-            y: 48px - self.height - 12px;
+                30px + (parent.width - 60px) * thumbnail-hover-x - self.width / 2));
+            y: 86px - self.height - 6px;
+            z: 5;
             width: root.thumbnail-card-width;
             height: root.thumbnail-card-height;
             border-radius: Theme.compact-radius;
@@ -1306,33 +1328,44 @@ export component PlayerPage inherits Rectangle {
         }
 
         Text {
-            x: parent.width - 120px;
-            y: 48px;
+            x: parent.width - 128px;
+            y: 114px;
             width: 88px;
-            height: 40px;
+            height: 18px;
             text: total-time-str;
-            color: Theme.primary-foreground;
-            font-size: 17px;
-            horizontal-alignment: center;
+            color: #ffffffb3;
+            font-size: 12.5px;
+            font-weight: 600;
+            horizontal-alignment: right;
             vertical-alignment: center;
         }
 
-        // Playback and volume controls are independently anchored to the left.
-        HorizontalLayout {
-            x: 32px;
-            y: 88px;
-            width: (is-series ? 200px : 132px) + (root.width > 900px ? 164px : 0px);
-            height: 64px;
-            spacing: 4px;
-            alignment: start;
+        Text {
+            x: 40px;
+            y: 38px;
+            width: max(80px, parent.width - 80px - (root.is-series ? 440px : 348px));
+            height: 44px;
+            text: item-title;
+            color: white;
+            font-family: Tv.font;
+            font-size: 22px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
 
-            PlayerIconButton {
-                icon-source: paused
-                    ? @image-url("../assets/images/icons/play.svg")
-                    : @image-url("../assets/images/icons/pause.svg");
-                tooltip: paused ? @tr("PLAYER_PLAY" => "Play") + " (Space)" : @tr("PLAYER_PAUSE" => "Pause") + " (Space)";
-                clicked => { toggle-pause(); }
-            }
+
+        // Menus and display controls are independently anchored to the right.
+        Capsule {
+            width: root.is-series ? 412px : 332px;
+            x: parent.width - self.width - 36px;
+            y: 38px;
+            height: 44px;
+        HorizontalLayout {
+            padding-top: 3px;
+            padding-left: 6px;
+            padding-right: 6px;
+            alignment: space-between;
 
             if (is-series) : PlayerIconButton {
                 icon-source: @image-url("../assets/images/icons/next.svg");
@@ -1340,47 +1373,6 @@ export component PlayerPage inherits Rectangle {
                 disabled: !root.has-next-episode;
                 clicked => { root.play-next-episode(); }
             }
-
-            PlayerIconButton {
-                icon-source: (muted || volume == 0.0)
-                    ? @image-url("../assets/images/icons/volume-mute.svg")
-                    : (volume < 0.3
-                        ? @image-url("../assets/images/icons/volume-low.svg")
-                        : (volume < 0.7
-                            ? @image-url("../assets/images/icons/volume-medium.svg")
-                            : @image-url("../assets/images/icons/volume-high.svg")));
-                tooltip: muted ? @tr("PLAYER_UNMUTE" => "Unmute") + " (M)" : @tr("PLAYER_MUTE" => "Mute") + " (M)";
-                clicked => { toggle-mute(); }
-            }
-
-            if (root.width > 900px) : Slider {
-                width: 160px;
-                height: 64px;
-                unit: 16px;
-                minimum: 0;
-                maximum: 2;
-                step: 0.01;
-                value: muted ? 0.0 : volume;
-                track-inset: 8px;
-                track-size: 6px;
-                thumb-size: 16px;
-                track-color: Theme.primary-foreground;
-                track-opacity: 0.2;
-                buffered-color: transparent;
-                progress-color: Theme.primary-accent;
-                thumb-color: Theme.primary-accent;
-                changed(value) => { change-volume(value); }
-            }
-        }
-
-        // Menus and display controls are independently anchored to the right.
-        HorizontalLayout {
-            width: is-series ? 608px : 540px;
-            x: parent.width - self.width - 32px;
-            y: 88px;
-            height: 64px;
-            spacing: 4px;
-            alignment: end;
 
             PlayerIconButton {
                 icon-source: @image-url("../assets/images/icons/cast.svg");
@@ -1512,6 +1504,7 @@ export component PlayerPage inherits Rectangle {
                     show-playlist-drawer = false;
                 }
             }
+        }
         }
     }
 
@@ -1646,11 +1639,11 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-cast-menu) : cast-menu := PopupMenuSurface {
         x: parent.width - cast-menu.width - 64px;
-        y: parent.height - cast-menu.height - 120px;
+        y: parent.height - cast-menu.height - 136px;
         width: 280px;
         height: min(300px, 72px + max(1, cast-devices.length) * 52px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 181;
@@ -1698,15 +1691,15 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-options-menu) : options-menu := DropdownMenuSurface {
         x: parent.width - options-menu.width - 64px;
-        y: parent.height - options-menu.height - 120px;
+        y: parent.height - options-menu.height - 136px;
         width: 256px;
         height: min(
             available-streams.length > 1 ? 472px : 408px,
             max(160px, parent.height - 208px)
         );
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 0px;
+        background: #2c2c2ef5;
+        border-radius: 16px;
+        border-width: 1px;
         drop-shadow-offset-y: 22px;
         drop-shadow-blur: 43px;
         drop-shadow-color: Theme.background-dark-40;
@@ -1858,9 +1851,9 @@ export component PlayerPage inherits Rectangle {
         collision-padding: 24px;
         preferred-side: "left";
         focus-content-requested: root.pending-submenu-focus == "streams";
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 0px;
+        background: #2c2c2ef5;
+        border-radius: 16px;
+        border-width: 1px;
         drop-shadow-offset-y: 22px;
         drop-shadow-blur: 43px;
         drop-shadow-color: Theme.background-dark-40;
@@ -1943,9 +1936,9 @@ export component PlayerPage inherits Rectangle {
         collision-padding: 24px;
         preferred-side: "left";
         focus-content-requested: root.pending-submenu-focus == "tools";
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 0px;
+        background: #2c2c2ef5;
+        border-radius: 16px;
+        border-width: 1px;
         drop-shadow-offset-y: 22px;
         drop-shadow-blur: 43px;
         drop-shadow-color: Theme.background-dark-40;
@@ -2084,11 +2077,11 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-subtitles-menu) : subtitles-menu := PopupMenuSurface {
         x: parent.width - subtitles-menu.width - 64px;
-        y: parent.height - subtitles-menu.height - 120px;
+        y: parent.height - subtitles-menu.height - 136px;
         width: min(1040px, parent.width - 128px);
         height: min(400px, parent.height - 208px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 180;
@@ -2373,11 +2366,11 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-audio-menu) : audio-menu := PopupMenuSurface {
         x: parent.width - audio-menu.width - 64px;
-        y: parent.height - audio-menu.height - 120px;
+        y: parent.height - audio-menu.height - 136px;
         width: 320px;
         height: min(440px, parent.height - 200px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 180;
@@ -2440,11 +2433,11 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-speed-menu) : speed-menu := PopupMenuSurface {
         x: parent.width - speed-menu.width - 32px;
-        y: parent.height - speed-menu.height - 112px;
+        y: parent.height - speed-menu.height - 136px;
         width: 240px;
         height: min(440px, parent.height - 200px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 180;
@@ -2490,11 +2483,11 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-upscaler-menu) : upscaler-menu := PopupMenuSurface {
         x: parent.width - upscaler-menu.width - 32px;
-        y: parent.height - upscaler-menu.height - 112px;
+        y: parent.height - upscaler-menu.height - 136px;
         width: 260px;
         height: min(500px, parent.height - 200px);
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 180;
@@ -2556,11 +2549,11 @@ export component PlayerPage inherits Rectangle {
 
     if (controls-visible && show-stats-menu) : stats-menu := PopupMenuSurface {
         x: parent.width - stats-menu.width - 32px;
-        y: parent.height - stats-menu.height - 112px;
+        y: parent.height - stats-menu.height - 136px;
         width: min(480px, parent.width - 64px);
         height: 175px;
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 180;
@@ -2624,8 +2617,8 @@ export component PlayerPage inherits Rectangle {
         y: parent.height - next-video-popup.height - 112px;
         width: min(560px, parent.width - 64px);
         height: 180px;
-        background: Theme.card-background;
-        border-radius: Theme.border-radius;
+        background: #2c2c2ef5;
+        border-radius: 16px;
         border-width: 1px;
         border-color: Theme.divider;
         z: 180;

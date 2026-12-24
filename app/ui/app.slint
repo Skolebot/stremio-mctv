@@ -217,7 +217,7 @@ export component MainWindow inherits Window {
     callback window-resize(int);
     // Pages without the sidebar get a slim bar with the window's buttons.
     private property <length> title-strip: root.is-fullscreen || root.player-pip-active
-        || (!root.show-auth-page && !root.effective-show-details && !root.effective-show-player)
+        || root.effective-show-player || (!root.show-auth-page && !root.effective-show-details)
         ? 0px : 34 * root.ui-unit / 14;
     callback event-dismiss(string);
     callback event-action(string, string);
@@ -2251,9 +2251,13 @@ export component MainWindow inherits Window {
         }
 
         if (root.effective-show-player) : PlayerPage {
-            y: root.title-strip;
             width: 100%;
-            height: parent.height - root.title-strip;
+            height: 100%;
+            fullscreen: root.is-fullscreen;
+            close-window => { root.window-close(); }
+            minimize-window => { root.window-minimize(); }
+            zoom-window => { root.window-zoom(); }
+            drag-window => { root.window-drag(); }
             z: 1000;
             
             item-title: player-title;
@@ -2629,7 +2633,7 @@ export component MainWindow inherits Window {
             z: 2000;
             height: root.title-strip;
             unit: root.ui-unit;
-            background: root.effective-show-player ? #000000 : (root.effective-show-details ? transparent : Tv.page);
+            background: root.effective-show-details ? transparent : Tv.page;
             close-window => { root.window-close(); }
             minimize-window => { root.window-minimize(); }
             zoom-window => { root.window-zoom(); }
