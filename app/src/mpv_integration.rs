@@ -296,15 +296,6 @@ struct UiStateScheduler {
     projection: Mutex<PlayerUiProjectionCache>,
 }
 
-#[derive(Clone, PartialEq)]
-struct DiscordActivity {
-    state: String,
-    details: String,
-    image: Option<String>,
-    start_timestamp: Option<i64>,
-    end_timestamp: Option<i64>,
-}
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct ExternalSubtitle {
     url: String,
@@ -393,7 +384,7 @@ struct SessionState {
     last_video_params: Option<VideoParams>,
     load_requested_at: Option<Instant>,
     last_discord_enabled: Option<bool>,
-    last_discord_activity: Option<DiscordActivity>,
+    last_discord_activity: Option<crate::discord::Watching>,
     last_discord_projection_at: Option<Instant>,
     last_discord_paused: Option<bool>,
     // OS media-session throttle: metadata is keyed on (generation, duration, title, image) so
@@ -3302,17 +3293,6 @@ fn hdr_mode_index(mode: HdrMode) -> i32 {
     }
 }
 
-fn format_discord_time(seconds: i64) -> String {
-    let hours = seconds / 3600;
-    let minutes = (seconds / 60) % 60;
-    let remaining_seconds = seconds % 60;
-    if hours > 0 {
-        format!("{:02}:{:02}:{:02}", hours, minutes, remaining_seconds)
-    } else {
-        format!("{:02}:{:02}", minutes, remaining_seconds)
-    }
-}
-
 struct TidbRequest {
     video_key: String,
     id_type: &'static str,
@@ -3329,6 +3309,11 @@ struct DiscordMedia {
     /// session, so a broken poster URL still yields a thumbnail. Discord fetches
     /// `image` remotely itself and does not use this.
     image_fallback: Option<String>,
+    /// The same in its parts, for Discord.
+    show: String,
+    place: Option<String>,
+    episode: Option<String>,
+    link: Option<String>,
 }
 
 struct CorePlaybackProjection {
@@ -3459,7 +3444,39 @@ fn project_core_playback_state(
                 candidates.push(candidate);
             }
         }
+        let stream_id = model
+            .player
+            .selected
+            .as_ref()
+            .and_then(|selected| selected.stream_request.as_ref())
+            .map(|request| request.path.id.as_str());
+        let video = meta_item
+            .filter(|meta_item| meta_item.preview.behavior_hints.default_video_id.is_none())
+            .and_then(|meta_item| {
+                meta_item
+                    .videos
+                    .iter()
+                    .find(|video| Some(video.id.as_str()) == stream_id)
+            });
+        let imdb = [meta_item.map(|meta_item| meta_item.preview.id.as_str()), stream_id]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| id.split(':').next())
+            .find(|id| {
+                id.strip_prefix("tt")
+                    .is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()))
+            });
         DiscordMedia {
+            show: meta_item.map_or_else(|| title.clone(), |meta_item| meta_item.preview.name.clone()),
+            place: video.and_then(|video| video.series_info.as_ref()).map(|info| {
+                if info.season == 0 {
+                    format!("Special {}", info.episode)
+                } else {
+                    format!("Season {}, Episode {}", info.season, info.episode)
+                }
+            }),
+            episode: video.map(|video| video.title.clone()),
+            link: imdb.map(|id| format!("https://www.imdb.com/title/{id}/")),
             title,
             image: candidates.first().cloned(),
             image_fallback: candidates.get(1).cloned(),
@@ -3606,19 +3623,6 @@ fn dispatch_state_to_core(
             .as_ref()
             .and_then(|projection| projection.media.as_ref())
         {
-            let discord_state = if state.paused {
-                if duration_secs > 0 {
-                    format!(
-                        "Paused at {} / {}",
-                        format_discord_time(current_time_secs),
-                        format_discord_time(duration_secs)
-                    )
-                } else {
-                    "Paused".to_owned()
-                }
-            } else {
-                "Watching".to_owned()
-            };
             let (start_timestamp, end_timestamp) = if state.paused {
                 (None, None)
             } else {
@@ -3628,10 +3632,13 @@ fn dispatch_state_to_core(
                     (duration_secs > 0).then_some(now_unix + (duration_secs - current_time_secs)),
                 )
             };
-            let activity = DiscordActivity {
-                state: discord_state,
-                details: media.title.clone(),
+            let activity = crate::discord::Watching {
+                title: media.show.clone(),
+                place: media.place.clone(),
+                episode: media.episode.clone(),
                 image: media.image.clone(),
+                link: media.link.clone(),
+                paused: state.paused,
                 start_timestamp,
                 end_timestamp,
             };
@@ -3646,13 +3653,7 @@ fn dispatch_state_to_core(
                 changed
             };
             if activity_changed {
-                let _ = discord_rpc.set_activity(
-                    &activity.state,
-                    &activity.details,
-                    activity.image.as_deref(),
-                    activity.start_timestamp,
-                    activity.end_timestamp,
-                );
+                let _ = discord_rpc.set_activity(activity);
             }
         }
     } else if !state.loaded {
