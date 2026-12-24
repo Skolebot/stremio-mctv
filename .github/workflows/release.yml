@@ -167,6 +167,30 @@ jobs:
           VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
           VCPKGRS_TRIPLET: x64-windows-v3-static-md-release
           PKG_CONFIG_PATH: ${{ github.workspace }}/vcpkg_installed/x64-windows-v3-static-md-release/lib/pkgconfig
+      - name: Put mpv and its licenses beside the app
+        shell: bash
+        run: |
+          find target -name "libmpv-2.dll" -not -path "*/deps/*" || true
+          cp -f mpv-sdk/bin/libmpv-2.dll target/release/
+          mkdir -p target/release/licenses/mpv
+          for name in LICENSE.GPL LICENSE.LGPL; do
+            found=$(find target -path "*licenses*" -name "$name" | head -1)
+            if [ -z "$found" ]; then
+              url=$(python -c "import json; print(json.load(open('mpv.lock.json'))['licenses']['$name']['url'])")
+              curl -fsSL "$url" -o "target/release/licenses/mpv/$name"
+            elif [ "$found" != "target/release/licenses/mpv/$name" ]; then
+              cp -f "$found" "target/release/licenses/mpv/$name"
+            fi
+          done
+          ls -la target/release target/release/licenses/mpv
+      - name: Keep the app, whatever packing does
+        uses: actions/upload-artifact@v7
+        with:
+          name: Stremio-TV-unpacked
+          retention-days: 3
+          path: |
+            target/release/stremio-native.exe
+            target/release/libmpv-2.dll
       - name: Stage app-local MSVC runtime
         shell: pwsh
         run: ./scripts/stage_windows_msvc_runtime.ps1 -BuildRoot ./target/release
