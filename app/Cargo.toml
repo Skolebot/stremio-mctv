@@ -1,6 +1,6 @@
 [package]
 name = "stremio-native"
-version = "1.2.0"
+version = "1.2.1"
 authors = ["perpetus <perpetus.github@gmail.com>"]
 edition = "2024"
 license = "GPL-3.0-only"
@@ -102,6 +102,9 @@ default = [
     "in-process",
 ]
 in-process = ["core-env/in-process", "server-connector/in-process"]
+# Reads the interface from the `ui` folder beside the program (src/look.rs).
+# Build with SLINT_LIVE_PREVIEW=1.
+live-look = ["slint/live-preview"]
 plugins = ["dep:mlua"]
 profiling = ["hotpath/hotpath", "hotpath/hotpath-alloc", "hotpath/tokio", "hotpath/reqwest-0-12"]
 

@@ -53,6 +53,8 @@ pub mod integrations;
 pub mod local_library;
 pub mod localization;
 mod lock_handler;
+#[cfg(feature = "live-look")]
+mod look;
 mod media_session;
 pub mod metadata_enrichment;
 mod models;

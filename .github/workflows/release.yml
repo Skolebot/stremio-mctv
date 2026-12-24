@@ -160,8 +160,19 @@ jobs:
           path: mpv-sdk
           key: mpv-sdk-v1
       - name: Build release
-        run: cargo build --locked --release --package stremio-native
+        # Reads its look from the ui folder beside it, so the look can be changed
+        # without a build. With [final] in the commit's message the look is built
+        # in, which is faster.
+        shell: bash
+        run: |
+          case "$MESSAGE" in
+            *"[final]"*) cargo build --locked --release --package stremio-native ;;
+            *) export SLINT_LIVE_PREVIEW=1
+               cargo build --locked --release --package stremio-native --features live-look
+               rm -rf target/release/ui && cp -r app/ui target/release/ui ;;
+          esac
         env:
+          MESSAGE: ${{ github.event.head_commit.message }}
           STREMIO_MPV_DIR: ${{ github.workspace }}/mpv-sdk
           VCPKG_ROOT: ${{ github.workspace }}/vcpkg
           VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed

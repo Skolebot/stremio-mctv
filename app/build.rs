@@ -222,5 +222,41 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|_| std::io::Error::other("Slint compiler thread panicked"))?
         .map_err(std::io::Error::other)?;
 
+    if std::env::var_os("CARGO_FEATURE_LIVE_LOOK").is_some() {
+        look_from_files(&Path::new(&out_dir).join("app.rs"))?;
+        // The UI is compiled at start then, which needs more than Windows' 1 MB.
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            println!("cargo:rustc-link-arg-bins=/STACK:33554432");
+        }
+    }
+
     Ok(())
+}
+
+/// Slint's live preview reads the UI from where it was built. Points it at the
+/// `ui` folder beside the program instead (see `src/look.rs`).
+fn look_from_files(generated: &Path) -> std::io::Result<()> {
+    const END: &str = "app.slint\"";
+    let mut rest = std::fs::read_to_string(generated)?;
+    let mut output = String::with_capacity(rest.len());
+    let mut found = 0;
+    while let Some(at) = rest.find(END) {
+        let end = at + END.len();
+        let start = rest[..at].rfind('"').unwrap_or(at);
+        if rest[..start].trim_end().trim_end_matches(',').trim_end().ends_with("compiler") {
+            output.push_str(&rest[..start]);
+            output.push_str("crate::look::main_file()");
+            found += 1;
+        } else {
+            output.push_str(&rest[..end]);
+        }
+        rest = rest[end..].to_owned();
+    }
+    output.push_str(&rest);
+    if found == 0 {
+        return Err(std::io::Error::other(
+            "live-look needs SLINT_LIVE_PREVIEW=1 while building",
+        ));
+    }
+    std::fs::write(generated, output)
 }
