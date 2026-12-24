@@ -60,7 +60,7 @@ export component DiscoverPage inherits Page {
 
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
-    callback hover-preview-soon(string);
+    callback hover-preview-soon(string, string);
     callback type-changed(string);
     callback catalog-changed(string);
     callback genre-changed(string);
@@ -313,7 +313,7 @@ export component DiscoverPage inherits Page {
                             root.hover-preview-requested(id, media-type, x, y, width, height);
                         }
                         hover-preview-dismissed => { root.hover-preview-dismissed(); }
-                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
+                        hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
                     }
                 }
             }

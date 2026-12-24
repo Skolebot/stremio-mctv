@@ -2351,6 +2351,26 @@ impl NativePlaybackBridge {
             }
         });
 
+        ui.on_player_next_soon({
+            let core = core.clone();
+            move || {
+                let next = core.model().ok().and_then(|model| {
+                    if !model.ctx.profile.settings.binge_watching {
+                        return None;
+                    }
+                    match &model.player.next_stream.as_ref()?.source {
+                        StreamSource::Url { url } => Some(url.clone()),
+                        _ => None,
+                    }
+                });
+                if let Some(url) = next
+                    && playback_mpv::is_remote(url.as_str())
+                {
+                    tokio::spawn(wake_link(url));
+                }
+            }
+        });
+
         ui.on_player_next_episode({
             let core = core.clone();
             let controller = self.controller.clone();
@@ -4626,6 +4646,27 @@ fn resume_time(player: &Player) -> Option<f64> {
     let item = player.library_item.as_ref()?;
     (item.state.video_id.as_deref() == Some(selected_video))
         .then_some(item.state.time_offset as f64)
+}
+
+/// A debrid link is made ready the first time somebody asks for it, which takes
+/// a few seconds. Asks for its first byte while the credits of the episode
+/// before it still run, so that the next one starts at once.
+async fn wake_link(url: url::Url) {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let started = Instant::now();
+    let answer = CLIENT
+        .get_or_init(reqwest::Client::new)
+        .get(url)
+        .header(reqwest::header::RANGE, "bytes=0-0")
+        .timeout(Duration::from_secs(25))
+        .send()
+        .await;
+    // Without the address: it can hold the person's key.
+    tracing::info!(
+        ready = answer.is_ok_and(|answer| answer.status().is_success()),
+        elapsed_ms = started.elapsed().as_millis(),
+        "next episode's link asked for"
+    );
 }
 
 fn play_next(core: &Arc<Runtime<DesktopEnv, AppModel>>) -> bool {

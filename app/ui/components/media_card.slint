@@ -56,7 +56,7 @@ export component MediaCard inherits Rectangle {
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
     // The pointer has just come: time to look the trailer up.
-    callback hover-preview-soon(string);
+    callback hover-preview-soon(string, string);
 
     function request-poster-if-needed() {
         if ((!root.enable-lazy-loading || root.is-visible)
@@ -120,7 +120,7 @@ export component MediaCard inherits Rectangle {
 
     changed preview-armed => {
         if (root.preview-armed) {
-            root.hover-preview-soon(root.item.id);
+            root.hover-preview-soon(root.item.id, root.item.media-type);
             hover-preview-timer.start();
             hover-preview-timer.restart();
         } else {

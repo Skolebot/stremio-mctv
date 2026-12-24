@@ -1,6 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Page } from "../components/motion.slint";
+import { TvHeading } from "../components/cinema.slint";
 import { PillButton } from "../components/button.slint";
 import { EmptyState } from "../components/feedback.slint";
 
@@ -33,20 +34,13 @@ export component DownloadsPage inherits Page {
     background: transparent;
 
     VerticalLayout {
-        padding-left: 3 * root.unit;
-        padding-right: 3 * root.unit;
-        padding-top: 2.5 * root.unit;
+        padding-left: 2.5 * root.unit;
+        padding-right: 2.5 * root.unit;
+        padding-top: 27 / 14 * root.unit;
         padding-bottom: 2 * root.unit;
         spacing: 1.5 * root.unit;
 
-        Text {
-            height: 3 * root.unit;
-            text: @tr("DOWNLOADS_TITLE" => "Downloads");
-            color: Theme.text-primary;
-            font-size: 2 * root.unit;
-            font-weight: 700;
-            vertical-alignment: center;
-        }
+        TvHeading { u: root.unit / 14; height: 34 / 14 * root.unit; text: @tr("DOWNLOADS_TITLE" => "Downloads"); }
 
         if (root.error != "") : Rectangle {
             height: 4 * root.unit;

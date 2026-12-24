@@ -524,7 +524,7 @@ export component MainWindow inherits Window {
 
     callback hover-preview-requested(string, string);
     callback hover-preview-dismissed();
-    callback hover-preview-soon(string);
+    callback hover-preview-soon(string, string);
     callback hover-preview-toggle-muted();
     callback hover-preview-play();
     callback hover-preview-toggle-library();
@@ -665,7 +665,11 @@ export component MainWindow inherits Window {
     in-out property <string> detail-episode-search-query: "";
     in-out property <string> detail-share-url: "";
 
+    in-out property <[MediaCardItem]> details-related: [];
+    in-out property <[string]> details-cast-initials: [];
+    in-out property <[string]> details-director-initials: [];
     callback details-episode-soon(string);
+    callback player-next-soon();
     callback details-episode-search-changed(string);
     callback details-toggle-episode-watched(string);
     callback details-copy-stream-link(string);
@@ -1601,7 +1605,7 @@ export component MainWindow inherits Window {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
-                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
+                        hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
                     }
 
                     if (root.effective-active-tab == 1
@@ -1695,7 +1699,7 @@ export component MainWindow inherits Window {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
-                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
+                        hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
                         scroll-y <=> discover-scroll-y;
                     }
 
@@ -1741,7 +1745,7 @@ export component MainWindow inherits Window {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
-                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
+                        hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
                         local-add-root(path) => { library-local-add-root(path); }
                         local-rescan => { library-local-rescan(); }
                         local-play(id) => { library-local-play(id); }
@@ -2074,7 +2078,7 @@ export component MainWindow inherits Window {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
-                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
+                        hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
                     }
 
                     if (root.effective-active-tab == 7) : DownloadsPage {
@@ -2269,6 +2273,11 @@ export component MainWindow inherits Window {
                     details-episode-changed(idx, video-id);
                 }
             }
+            related: root.details-related;
+            cast-initials: root.details-cast-initials;
+            director-initials: root.details-director-initials;
+            related-selected(id, media-type, video-id) => { root.board-item-selected(id, media-type, video-id); }
+            picture-requested(url) => { root.request-poster(url); }
             episode-soon(id) => { root.details-episode-soon(id); }
             toggle-episode-watched(id) => { details-toggle-episode-watched(id); }
             episode-search-changed(q) => {
@@ -2483,6 +2492,7 @@ export component MainWindow inherits Window {
             cast-device-selected(id) => { player-cast-device(id); }
             play-episode(idx, video-id) => { player-play-episode(idx, video-id); }
             play-next-episode => { player-next-episode(); }
+            next-soon => { root.player-next-soon(); }
             season-changed(season) => { player-season-changed(season); }
             season-step(direction) => { player-season-step(direction); }
             mark-season-watched(season) => { player-mark-season-watched(season); }

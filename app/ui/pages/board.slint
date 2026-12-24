@@ -89,7 +89,7 @@ export component BoardPage inherits Rectangle {
 
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
-    callback hover-preview-soon(string);
+    callback hover-preview-soon(string, string);
     callback item-selected(string, string, string);
     callback play-clicked(string);
     callback featured-play(string, string);
@@ -176,7 +176,7 @@ export component BoardPage inherits Rectangle {
             row := TvRow {
                 previews: root.enable-hover-preview;
                 preview-delay: root.hover-preview-delay;
-                preview-soon(id) => { root.hover-preview-soon(id); }
+                preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
                 preview(id, kind, x, y, w, h) => { root.hover-preview-requested(id, kind, x, y, w, h); }
                 preview-over => { root.hover-preview-dismissed(); }
                 lead: root.lead;

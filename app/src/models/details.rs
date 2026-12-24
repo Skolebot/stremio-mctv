@@ -168,9 +168,26 @@ fn warm_sources(runtime: &Arc<Runtime<DesktopEnv, AppModel>>, video_id: &str) {
         id: video_id.to_owned(),
         extra: vec![],
     };
+    ask_addons(&model, &path);
+}
+
+/// The same for a title's own page, while the pointer is on its poster. These
+/// answers are kept on disk, so it asks each add-on once in a while at most.
+pub(crate) fn warm_title(runtime: &Arc<Runtime<DesktopEnv, AppModel>>, id: &str, kind: &str) {
+    let Ok(model) = runtime.model() else { return };
+    let path = ResourcePath {
+        resource: "meta".to_owned(),
+        r#type: kind.to_owned(),
+        id: id.to_owned(),
+        extra: vec![],
+    };
+    ask_addons(&model, &path);
+}
+
+fn ask_addons(model: &AppModel, path: &ResourcePath) {
     for addon in &model.ctx.profile.addons {
-        if addon.manifest.is_resource_supported(&path) {
-            let asked = <DesktopEnv as Env>::addon_transport(&addon.transport_url).resource(&path);
+        if addon.manifest.is_resource_supported(path) {
+            let asked = <DesktopEnv as Env>::addon_transport(&addon.transport_url).resource(path);
             tokio::spawn(async move {
                 let _ = asked.await;
             });
@@ -701,6 +718,24 @@ fn category_matches(category: &str, candidates: &[&str]) -> bool {
         .any(|candidate| category.eq_ignore_ascii_case(candidate))
 }
 
+/// The first letters of a person's first and last name.
+fn initials(names: &[slint::SharedString]) -> slint::ModelRc<slint::SharedString> {
+    let letters = names
+        .iter()
+        .map(|name| {
+            let mut words = name.split_whitespace().filter_map(|word| word.chars().next());
+            let first = words.next();
+            first
+                .into_iter()
+                .chain(words.next_back())
+                .flat_map(char::to_uppercase)
+                .collect::<String>()
+                .into()
+        })
+        .collect::<Vec<_>>();
+    slint::ModelRc::new(slint::VecModel::from(letters))
+}
+
 fn projected_links(meta: &MetaItem, categories: &[&str]) -> Vec<slint::SharedString> {
     meta.preview
         .links
@@ -1011,11 +1046,14 @@ pub fn sync(
         ui.set_detail_logo(logo);
 
         let genres = projected_links(meta_item, &["genre", "genres"]);
+        super::related::show(ui, selected_id, &meta_item.preview.r#type, &genres);
         ui.set_detail_genres(slint::ModelRc::new(slint::VecModel::from(genres)));
 
         let cast = projected_links(meta_item, &["actor", "actors", "cast"]);
+        ui.set_details_cast_initials(initials(&cast));
         ui.set_detail_cast(slint::ModelRc::new(slint::VecModel::from(cast)));
         let directors = projected_links(meta_item, &["director", "directors"]);
+        ui.set_details_director_initials(initials(&directors));
         ui.set_detail_directors(slint::ModelRc::new(slint::VecModel::from(directors)));
         ui.set_detail_has_trailer(!meta_item.preview.trailer_streams.is_empty());
 

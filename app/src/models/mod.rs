@@ -8,6 +8,7 @@ pub mod events;
 pub mod library;
 pub mod onboarding;
 pub mod pagination;
+pub(crate) mod related;
 pub mod search;
 pub mod settings;
 
@@ -478,6 +479,7 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, urls: &[String]) -> u
     let mut updated = 0;
 
     updated += patch_cards(&ui.get_board_continue_watching(), &images);
+    updated += patch_cards(&ui.get_details_related(), &images);
     updated += patch_featured(&ui.get_board_featured(), &images);
     let sections = ui.get_board_sections();
     for index in 0..sections.row_count() {

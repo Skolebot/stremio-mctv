@@ -257,6 +257,11 @@ component SubtitleStepper inherits Rectangle {
 export component PlayerPage inherits Rectangle {
     width: (1280 * Tv.p);
     height: (720 * Tv.p);
+    // It comes up out of the page instead of cutting to it.
+    private property <bool> here;
+    Timer { interval: 10ms; running: !root.here; triggered => { root.here = true; } }
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: 260ms; easing: ease-out; }
     in property <bool> fullscreen: false;
     callback close-window;
     callback minimize-window;
@@ -365,6 +370,8 @@ export component PlayerPage inherits Rectangle {
     in property <float> next-popup-duration-seconds: 35;
     private property <bool> next-popup-dismissed: false;
     callback dismiss-next-video-popup();
+    // The next episode is close: time to get it ready.
+    callback next-soon();
     in property <[CastDevice]> cast-devices: [];
     in property <bool> cast-devices-loading: false;
     callback refresh-cast-devices();
@@ -597,6 +604,7 @@ export component PlayerPage inherits Rectangle {
             && actual-remaining > 0
             && actual-remaining <= root.next-popup-duration-seconds
             && !root.next-popup-dismissed) {
+            if (!root.show-next-video-popup) { root.next-soon(); }
             root.show-next-video-popup = true;
             root.next-video-countdown = max(0, ceil(actual-remaining));
         }
@@ -2577,107 +2585,71 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    // NextVideoPopup Overlay ("Up Next" card) matching stremio-web/src/routes/Player/NextVideoPopup
-    if (controls-visible && show-next-video-popup && has-next-episode) : next-video-popup := PopupMenuSurface {
-        x: parent.width - next-video-popup.width - (32 * Tv.p);
-        y: parent.height - next-video-popup.height - (112 * Tv.p);
-        width: min((560 * Tv.p), parent.width - (64 * Tv.p));
-        height: (180 * Tv.p);
-        background: Tv.glass-panel;
-        border-radius: (18 * Tv.p);
+    // "Up Next": a glass card that slides in while the credits run. Its white
+    // edge fills up until the next episode starts. It stays when the controls go.
+    if (show-next-video-popup && has-next-episode && !pip-active) : up-next := Rectangle {
+        private property <length> p: Tv.p;
+        private property <bool> here;
+        Timer { interval: 10ms; running: !up-next.here; triggered => { up-next.here = true; } }
+        width: 372 * p;
+        height: 116 * p;
+        x: parent.width - self.width - 32 * p + (self.here ? 0px : 60 * p);
+        y: parent.height - self.height - (controls-visible ? 112 * p : 32 * p);
+        opacity: self.here ? 1 : 0;
+        animate x, y { duration: 460ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate opacity { duration: 260ms; }
         z: 180;
+        border-radius: 20 * p;
+        background: Tv.glass-panel;
+        drop-shadow-blur: 34 * p;
+        drop-shadow-offset-y: 10 * p;
+        drop-shadow-color: #00000080;
+        TouchArea { mouse-cursor: pointer; clicked => { show-next-video-popup = false; play-next-episode(); } }
 
-        HorizontalLayout {
-            padding: 0px;
-            spacing: 0px;
-
+        Rectangle {
+            x: 12 * p;
+            y: 12 * p;
+            width: 148 * p;
+            height: 92 * p;
+            border-radius: 11 * p;
+            clip: true;
+            background: #ffffff1a;
+            Image { width: 100%; height: 100%; source: next-episode-poster; image-fit: cover; }
+        }
+        Text { x: 174 * p; y: 14 * p; width: 150 * p; text: @tr("Up Next"); color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * p; font-weight: 600; }
+        Text { x: 174 * p; y: 31 * p; width: 184 * p; text: next-episode-title; color: white; font-family: Tv.font; font-size: 15 * p; font-weight: 700; overflow: elide; }
+        RoundButton {
+            x: parent.width - 34 * p;
+            y: 8 * p;
+            width: 24 * p;
+            height: 24 * p;
+            u: p;
+            icon-size: 12 * p;
+            icon: @image-url("../assets/images/icons/close.svg");
+            accessible-name: @tr("Dismiss");
+            clicked => {
+                show-next-video-popup = false;
+                root.next-popup-dismissed = true;
+                dismiss-next-video-popup();
+            }
+        }
+        ButtonSurface {
+            x: 174 * p;
+            y: 68 * p;
+            width: 184 * p;
+            height: 34 * p;
+            border-radius: 17 * p;
+            background: #ffffff40;
+            clip: true;
+            swell: 0.02;
             Rectangle {
-                width: (150 * Tv.p);
-                height: 100%;
-                background: Theme.overlay;
-                clip: true;
-
-                Image {
-                    width: 100%;
-                    height: 100%;
-                    source: next-episode-poster;
-                    image-fit: cover;
-                }
+                x: 0;
+                width: parent.width * clamp(1 - root.next-video-countdown / max(1, root.next-popup-duration-seconds), 0, 1);
+                background: white;
+                animate width { duration: 1s; easing: linear; }
             }
-
-            VerticalLayout {
-                horizontal-stretch: 1;
-                padding: (20 * Tv.p);
-                spacing: (12 * Tv.p);
-
-                VerticalLayout {
-                    spacing: (4 * Tv.p);
-                    Text {
-                        text: next-series-name != "" ? @tr("Next episode from") + " " + next-series-name : @tr("Up Next");
-                        color: Theme.accent;
-                        font-size: (14 * Tv.p);
-                        font-weight: 600;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: next-episode-title;
-                        color: Theme.text-primary;
-                        font-size: (17 * Tv.p);
-                        font-weight: 600;
-                        overflow: elide;
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: (12 * Tv.p);
-                    alignment: end;
-
-                    ButtonSurface {
-                        height: (40 * Tv.p);
-                        border-radius: (20 * Tv.p);
-                        background: self.has-hover ? Theme.overlay-pressed : Theme.overlay-hover;
-                        HorizontalLayout {
-                            padding-left: (20 * Tv.p);
-                            padding-right: (20 * Tv.p);
-                            alignment: center;
-                            Text {
-                                text: @tr("Dismiss");
-                                color: Theme.text-primary;
-                                font-size: (14 * Tv.p);
-                                font-weight: 500;
-                                vertical-alignment: center;
-                            }
-                        }
-                        clicked => {
-                            show-next-video-popup = false;
-                            root.next-popup-dismissed = true;
-                            dismiss-next-video-popup();
-                        }
-                    }
-
-                    ButtonSurface {
-                        height: (40 * Tv.p);
-                        border-radius: (20 * Tv.p);
-                        background: Theme.accent;
-                        HorizontalLayout {
-                            padding-left: (24 * Tv.p);
-                            padding-right: (24 * Tv.p);
-                            alignment: center;
-                            Text {
-                                text: @tr("Watch Now") + " (" + next-video-countdown + "s)";
-                                color: Theme.surface-light;
-                                font-size: (14 * Tv.p);
-                                font-weight: 700;
-                                vertical-alignment: center;
-                            }
-                        }
-                        clicked => {
-                            show-next-video-popup = false;
-                            play-next-episode();
-                        }
-                    }
-                }
-            }
+            Text { text: @tr("Play") + "  ·  " + root.next-video-countdown; color: root.next-video-countdown < root.next-popup-duration-seconds * 0.45 ? black : white; animate color { duration: 400ms; } font-family: Tv.text-font; font-size: 13 * p; font-weight: 600; }
+            clicked => { show-next-video-popup = false; play-next-episode(); }
         }
     }
 }

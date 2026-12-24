@@ -191,7 +191,8 @@ pub fn install_hover_preview_callbacks(
         let runtime = runtime.clone();
         let playback_selections = playback_selections.clone();
         let preview = preview.clone();
-        move |meta_id| {
+        move |meta_id, media_type| {
+            crate::models::details::warm_title(&runtime, &meta_id, &media_type);
             if preview.is_enabled()
                 && let Some(url) = resolve_trailer(&runtime, &playback_selections, &meta_id)
                     .and_then(|trailer| trailer.stream_url)

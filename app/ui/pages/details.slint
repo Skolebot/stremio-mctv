@@ -1,6 +1,7 @@
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Tv, TvPlay, TvPill, TvStrip, RoundButton } from "../components/cinema.slint";
+import { Tv, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
+import { MediaCardItem } from "../components/media_card.slint";
 import { Motion, Lift } from "../components/motion.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
@@ -106,6 +107,33 @@ component SeasonButton inherits ButtonSurface {
         Text { text: root.season == 0 ? @tr("Specials") : @tr("Season {}", root.season); color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; vertical-alignment: center; }
         if (root.enabled) : VerticalLayout { alignment: center; Image { width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/chevron-down.svg"); colorize: Tv.second; } }
     }
+}
+
+// Apple's circle with initials, for someone without a picture.
+component Person inherits Rectangle {
+    in property <length> u: 1px;
+    in property <string> name;
+    in property <string> role;
+    in property <string> initials;
+    width: 106 * u;
+    height: 140 * u;
+    Rectangle {
+        x: 11 * u;
+        y: 0;
+        width: 84 * u;
+        height: 84 * u;
+        border-radius: 42 * u;
+        background: @linear-gradient(180deg, #8e939f 0%, #5d616c 100%);
+        Text {
+            text: root.initials;
+            color: white;
+            font-family: Tv.font;
+            font-size: 32 * u;
+            font-weight: 600;
+        }
+    }
+    Text { y: 92 * u; width: parent.width; text: root.name; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; horizontal-alignment: center; overflow: elide; }
+    Text { y: 109 * u; width: parent.width; text: root.role; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; horizontal-alignment: center; }
 }
 
 component TvEpisode inherits Rectangle {
@@ -255,8 +283,8 @@ export component DetailsPage inherits Rectangle {
     private property <length> edge: 44 * u;
     private property <bool> sources-open: false;
     private property <bool> panel-shown: root.is-series ? root.in-stream-view : root.sources-open;
-    private property <length> shelf: root.is-series ? 236 * u : 0px;
-    changed item-title => { root.sources-open = false; }
+    private property <length> shelf: (root.is-series ? 236 * u : 0px) + root.peek;
+    changed item-title => { root.sources-open = false; page.viewport-y = 0; }
 
     function close-panel() {
         root.sources-open = false;
@@ -336,12 +364,38 @@ export component DetailsPage inherits Rectangle {
         }
     }
 
-    if (root.background-image.width > 0) : Image {
+    // ---- what lies below the picture, as on Apple's page
+    in property <[MediaCardItem]> related: [];
+    in property <[string]> cast-initials: [];
+    in property <[string]> director-initials: [];
+    callback related-selected(string, string, string);
+    callback picture-requested(string);
+    private property <bool> has-more: root.related.length > 0 || root.cast.length > 0;
+    // How far the first row reaches up into the window, to show that it's there.
+    private property <length> peek: !root.has-more ? 0px : (root.is-series ? 40 * u : 112 * u);
+    private property <length> row-related: root.related.length > 0 ? 318 * u : 0px;
+    private property <length> row-cast: root.cast.length > 0 ? 196 * u : 0px;
+    private property <length> down: -page.viewport-y;
+    changed down => { root.season-menu-open = false; }
+    // The page fades in, and the picture once it's there.
+    private property <bool> here;
+    Timer { interval: 10ms; running: !root.here; triggered => { root.here = true; } }
+    opacity: root.here ? 1 : 0;
+    animate opacity { duration: 240ms; easing: ease-out; }
+
+    Image {
+        private property <bool> ready: !root.loading && root.background-image.width > 0;
+        // It follows the page at a third of its speed.
+        y: -root.down * 0.3;
         width: parent.width;
         height: parent.height;
         source: root.background-image;
         image-fit: cover;
         vertical-alignment: top;
+        opacity: self.ready ? 1 : 0;
+        transform-scale: self.ready ? 1 : 1.04;
+        animate opacity { duration: 420ms; easing: ease-out; }
+        animate transform-scale { duration: 900ms; easing: Motion.glide; }
     }
     Rectangle { background: @linear-gradient(90deg, #000000a6 0%, #00000059 36%, #00000000 68%); }
     Rectangle {
@@ -349,128 +403,169 @@ export component DetailsPage inherits Rectangle {
         height: parent.height * 0.7 + 1px;
         background: @linear-gradient(180deg, Tv.page.with-alpha(0) 0%, Tv.page.with-alpha(0.55) 45%, Tv.page.with-alpha(0.94) 78%, Tv.page 100%);
     }
+    Rectangle { background: Tv.page; opacity: clamp(root.down / (root.height * 0.55), 0, 0.96); }
 
-    if (root.loading) : VerticalLayout {
-        x: root.edge;
-        y: parent.height - 250 * u - root.shelf;
-        width: 420 * u;
-        height: 170 * u;
-        spacing: 14 * u;
-        SkeletonBlock { height: 60 * u; radius: 10 * u; }
-        SkeletonBlock { height: 16 * u; radius: 8 * u; }
-        SkeletonBlock { height: 40 * u; radius: 20 * u; }
-    }
+    page := Flickable {
+        interactive: false;
+        viewport-width: self.width;
+        viewport-height: root.height - root.peek + root.row-related + root.row-cast + (root.has-more ? 30 * u : 0px);
 
-    if (!root.loading) : HorizontalLayout {
-        x: root.edge;
-        y: parent.height - self.height - root.shelf - 40 * u;
-        width: parent.width - 2 * root.edge;
-        height: self.preferred-height;
-        spacing: 48 * u;
-        VerticalLayout {
-            width: min(400 * u, (parent.width - 48 * u) * 0.48);
-            alignment: end;
-            spacing: 12 * u;
-            if (root.logo.width > 0) : HorizontalLayout {
-                alignment: start;
-                Image { width: min(340 * u, 40 * root.width / 100); height: 120 * u; source: root.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
-            }
-            if (root.logo.width == 0) : Text { text: root.item-title; color: white; font-family: Tv.font; font-size: 46 * u; font-weight: 800; letter-spacing: -0.7 * u; wrap: word-wrap; }
-            Text {
-                text: (root.is-series ? @tr("TV Show") : @tr("Movie"))
-                    + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
-                    + (root.release-year != "" ? "  ·  " + root.release-year : "")
-                    + (root.runtime != "" ? "  ·  " + root.runtime : "");
-                color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; overflow: elide;
-            }
-            HorizontalLayout {
-                padding-top: 4 * u;
-                alignment: start;
+        if (root.loading) : VerticalLayout {
+            x: root.edge;
+            y: root.height - 250 * u - root.shelf;
+            width: 420 * u;
+            height: 170 * u;
+            spacing: 14 * u;
+            SkeletonBlock { height: 60 * u; radius: 10 * u; }
+            SkeletonBlock { height: 16 * u; radius: 8 * u; }
+            SkeletonBlock { height: 40 * u; radius: 20 * u; }
+        }
+
+        if (!root.loading) : HorizontalLayout {
+            x: root.edge;
+            y: root.height - self.height - root.shelf - 40 * u;
+            width: parent.width - 2 * root.edge;
+            height: self.preferred-height;
+            spacing: 48 * u;
+            VerticalLayout {
+                width: min(400 * u, (parent.width - 48 * u) * 0.48);
+                alignment: end;
                 spacing: 12 * u;
-                TvPlay {
-                    u: root.u;
-                    label: root.is-series && root.episodes.length > 0
-                        ? @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
-                        : (root.streams.length == 0 && root.stream-loading-count > 0 ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
-                    clicked => { root.play-now(); }
-                    changed has-hover => { if (root.is-series) { root.point-at(root.next-episode(), self.has-hover); } }
+                if (root.logo.width > 0) : HorizontalLayout {
+                    alignment: start;
+                    Image { width: min(340 * u, 40 * root.width / 100); height: 120 * u; source: root.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
                 }
-                if (!root.is-series) : TvPill {
-                    u: root.u;
-                    label: root.streams.length > 0 ? @tr("{} Sources", root.streams.length) : @tr("Sources");
-                    clicked => { root.sources-open = !root.sources-open; }
+                if (root.logo.width == 0) : Text { text: root.item-title; color: white; font-family: Tv.font; font-size: 46 * u; font-weight: 800; letter-spacing: -0.7 * u; wrap: word-wrap; }
+                Text {
+                    text: (root.is-series ? @tr("TV Show") : @tr("Movie"))
+                        + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
+                        + (root.release-year != "" ? "  ·  " + root.release-year : "")
+                        + (root.runtime != "" ? "  ·  " + root.runtime : "");
+                    color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; overflow: elide;
                 }
-                if (root.has-trailer && root.trailer-selection-id != "") : TvPill {
-                    u: root.u;
-                    label: @tr("Trailer");
-                    clicked => { root.play-trailer(root.trailer-selection-id); }
+                HorizontalLayout {
+                    padding-top: 4 * u;
+                    alignment: start;
+                    spacing: 12 * u;
+                    TvPlay {
+                        u: root.u;
+                        label: root.is-series && root.episodes.length > 0
+                            ? @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
+                            : (root.streams.length == 0 && root.stream-loading-count > 0 ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
+                        clicked => { root.play-now(); }
+                        changed has-hover => { if (root.is-series) { root.point-at(root.next-episode(), self.has-hover); } }
+                    }
+                    if (!root.is-series) : TvPill {
+                        u: root.u;
+                        label: root.streams.length > 0 ? @tr("{} Sources", root.streams.length) : @tr("Sources");
+                        clicked => { root.sources-open = !root.sources-open; }
+                    }
+                    if (root.has-trailer && root.trailer-selection-id != "") : TvPill {
+                        u: root.u;
+                        label: @tr("Trailer");
+                        clicked => { root.play-trailer(root.trailer-selection-id); }
+                    }
+                    RoundButton {
+                        u: root.u; width: 40 * u; height: 40 * u;
+                        icon: root.is-in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
+                        accessible-name: root.is-in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
+                        clicked => { root.toggle-library(); }
+                    }
                 }
-                RoundButton {
-                    u: root.u; width: 40 * u; height: 40 * u;
-                    icon: root.is-in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
-                    accessible-name: root.is-in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
-                    clicked => { root.toggle-library(); }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: end;
+                spacing: 8 * u;
+                Text {
+                    height: min(self.preferred-height, 78 * u);
+                    text: root.description; color: #ffffffe6; font-family: Tv.text-font; font-size: 14 * u; wrap: word-wrap; overflow: elide;
+                }
+                if (root.cast.length > 0) : Credit { u: root.u; label: @tr("Starring"); names: root.cast[0] + (root.cast.length > 1 ? ", " + root.cast[1] : "") + (root.cast.length > 2 ? ", " + root.cast[2] : ""); }
+                if (root.directors.length > 0) : Credit { u: root.u; label: @tr("Director"); names: root.directors[0] + (root.directors.length > 1 ? ", " + root.directors[1] : ""); }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 14 * u;
+                    if (root.rating != "") : Score { u: root.u; label: "IMDb"; value: root.rating; }
+                    if (root.rt-rating != "") : Score { u: root.u; label: "Rotten Tomatoes"; value: root.rt-rating; }
+                    if (root.metacritic-rating != "") : Score { u: root.u; label: "Metacritic"; value: root.metacritic-rating; }
+                    if (root.anilist-rating != "") : Score { u: root.u; label: "AniList"; value: root.anilist-rating; }
                 }
             }
         }
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: end;
-            spacing: 8 * u;
-            Text {
-                height: min(self.preferred-height, 78 * u);
-                text: root.description; color: #ffffffe6; font-family: Tv.text-font; font-size: 14 * u; wrap: word-wrap; overflow: elide;
-            }
-            if (root.cast.length > 0) : Credit { u: root.u; label: @tr("Starring"); names: root.cast[0] + (root.cast.length > 1 ? ", " + root.cast[1] : "") + (root.cast.length > 2 ? ", " + root.cast[2] : ""); }
-            if (root.directors.length > 0) : Credit { u: root.u; label: @tr("Director"); names: root.directors[0] + (root.directors.length > 1 ? ", " + root.directors[1] : ""); }
-            HorizontalLayout {
-                alignment: start;
-                spacing: 14 * u;
-                if (root.rating != "") : Score { u: root.u; label: "IMDb"; value: root.rating; }
-                if (root.rt-rating != "") : Score { u: root.u; label: "Rotten Tomatoes"; value: root.rt-rating; }
-                if (root.metacritic-rating != "") : Score { u: root.u; label: "Metacritic"; value: root.metacritic-rating; }
-                if (root.anilist-rating != "") : Score { u: root.u; label: "AniList"; value: root.anilist-rating; }
-            }
-        }
-    }
 
-    // ---- the episodes
-    if (root.is-series && !root.loading) : Rectangle {
-        y: parent.height - root.shelf;
-        height: root.shelf;
-        SeasonButton {
-            x: root.edge - 8 * u;
-            y: 0;
-            u: root.u;
-            season: root.active-season;
-            enabled: root.available-seasons.length > 1;
-            clicked => { root.season-menu-open = !root.season-menu-open; }
-        }
-        episodes := TvStrip {
-            // (8 more at the top, for an episode to rise into.)
-            y: 28 * u;
-            height: 188 * u;
-            unit: root.unit;
-            edge: root.edge;
-            card-width: 222 * u;
-            count: root.episodes.length;
-            for episode[i] in root.episodes : TvEpisode {
-                x: episodes.place(i);
-                width: 222 * u;
-                y: 8 * u;
-                height: 180 * u;
+        // ---- the episodes
+        if (root.is-series && !root.loading) : Rectangle {
+            y: root.height - root.shelf;
+            height: root.shelf - root.peek;
+            SeasonButton {
+                x: root.edge - 8 * u;
+                y: 0;
                 u: root.u;
-                number: episode.episode-num;
-                title: episode.title;
-                note: episode.released;
-                picture: episode.thumbnail;
-                fallback: root.background-image;
-                watched: episode.is-watched;
-                upcoming: episode.is-upcoming;
-                progress: episode.progress;
-                clicked => { root.eager = false; root.open-episode(i); }
-                pointed(on) => { root.point-at(i, on); }
-                toggle-watched => { root.toggle-episode-watched(episode.id); }
+                season: root.active-season;
+                enabled: root.available-seasons.length > 1;
+                clicked => { root.season-menu-open = !root.season-menu-open; }
+            }
+            episodes := TvStrip {
+                // (8 more at the top, for an episode to rise into.)
+                y: 28 * u;
+                height: 188 * u;
+                unit: root.unit;
+                edge: root.edge;
+                card-width: 222 * u;
+                count: root.episodes.length;
+                for episode[i] in root.episodes : TvEpisode {
+                    x: episodes.place(i);
+                    width: 222 * u;
+                    y: 8 * u;
+                    height: 180 * u;
+                    u: root.u;
+                    number: episode.episode-num;
+                    title: episode.title;
+                    note: episode.released;
+                    picture: episode.thumbnail;
+                    fallback: root.background-image;
+                    watched: episode.is-watched;
+                    upcoming: episode.is-upcoming;
+                    progress: episode.progress;
+                    clicked => { root.eager = false; root.open-episode(i); }
+                    pointed(on) => { root.point-at(i, on); }
+                    toggle-watched => { root.toggle-episode-watched(episode.id); }
+                }
+            }
+        }
+
+        // ---- others like it
+        if (root.related.length > 0 && !root.loading) : TvRow {
+            x: 0;
+            y: root.height - root.peek;
+            width: root.width;
+            lead: 6 * u;
+            unit: root.unit;
+            title: @tr("Related");
+            more: false;
+            items: root.related;
+            item-selected(id, media-type, video-id) => { root.related-selected(id, media-type, video-id); }
+            picture-requested(url) => { root.picture-requested(url); }
+        }
+
+        // ---- who is in it
+        if (root.cast.length > 0 && !root.loading) : Rectangle {
+            x: root.edge;
+            y: root.height - root.peek + root.row-related;
+            width: root.width - 2 * root.edge;
+            height: root.row-cast;
+            Text { x: 0; y: 0; height: 26 * u; text: @tr("Cast & Crew"); color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
+            for name[i] in root.directors : Person { visible: i == 0; x: 0; y: 40 * u; u: root.u; name: name; initials: root.director-initials[i]; role: @tr("Director"); }
+            for name[i] in root.cast : Person {
+                private property <int> place: i + (root.directors.length > 0 ? 1 : 0);
+                visible: self.x + self.width <= parent.width;
+                x: self.place * 122 * u;
+                y: 40 * u;
+                u: root.u;
+                name: name;
+                initials: root.cast-initials[i];
+                role: @tr("Actor");
             }
         }
     }

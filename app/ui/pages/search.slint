@@ -21,7 +21,7 @@ export component SearchPage inherits Page {
     callback poster-requested(string);
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
-    callback hover-preview-soon(string);
+    callback hover-preview-soon(string, string);
 
     in property <length> unit: Theme.root-font-size;
     property <int> visible-count: root.width > 2100px ? 9 :
@@ -164,7 +164,7 @@ export component SearchPage inherits Page {
                     root.hover-preview-requested(id, media-type, x, y, width, height);
                 }
                 hover-preview-dismissed => { root.hover-preview-dismissed(); }
-                hover-preview-soon(id) => { root.hover-preview-soon(id); }
+                hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
             }
         }
     }

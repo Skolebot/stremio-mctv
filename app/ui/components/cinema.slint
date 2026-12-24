@@ -428,7 +428,9 @@ export component TvStrip inherits TouchArea {
     changed count => { root.to = 0px; }
     mouse-cursor: default;
     scroll-event(e) => {
-        root.to = clamp(root.to - (abs(e.delta-x / 1px) > abs(e.delta-y / 1px) ? e.delta-x : e.delta-y) * 2, 0px, strip.viewport-width - strip.width);
+        // Up and down belong to the page.
+        if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
+        root.to = clamp(root.to - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, strip.viewport-width - strip.width);
         return accept;
     }
     strip := Flickable {
@@ -650,7 +652,7 @@ export component TvCard inherits Rectangle {
 
     in property <bool> previews;
     in property <duration> preview-delay: 700ms;
-    callback preview-soon(string);
+    callback preview-soon(string, string);
     callback preview(string, string, length, length, length, length);
     callback preview-over;
     private property <bool> previewed;
@@ -666,7 +668,7 @@ export component TvCard inherits Rectangle {
         }
     }
     changed waiting => {
-        if (root.waiting) { root.preview-soon(root.item.id); wait.start(); wait.restart(); }
+        if (root.waiting) { root.preview-soon(root.item.id, root.item.media-type); wait.start(); wait.restart(); }
         else { wait.stop(); if (root.previewed) { root.previewed = false; root.preview-over(); } }
     }
 }
@@ -689,6 +691,8 @@ export component TvRow inherits Rectangle {
     private property <length> step: max(1, floor((root.width - edge - right-edge + gap) / (card-w + gap))) * (card-w + gap);
     private property <length> to: 0px;
     out property <length> tall: 34 * u + card-h + 30 * u;
+    // Whether there is a page with the rest.
+    in property <bool> more: true;
     callback see-all;
     callback item-selected(string, string, string);
     callback play(string);
@@ -704,9 +708,9 @@ export component TvRow inherits Rectangle {
         alignment: start;
         spacing: 3 * u;
         Text { text: root.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
-        VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
+        if (root.more) : VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
     }
-    TouchArea { x: root.edge; y: 0; width: min(420 * u, parent.width); height: 26 * u; mouse-cursor: pointer; clicked => { root.see-all(); } }
+    if (root.more) : TouchArea { x: root.edge; y: 0; width: min(420 * u, parent.width); height: 26 * u; mouse-cursor: pointer; clicked => { root.see-all(); } }
 
     if (!root.loading && root.items.length == 0 && root.note != "") : Text {
         x: root.edge; y: 34 * u; width: parent.width - root.edge - root.right-edge; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap;
@@ -714,7 +718,7 @@ export component TvRow inherits Rectangle {
 
     in property <bool> previews;
     in property <duration> preview-delay: 700ms;
-    callback preview-soon(string);
+    callback preview-soon(string, string);
     callback preview(string, string, length, length, length, length);
     callback preview-over;
 
@@ -741,7 +745,7 @@ export component TvRow inherits Rectangle {
                 y: root.air;
                 previews: root.previews;
                 preview-delay: root.preview-delay;
-                preview-soon(id) => { root.preview-soon(id); }
+                preview-soon(id, kind) => { root.preview-soon(id, kind); }
                 preview(id, kind, x, y, w, h) => { root.preview(id, kind, x, y, w, h); }
                 preview-over => { root.preview-over(); }
                 x: root.edge + i * (root.card-w + root.gap);
