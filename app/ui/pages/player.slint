@@ -279,6 +279,36 @@ component Scrubber inherits Rectangle {
     }
 }
 
+// A way of upscaling: what it's for, in words.
+component UpscaleRow inherits Rectangle {
+    in property <string> label;
+    in property <string> note;
+    in property <bool> active;
+    in property <bool> available: true;
+    callback clicked;
+    height: root.note == "" ? 28 * Tv.p : 44 * Tv.p;
+    border-radius: 7 * Tv.p;
+    background: hit.has-hover && root.available ? Tv.accent : transparent;
+    opacity: root.available ? 1 : 0.4;
+    accessible-role: button;
+    accessible-label: root.label + ". " + root.note;
+    accessible-action-default => { if (root.available) { root.clicked(); } }
+    if (root.active) : Image { x: 9 * Tv.p; y: 7 * Tv.p; width: 14 * Tv.p; height: 14 * Tv.p; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
+    Text { x: 31 * Tv.p; y: root.note == "" ? 0px : 5 * Tv.p; width: parent.width - 40 * Tv.p; height: root.note == "" ? parent.height : 18 * Tv.p; text: root.label; color: white; font-family: Tv.text-font; font-size: 13 * Tv.p; vertical-alignment: center; overflow: elide; }
+    if (root.note != "") : Text { x: 31 * Tv.p; y: 23 * Tv.p; width: parent.width - 40 * Tv.p; height: 15 * Tv.p; text: root.note; color: hit.has-hover && root.available ? #ffffffd9 : Tv.second; font-family: Tv.text-font; font-size: 11 * Tv.p; vertical-alignment: center; overflow: elide; }
+    hit := TouchArea { enabled: root.available; clicked => { root.clicked(); } }
+}
+
+component UpscaleHead inherits Text {
+    x: 11 * Tv.p;
+    height: 24 * Tv.p;
+    color: Tv.second;
+    font-family: Tv.text-font;
+    font-size: 11 * Tv.p;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
 component SubtitleStepper inherits Rectangle {
     in property <string> label;
     in property <string> unit: "";
@@ -2549,10 +2579,10 @@ export component PlayerPage inherits Rectangle {
     if (controls-visible && show-upscaler-menu) : upscaler-menu := PopupMenuSurface {
         x: parent.width - upscaler-menu.width - (38 * Tv.p);
         y: parent.height - upscaler-menu.height - (106 * Tv.p);
-        width: (260 * Tv.p);
-        height: min((500 * Tv.p), parent.height - (200 * Tv.p));
+        width: (290 * Tv.p);
+        height: min(choices.preferred-height, parent.height - (150 * Tv.p));
         background: Tv.glass-panel;
-        border-radius: (18 * Tv.p);
+        border-radius: (13 * Tv.p);
         z: 180;
         forward-focus: upscaler-focus;
 
@@ -2566,46 +2596,37 @@ export component PlayerPage inherits Rectangle {
             }
         }
 
-        VerticalLayout {
-            padding: (16 * Tv.p);
-            spacing: (4 * Tv.p);
+        private property <[string]> labels: [@tr("Sharp"), @tr("Soft"), @tr("Clean"), @tr("Extra Sharp"), @tr("Extra Soft"), @tr("Extra Clean")];
+        private property <[string]> notes: [
+            @tr("Best for most anime, 1080p"), @tr("If Sharp looks too harsh, 720p"), @tr("Old or noisy anime, 480p"),
+            @tr("Stronger, uses more graphics power"), @tr("Stronger, uses more graphics power"), @tr("Stronger, uses more graphics power")
+        ];
+        pure function can(index: int) -> bool { return index < shader-preset-available.length && shader-preset-available[index]; }
+        function pick(index: int) {
+            root.change-shader-preset(index);
+            root.show-upscaler-menu = false;
+        }
+        private property <bool> none-ready: !self.can(1);
 
-            Text {
-                height: (40 * Tv.p);
-                text: @tr("Upscaler" => "Upscaler");
-                color: Theme.surface-light;
-                font-size: (16 * Tv.p);
-                font-weight: 700;
-                vertical-alignment: center;
+        choices := VerticalLayout {
+            padding: (6 * Tv.p);
+            UpscaleRow { label: @tr("Off"); active: active-shader-preset == 0; clicked => { upscaler-menu.pick(0); } }
+            Rectangle { height: (11 * Tv.p); Rectangle { x: (11 * Tv.p); width: parent.width - (22 * Tv.p); height: 1px; background: #ffffff26; } }
+            Rectangle { height: (24 * Tv.p); UpscaleHead { text: @tr("Anime"); } }
+            for name[i] in upscaler-menu.labels : UpscaleRow {
+                label: name;
+                note: upscaler-menu.notes[i];
+                active: active-shader-preset == i + 1;
+                available: upscaler-menu.can(i + 1);
+                clicked => { upscaler-menu.pick(i + 1); }
             }
-
-            Text {
-                width: parent.width;
-                text: shader-status;
-                color: Theme.text-muted;
-                font-size: (12 * Tv.p);
-                wrap: word-wrap;
-            }
-
-            ScrollView {
-                vertical-stretch: 1;
-                viewport-width: self.width;
-                horizontal-scrollbar-policy: always-off;
-
-                VerticalLayout {
-                    width: parent.width;
-                    spacing: (4 * Tv.p);
-
-                    for name[idx] in shader-preset-names : TrackItem {
-                        label: name;
-                        active: active-shader-preset == idx;
-                        available: idx == 0 || (idx < shader-preset-available.length && shader-preset-available[idx]);
-                        clicked => {
-                            change-shader-preset(idx);
-                            show-upscaler-menu = false;
-                        }
-                    }
-                }
+            Rectangle { height: (11 * Tv.p); Rectangle { x: (11 * Tv.p); width: parent.width - (22 * Tv.p); height: 1px; background: #ffffff26; } }
+            Rectangle { height: (24 * Tv.p); UpscaleHead { text: @tr("Everything Else"); } }
+            UpscaleRow { label: "FSR"; note: @tr("Movies and shows with real people"); active: active-shader-preset == 7; available: upscaler-menu.can(7); clicked => { upscaler-menu.pick(7); } }
+            // Only when something is in the way: why it can't be chosen.
+            if (upscaler-menu.none-ready) : HorizontalLayout {
+                padding: (11 * Tv.p);
+                Text { text: shader-status; color: Tv.second; font-family: Tv.text-font; font-size: (11 * Tv.p); wrap: word-wrap; }
             }
         }
     }
