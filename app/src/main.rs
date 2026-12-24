@@ -137,6 +137,23 @@ async fn run_application() -> anyhow::Result<()> {
     res
 }
 
+/// Everything is saved and closed by now. Something that never finishes (a helper of the player or of
+/// the graphics driver) could still keep the program alive, unseen, so it gets a moment and no more.
+fn end_soon() {
+    std::thread::spawn(|| {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        tracing::info!("still something left after closing; ending the program");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        #[cfg(windows)]
+        // SAFETY: ends this very program.
+        unsafe {
+            use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
+        std::process::exit(0);
+    });
+}
+
 async fn run_app(
     profile_config: &performance::ProfileConfig,
     primary_instance: single_instance::PrimaryInstance,
@@ -271,6 +288,7 @@ async fn run_app(
         None => Ok(()),
     };
     let installer_result = installer_launcher.launch_pending();
+    end_soon();
 
     ui_result?;
     hide_result?;
