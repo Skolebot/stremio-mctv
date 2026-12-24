@@ -415,6 +415,24 @@ mod tests {
     }
 
     #[test]
+    fn names_every_addon() {
+        for addon in [
+            "SeaDex", "Library", "nekoBT", "Comet", "Torznab", "StremThru Torz", "Meteor",
+            "Knaben", "Torrentio", "MediaFusion", "Nuvio",
+        ] {
+            for shield in ["⛉", "⛊"] {
+                let source = read(
+                    "1080P ⚡\n  〈Web-dl〉",
+                    &format!("▣  HEVC\n◈ 1.4 GB\n{shield} [TB] {addon} · Group"),
+                    "",
+                    None,
+                );
+                assert_eq!(source.facts, ["1.4 GB", addon, "Group"]);
+            }
+        }
+    }
+
+    #[test]
     fn reads_other_formats_from_their_words() {
         let source = read(
             "Torrentio\n1080p",

@@ -69,121 +69,90 @@ component TvSource inherits Rectangle {
 
     // A Mac list: no boxes, a hairline between rows, a rounded highlight under the pointer.
     Rectangle {
-        x: 60 * u;
+        x: 42 * u;
         y: parent.height - 1px;
-        width: parent.width - 70 * u;
+        width: parent.width - 54 * u;
         height: 1px;
-        background: #ffffff1f;
+        background: #ffffff17;
         opacity: root.last || root.lit ? 0 : 1;
         animate opacity { duration: 140ms; }
     }
     face := Rectangle {
         y: 1 * u;
         height: parent.height - 3 * u;
-        border-radius: 14 * u;
-        background: hit.pressed ? #ffffff33 : (hit.has-hover ? #ffffff1f : #ffffff00);
+        border-radius: 10 * u;
+        background: hit.pressed ? #ffffff29 : (hit.has-hover ? #ffffff17 : #ffffff00);
         animate background { duration: 140ms; }
         transform-scale: hit.pressed ? 0.98 : 1;
         animate transform-scale { duration: 240ms; easing: Motion.spring; }
         clip: true;
 
-        // The icon, drawn like the ones in System Settings.
+        // One quiet symbol, like the Mac's own lists. It turns into Play under the pointer.
         if (!root.source.plain) : Rectangle {
-            x: 12 * u;
-            width: 36 * u;
-            height: 36 * u;
-            border-radius: 9.5 * u;
-            background: root.source.state == 1 ? @linear-gradient(180deg, #5ddb7c 0%, #2fb457 100%)
-                : root.source.state == 2 ? @linear-gradient(180deg, #ffb340 0%, #f08a00 100%)
-                : root.source.state == 3 ? @linear-gradient(180deg, #4aa8ff 0%, #0a74ee 100%)
-                : root.source.state == 4 ? @linear-gradient(180deg, #8d8bf5 0%, #5a57d6 100%)
-                : root.source.state == 5 ? @linear-gradient(180deg, #6fcdf5 0%, #2c9bd1 100%)
-                : @linear-gradient(180deg, #9a9aa0 0%, #6e6e74 100%);
-            Rectangle { border-radius: parent.border-radius; border-width: 0.75 * u; border-color: #ffffff2e; }
+            x: 11 * u;
+            y: 5.5 * u;
+            width: 18 * u;
+            height: 18 * u;
             Image {
-                width: 19 * u;
-                height: 19 * u;
+                width: 16 * u;
+                height: 16 * u;
                 opacity: root.lit ? 0 : 1;
-                animate opacity { duration: 160ms; }
+                animate opacity { duration: 140ms; }
                 source: root.source.state == 1 ? @image-url("../assets/images/icons/tv/zap-fill.svg")
                     : root.source.state == 2 ? @image-url("../assets/images/icons/tv/hourglass.svg")
                     : root.source.state == 3 ? @image-url("../assets/images/icons/tv/arrow-down-up.svg")
                     : root.source.state == 4 ? @image-url("../assets/images/icons/tv/newspaper.svg")
                     : root.source.state == 5 ? @image-url("../assets/images/icons/tv/globe.svg")
                     : @image-url("../assets/images/icons/tv/play.svg");
-                colorize: white;
+                colorize: root.source.state == 1 ? #ffffffe6 : #ffffff80;
             }
-            // Turns into Play under the pointer.
             Image {
-                width: 18 * u;
-                height: 18 * u;
+                width: 14 * u;
+                height: 14 * u;
                 opacity: root.lit ? 1 : 0;
-                transform-scale: root.lit ? 1 : 0.6;
-                animate opacity { duration: 160ms; }
-                animate transform-scale { duration: 260ms; easing: Motion.spring; }
+                animate opacity { duration: 140ms; }
                 source: @image-url("../assets/images/icons/tv/play.svg");
                 colorize: white;
             }
         }
         if (!root.source.plain) : VerticalLayout {
-            x: 60 * u;
-            width: parent.width - 72 * u;
+            x: 42 * u;
+            width: parent.width - 54 * u;
             height: parent.height;
-            alignment: center;
-            spacing: 4.5 * u;
+            alignment: start;
+            padding-top: 6 * u;
+            spacing: 3 * u;
             HorizontalLayout {
-                height: 18 * u;
+                height: 17 * u;
                 spacing: 6 * u;
-                Text { text: root.source.resolution != "" && root.source.quality != "" ? root.source.resolution + " " + root.source.quality : root.source.resolution + root.source.quality; color: white; font-family: Tv.font; font-size: 14.5 * u; font-weight: 600; vertical-alignment: center; }
-                if (root.source.in-library) : VerticalLayout { alignment: center; Image { width: 14 * u; height: 14 * u; source: @image-url("../assets/images/icons/tv/cloud.svg"); colorize: Tv.second; } }
-                if (root.source.note != "") : VerticalLayout { alignment: center; Rectangle {
-                    height: 16 * u;
-                    border-radius: 8 * u;
-                    background: #0a84ff47;
-                    HorizontalLayout {
-                        padding-left: 7 * u;
-                        padding-right: 7 * u;
-                        Text { text: root.source.note; color: #7cc0ff; font-family: Tv.text-font; font-size: 10 * u; font-weight: 600; vertical-alignment: center; }
-                    }
-                } }
+                Text { text: root.source.resolution != "" && root.source.quality != "" ? root.source.resolution + " " + root.source.quality : root.source.resolution + root.source.quality; color: white; font-family: Tv.text-font; font-size: 13 * u; font-weight: 500; vertical-alignment: center; }
+                if (root.source.in-library) : VerticalLayout { alignment: center; Image { width: 12.5 * u; height: 12.5 * u; source: @image-url("../assets/images/icons/tv/cloud.svg"); colorize: #ffffff80; } }
+                if (root.source.note != "") : Text { text: root.source.note; color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; vertical-alignment: center; }
                 Rectangle { horizontal-stretch: 1; }
-                if (root.source.stars >= 0) : HorizontalLayout {
-                    spacing: 1 * u;
-                    for i in 5 : VerticalLayout {
-                        alignment: center;
-                        Image { width: 9.5 * u; height: 9.5 * u; source: @image-url("../assets/images/icons/tv/star-fill.svg"); colorize: i < root.source.stars ? #ffffffb3 : #ffffff2e; }
-                    }
-                }
+                if (root.source.stars >= 0) : Text { text: root.source.stars; color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; vertical-alignment: center; }
+                if (root.source.stars >= 0) : Rectangle { width: 9 * u; Image { x: -3 * u; width: 9 * u; height: 9 * u; source: @image-url("../assets/images/icons/tv/star-fill.svg"); colorize: #ffffff80; } }
             }
-            if (root.source.facts != "") : Text { text: root.source.facts; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; overflow: elide; }
+            if (root.source.facts != "") : Text { text: root.source.facts; color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; overflow: elide; }
             if (root.source.badges.length > 0) : HorizontalLayout {
-                height: 15.5 * u;
-                spacing: 4 * u;
+                height: 15 * u;
+                spacing: 9 * u;
                 alignment: start;
-                for badge in root.source.badges : Rectangle {
-                    border-radius: 4 * u;
-                    background: #ffffff1f;
-                    HorizontalLayout {
-                        padding-left: 5 * u;
-                        padding-right: 5 * u;
-                        Text { text: badge; color: #ffffffcc; font-family: Tv.text-font; font-size: 9.5 * u; font-weight: 600; vertical-alignment: center; }
-                    }
-                }
+                for badge in root.source.badges : Text { text: badge; color: #ffffff73; font-family: Tv.text-font; font-size: 10 * u; font-weight: 500; vertical-alignment: center; }
             }
         }
 
-        if (root.source.plain) : Text { x: 14 * u; width: parent.width - 28 * u; y: 12 * u; height: 17 * u; text: root.source.name; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; vertical-alignment: center; overflow: elide; }
-        if (root.source.plain) : Text { x: 14 * u; width: parent.width - 28 * u; y: 31 * u; height: parent.height - 37 * u; text: root.source.description; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
+        if (root.source.plain) : Text { x: 14 * u; width: parent.width - 28 * u; y: 10 * u; height: 16 * u; text: root.source.name; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; vertical-alignment: center; overflow: elide; }
+        if (root.source.plain) : Text { x: 14 * u; width: parent.width - 28 * u; y: 28 * u; height: parent.height - 33 * u; text: root.source.description; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
 
         // Where you stopped, as Apple draws it.
         if (root.source.progress > 0) : Rectangle {
-            x: 12 * u;
-            y: parent.height / 2 + 23 * u;
-            width: 36 * u;
-            height: 3 * u;
-            border-radius: 1.5 * u;
+            x: 11 * u;
+            y: 29 * u;
+            width: 18 * u;
+            height: 2 * u;
+            border-radius: 1 * u;
             background: #ffffff3d;
-            Rectangle { x: 0; width: max(parent.height, parent.width * min(1, root.source.progress)); border-radius: 1.5 * u; background: white; }
+            Rectangle { x: 0; width: max(parent.height, parent.width * min(1, root.source.progress)); border-radius: 1 * u; background: #ffffffd9; }
         }
     }
     hit := TouchArea {
@@ -904,13 +873,14 @@ export component DetailsPage inherits Rectangle {
                 horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
                 for stream[at] in root.streams : stream-delegate := Rectangle {
+                    private property <length> tall: stream.plain || stream.badges.length > 0 ? 64 * u : 48 * u;
                     private property <bool> matches-provider:
                         root.active-stream-provider == "All"
                             || stream.provider == root.active-stream-provider;
                     width: parent.width;
                     // The additional 0.1rem preserves the web row gap while
                     // allowing ListView to virtualize off-screen streams.
-                    height: self.matches-provider ? 78 * u : 0px;
+                    height: self.matches-provider ? self.tall : 0px;
                     clip: true;
                     background: transparent;
 
@@ -919,7 +889,7 @@ export component DetailsPage inherits Rectangle {
                         x: 0px;
                         y: 0px;
                         width: parent.width;
-                        height: 78 * u;
+                        height: stream-delegate.tall;
                         last: at == root.streams.length - 1;
                         u: root.u;
                         source: stream;
