@@ -453,6 +453,8 @@ export component MainWindow inherits Window {
     in-out property <bool> addon-details-configurable: false;
     in-out property <bool> addon-details-configuration-required: false;
     in-out property <[StreamLink]> stream-links: [];
+    in-out property <[StreamLink]> stream-menu: [];
+    in-out property <[StreamLink]> stream-menu-all: [];
     in-out property <[string]> detail-stream-providers: ["All"];
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
@@ -2206,6 +2208,8 @@ export component MainWindow inherits Window {
                     || root.debug-preview-state == "series-no-streams"
                     || root.debug-preview-state == "details-loading")
                 ? [] : stream-links;
+            menu-short: root.stream-menu;
+            menu-all: root.stream-menu-all;
             stream-providers: detail-stream-providers;
             ranking-mode <=> root.detail-ranking-mode;
             show-filtered <=> root.detail-show-filtered;

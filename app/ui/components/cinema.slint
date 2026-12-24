@@ -388,12 +388,16 @@ export component TvPlay inherits ButtonSurface {
     in property <length> u: 1px;
     in property <string> label: @tr("PLAYER_PLAY" => "Play");
     in property <bool> small;
-    width: max(root.small ? 122 * u : 148 * u, words.preferred-width + 44 * u);
+    // Room at the end for something more, like an arrow for a menu.
+    in property <length> tail: 0px;
+    width: max(root.small ? 122 * u : 148 * u, words.preferred-width + 44 * u) + root.tail;
     height: root.small ? 34 * u : 40 * u;
     border-radius: self.height / 2;
     background: self.pressed ? #d9d9d9 : (self.has-hover ? #ffffff : #ffffffeb);
     accessible-name: root.label;
     words := HorizontalLayout {
+        x: 0;
+        width: root.width - root.tail;
         alignment: center;
         spacing: 7 * u;
         VerticalLayout { alignment: center; Image { width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; } }

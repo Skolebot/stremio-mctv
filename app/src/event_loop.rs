@@ -34,6 +34,106 @@ fn update_vec_model<T: Clone + 'static>(
     Ok(())
 }
 
+/// What a source's row in the menu says.
+struct MenuLine {
+    title: String,
+    size: String,
+    kinds: String,
+    detail: String,
+}
+
+impl MenuLine {
+    fn of(source: &crate::stream_badges::Source, name: &str, description: &str) -> Self {
+        let is_size = |fact: &&String| {
+            [" GB", " MB", " TB"].iter().any(|unit| fact.ends_with(unit))
+        };
+        let size = source.facts.iter().find(is_size).cloned().unwrap_or_default();
+        // Of all it is, the picture and the sound that matter most.
+        let first = |wanted: &[&str]| {
+            wanted
+                .iter()
+                .find(|kind| source.badges.iter().any(|badge| badge == *kind))
+                .map(ToString::to_string)
+        };
+        let kinds = [
+            first(&["Dolby Vision", "HDR10+", "HDR10", "HDR", "HLG"]),
+            first(&["Atmos", "DTS:X", "TrueHD", "DTS-HD MA", "DTS-HD", "FLAC"]),
+        ];
+        let mut detail = Vec::new();
+        if let Some(stars) = source.stars {
+            detail.push(format!("★ {stars}"));
+        }
+        if !source.note.is_empty() {
+            detail.push(source.note.clone());
+        }
+        detail.extend(source.facts.iter().filter(|fact| **fact != size).cloned());
+        if source.plain {
+            detail = vec![description.split_whitespace().collect::<Vec<_>>().join(" ")];
+        }
+        let title = [&source.quality, &source.resolution]
+            .into_iter()
+            .find(|text| !source.plain && !text.is_empty())
+            .cloned()
+            .unwrap_or_else(|| name.split_whitespace().collect::<Vec<_>>().join(" "));
+        Self {
+            title,
+            // "1.2 / 30.4 GB" is one episode out of a pack: its own size will do.
+            size: size.split_once(" / ").map_or(size.clone(), |(own, _)| {
+                if own.ends_with('B') { own.to_owned() } else { format!("{own} GB") }
+            }),
+            kinds: kinds.into_iter().flatten().collect::<Vec<_>>().join(", "),
+            detail: detail.join("  ·  "),
+        }
+    }
+}
+
+/// The sources as a menu: the best one and a few of each size, and all of them by size.
+/// Within a size they stay as they were ranked.
+fn source_menu(streams: &[StreamLink]) -> (Vec<StreamLink>, Vec<StreamLink>) {
+    let place = |stream: &StreamLink| match stream.resolution.as_str() {
+        _ if stream.plain => 6,
+        "4K" => 0,
+        "2K" | "1440p" => 1,
+        "1080p" => 2,
+        "720p" => 3,
+        "" => 5,
+        _ => 4,
+    };
+    let heads = ["4K", "1440p", "1080p", "720p", "Smaller", "Others", "Messages"];
+    let mut short = Vec::new();
+    let mut all = Vec::with_capacity(streams.len());
+    let best = streams.iter().position(|stream| !stream.plain && !stream.filtered);
+    if let Some(best) = best {
+        let mut stream = streams[best].clone();
+        stream.head = "Best Pick".into();
+        short.push(stream);
+    }
+    for (group, head) in heads.iter().enumerate() {
+        let (mut in_short, mut in_all) = (0, 0);
+        for (index, stream) in streams.iter().enumerate() {
+            if place(stream) != group {
+                continue;
+            }
+            let mut stream = stream.clone();
+            stream.head = if in_all == 0 { (*head).into() } else { Default::default() };
+            in_all += 1;
+            let room = match group {
+                0 | 2 => 4,
+                6 if best.is_some() => 0,
+                _ => 2,
+            };
+            if in_short < room && !stream.filtered && Some(index) != best {
+                let mut few = stream.clone();
+                few.head = if in_short == 0 { (*head).into() } else { Default::default() };
+                in_short += 1;
+                short.push(few);
+            }
+            all.push(stream);
+        }
+    }
+    (short, all)
+}
+
 pub(crate) fn project_stream_selection_views(
     ui: &MainWindow,
     ui_weak: &slint::Weak<MainWindow>,
@@ -42,6 +142,7 @@ pub(crate) fn project_stream_selection_views(
     let stream_links: Vec<StreamLink> = stream_selection_views
         .into_iter()
         .map(|link| {
+            let line = MenuLine::of(&link.source, &link.name, &link.description);
             let score_summary = link.score_reasons.join(", ");
             StreamLink {
                 id: link.id.into(),
@@ -80,6 +181,11 @@ pub(crate) fn project_stream_selection_views(
                 note: link.source.note.into(),
                 in_library: link.source.in_library,
                 plain: link.source.plain,
+                head: Default::default(),
+                title: line.title.into(),
+                size: line.size.into(),
+                kinds: line.kinds.into(),
+                detail: line.detail.into(),
             }
         })
         .collect();
@@ -91,6 +197,13 @@ pub(crate) fn project_stream_selection_views(
         {
             providers.push(stream.provider.clone());
         }
+    }
+    let (short, all) = source_menu(&stream_links);
+    if let Err(short) = update_vec_model(&ui.get_stream_menu(), short) {
+        ui.set_stream_menu(slint::ModelRc::new(slint::VecModel::from(short)));
+    }
+    if let Err(all) = update_vec_model(&ui.get_stream_menu_all(), all) {
+        ui.set_stream_menu_all(slint::ModelRc::new(slint::VecModel::from(all)));
     }
     let current_streams = ui.get_stream_links();
     if let Err(stream_links) = update_vec_model(&current_streams, stream_links) {

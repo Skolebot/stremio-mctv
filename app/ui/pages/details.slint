@@ -35,6 +35,13 @@ export struct StreamLink {
     facts: string,
     note: string,
     in-library: bool,
+    // For the menu: the section that starts with this one, how big it is,
+    // what's good about it, and the rest on a second line.
+    head: string,
+    title: string,
+    size: string,
+    kinds: string,
+    detail: string,
     // A message, or nothing we know: shown as it was written.
     plain: bool,
 }
@@ -55,108 +62,105 @@ export struct EpisodeItem {
 }
 
 // One source: how soon it plays, how good it is, and what's in it.
-component TvSource inherits Rectangle {
+// The pieces of a Mac's menu, in the dock's own measurements.
+component MenuHead inherits Text {
+    in property <length> u: 1px;
+    height: 23 * u;
+    color: Tv.second;
+    font-family: Tv.text-font;
+    font-size: 11 * u;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+component MenuLine inherits Rectangle {
+    in property <length> u: 1px;
+    height: 11 * u;
+    Rectangle { x: 11 * u; width: parent.width - 22 * u; height: 1px; background: #ffffff26; }
+}
+
+component MenuRow inherits Rectangle {
+    in property <length> u: 1px;
+    in property <image> icon;
+    in property <bool> checked;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> arrow;
+    in property <bool> back;
+    callback clicked;
+    height: 25 * u;
+    border-radius: 7 * u;
+    background: hit.has-hover ? Tv.accent : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if (root.checked || root.back) : Image {
+        x: 9 * u; width: 14 * u; height: 14 * u;
+        source: root.back ? @image-url("../assets/images/icons/tv/chevron-left.svg") : @image-url("../assets/images/icons/tv/check.svg");
+        colorize: white;
+    }
+    if (!root.checked && !root.back && root.icon.width > 0) : Image { x: 9 * u; width: 14 * u; height: 14 * u; source: root.icon; colorize: white; }
+    HorizontalLayout {
+        padding-left: 33 * u;
+        padding-right: 9 * u;
+        spacing: 6 * u;
+        Text { horizontal-stretch: 1; text: root.label; color: white; font-family: Tv.text-font; font-size: 13 * u; font-weight: root.back ? 600 : 400; vertical-alignment: center; overflow: elide; }
+        if (root.value != "") : Text { text: root.value; color: hit.has-hover ? white : Tv.second; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; }
+        if (root.arrow) : VerticalLayout { alignment: center; Image { width: 13 * u; height: 13 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: hit.has-hover ? white : Tv.second; } }
+    }
+    hit := TouchArea { clicked => { root.clicked(); } }
+}
+
+// One source. The symbol says how it comes: ready, being fetched, from peers, Usenet or the web.
+component SourceRow inherits Rectangle {
     in property <length> u: 1px;
     in property <StreamLink> source;
-    in property <bool> last;
+    in property <bool> full;
+    in property <bool> named;
     callback play;
     callback context-requested(length, length);
-    private property <bool> lit: hit.has-hover || hit.pressed;
+    private property <color> quiet: hit.has-hover ? #ffffffd9 : Tv.second;
+    height: root.full && root.source.detail != "" ? 41 * u : 25 * u;
+    border-radius: 7 * u;
+    background: hit.has-hover ? Tv.accent : transparent;
     opacity: root.source.filtered ? 0.5 : 1;
     accessible-role: button;
-    accessible-label: root.source.name + " " + root.source.description;
+    accessible-label: root.source.title + " " + root.source.kinds + " " + root.source.size;
     accessible-action-default => { root.play(); }
-
-    // A Mac list: no boxes, a hairline between rows, a rounded highlight under the pointer.
-    Rectangle {
-        x: 42 * u;
-        y: parent.height - 1px;
-        width: parent.width - 54 * u;
-        height: 1px;
-        background: #ffffff17;
-        opacity: root.last || root.lit ? 0 : 1;
-        animate opacity { duration: 140ms; }
+    Image {
+        x: 9 * u;
+        y: 5.5 * u;
+        width: 14 * u;
+        height: 14 * u;
+        source: root.source.plain ? @image-url("../assets/images/icons/tv/info.svg")
+            : root.source.state == 1 ? @image-url("../assets/images/icons/tv/zap-fill.svg")
+            : root.source.state == 2 ? @image-url("../assets/images/icons/tv/hourglass.svg")
+            : root.source.state == 3 ? @image-url("../assets/images/icons/tv/arrow-down-up.svg")
+            : root.source.state == 4 ? @image-url("../assets/images/icons/tv/newspaper.svg")
+            : root.source.state == 5 ? @image-url("../assets/images/icons/tv/globe.svg")
+            : @image-url("../assets/images/icons/tv/play.svg");
+        colorize: white;
     }
-    face := Rectangle {
-        y: 1 * u;
-        height: parent.height - 3 * u;
-        border-radius: 10 * u;
-        background: hit.pressed ? #ffffff29 : (hit.has-hover ? #ffffff17 : #ffffff00);
-        animate background { duration: 140ms; }
-        transform-scale: hit.pressed ? 0.98 : 1;
-        animate transform-scale { duration: 240ms; easing: Motion.spring; }
-        clip: true;
-
-        // One quiet symbol, like the Mac's own lists. It turns into Play under the pointer.
-        if (!root.source.plain) : Rectangle {
-            x: 11 * u;
-            y: 5.5 * u;
-            width: 18 * u;
-            height: 18 * u;
-            Image {
-                width: 16 * u;
-                height: 16 * u;
-                opacity: root.lit ? 0 : 1;
-                animate opacity { duration: 140ms; }
-                source: root.source.state == 1 ? @image-url("../assets/images/icons/tv/zap-fill.svg")
-                    : root.source.state == 2 ? @image-url("../assets/images/icons/tv/hourglass.svg")
-                    : root.source.state == 3 ? @image-url("../assets/images/icons/tv/arrow-down-up.svg")
-                    : root.source.state == 4 ? @image-url("../assets/images/icons/tv/newspaper.svg")
-                    : root.source.state == 5 ? @image-url("../assets/images/icons/tv/globe.svg")
-                    : @image-url("../assets/images/icons/tv/play.svg");
-                colorize: root.source.state == 1 ? #ffffffe6 : #ffffff80;
-            }
-            Image {
-                width: 14 * u;
-                height: 14 * u;
-                opacity: root.lit ? 1 : 0;
-                animate opacity { duration: 140ms; }
-                source: @image-url("../assets/images/icons/tv/play.svg");
-                colorize: white;
-            }
-        }
-        if (!root.source.plain) : VerticalLayout {
-            x: 42 * u;
-            width: parent.width - 54 * u;
-            height: parent.height;
-            alignment: start;
-            padding-top: 6 * u;
-            spacing: 3 * u;
-            HorizontalLayout {
-                height: 17 * u;
-                spacing: 6 * u;
-                Text { text: root.source.resolution != "" && root.source.quality != "" ? root.source.resolution + " " + root.source.quality : root.source.resolution + root.source.quality; color: white; font-family: Tv.text-font; font-size: 13 * u; font-weight: 500; vertical-alignment: center; }
-                if (root.source.in-library) : VerticalLayout { alignment: center; Image { width: 12.5 * u; height: 12.5 * u; source: @image-url("../assets/images/icons/tv/cloud.svg"); colorize: #ffffff80; } }
-                if (root.source.note != "") : Text { text: root.source.note; color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; vertical-alignment: center; }
-                Rectangle { horizontal-stretch: 1; }
-                if (root.source.stars >= 0) : Text { text: root.source.stars; color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; vertical-alignment: center; }
-                if (root.source.stars >= 0) : Rectangle { width: 9 * u; Image { x: -3 * u; width: 9 * u; height: 9 * u; source: @image-url("../assets/images/icons/tv/star-fill.svg"); colorize: #ffffff80; } }
-            }
-            if (root.source.facts != "") : Text { text: root.source.facts; color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; overflow: elide; }
-            if (root.source.badges.length > 0) : HorizontalLayout {
-                height: 15 * u;
-                spacing: 9 * u;
-                alignment: start;
-                for badge in root.source.badges : Text { text: badge; color: #ffffff73; font-family: Tv.text-font; font-size: 10 * u; font-weight: 500; vertical-alignment: center; }
-            }
-        }
-
-        if (root.source.plain) : Text { x: 14 * u; width: parent.width - 28 * u; y: 10 * u; height: 16 * u; text: root.source.name; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; vertical-alignment: center; overflow: elide; }
-        if (root.source.plain) : Text { x: 14 * u; width: parent.width - 28 * u; y: 28 * u; height: parent.height - 33 * u; text: root.source.description; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; vertical-alignment: top; wrap: word-wrap; overflow: elide; }
-
-        // Where you stopped, as Apple draws it.
-        if (root.source.progress > 0) : Rectangle {
-            x: 11 * u;
-            y: 29 * u;
-            width: 18 * u;
-            height: 2 * u;
-            border-radius: 1 * u;
-            background: #ffffff3d;
-            Rectangle { x: 0; width: max(parent.height, parent.width * min(1, root.source.progress)); border-radius: 1 * u; background: #ffffffd9; }
-        }
+    HorizontalLayout {
+        x: 33 * u;
+        y: 0;
+        width: parent.width - 42 * u;
+        height: 25 * u;
+        spacing: 7 * u;
+        Text { text: root.named && root.source.resolution != "" && root.source.title != root.source.resolution ? root.source.resolution + " " + root.source.title : root.source.title; color: white; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; overflow: elide; }
+        Text { horizontal-stretch: 1; text: root.source.kinds; color: root.quiet; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; overflow: elide; }
+        if (root.source.in-library) : VerticalLayout { alignment: center; Image { width: 13 * u; height: 13 * u; source: @image-url("../assets/images/icons/tv/cloud.svg"); colorize: root.quiet; } }
+        if (root.source.progress > 0) : VerticalLayout { alignment: center; Rectangle {
+            width: 26 * u; height: 3 * u; border-radius: 1.5 * u; background: #ffffff40;
+            Rectangle { x: 0; width: parent.width * min(1, root.source.progress); border-radius: 1.5 * u; background: white; }
+        } }
+        Text { text: root.source.size; color: root.quiet; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; }
+    }
+    if (root.full && root.source.detail != "") : Text {
+        x: 33 * u; y: 21 * u; width: parent.width - 42 * u; height: 15 * u;
+        text: root.source.detail; color: root.quiet; font-family: Tv.text-font; font-size: 11 * u; vertical-alignment: center; overflow: elide;
     }
     hit := TouchArea {
-        mouse-cursor: pointer;
         clicked => { root.play(); }
         pointer-event(e) => {
             if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
@@ -294,6 +298,9 @@ export component DetailsPage inherits Rectangle {
     in property <string> enrichment-attribution-url: "";
     callback open-attribution(string);
     in property <[StreamLink]> streams: [];
+    // The same ones for the menu: the few best of each size, and all of them.
+    in property <[StreamLink]> menu-short: [];
+    in property <[StreamLink]> menu-all: [];
     in property <[string]> stream-providers: ["All"];
     in property <int> stream-loading-count: 0;
     in-out property <string> active-stream-provider: "All";
@@ -378,6 +385,16 @@ export component DetailsPage inherits Rectangle {
     private property <bool> panel-shown: root.is-series ? root.in-stream-view : root.sources-open;
     private property <length> shelf: (root.is-series ? 236 * u : 0px) + root.peek;
     changed item-title => { root.sources-open = false; page.viewport-y = 0; }
+
+    // Where the menu comes out of: the Play button, unless an episode was clicked.
+    private property <bool> from-card: false;
+    private property <length> card-x: 0px;
+    private property <length> card-top: 0px;
+    private property <length> card-bottom: 0px;
+    private property <length> play-top: root.height - root.shelf - 80 * u + page.viewport-y;
+    // 0 the best few, 1 all of them, 2 how they're sorted, 3 which add-on
+    private property <int> menu-page: 0;
+    changed panel-shown => { root.menu-page = 0; if (!root.panel-shown) { root.from-card = false; root.looked = false; } }
 
     function close-panel() {
         root.sources-open = false;
@@ -545,13 +562,20 @@ export component DetailsPage inherits Rectangle {
                         label: root.is-series && root.episodes.length > 0
                             ? @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
                             : (root.streams.length == 0 && root.stream-loading-count > 0 ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
-                        clicked => { root.play-now(); }
+                        tail: 38 * u;
+                        clicked => {
+                            root.from-card = false;
+                            if (self.pointer-x < self.width - 38 * u) {
+                                root.play-now();
+                            } else {
+                                root.eager = false;
+                                if (root.is-series) { root.open-episode(root.next-episode()); } else { root.sources-open = true; }
+                            }
+                        }
+                        // Its own part of the button: the other sources.
+                        Rectangle { x: parent.width - 38 * u; width: 1px; height: 18 * u; background: #00000033; }
+                        Image { x: parent.width - 30 * u; width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/chevron-down.svg"); colorize: black; }
                         changed has-hover => { if (root.is-series) { root.point-at(root.next-episode(), self.has-hover); } }
-                    }
-                    if (!root.is-series) : TvPill {
-                        u: root.u;
-                        label: root.streams.length > 0 ? @tr("{} Sources", root.streams.length) : @tr("Sources");
-                        clicked => { root.sources-open = !root.sources-open; }
                     }
                     if (root.has-trailer && root.trailer-selection-id != "") : TvPill {
                         u: root.u;
@@ -621,7 +645,14 @@ export component DetailsPage inherits Rectangle {
                     watched: episode.is-watched;
                     upcoming: episode.is-upcoming;
                     progress: episode.progress;
-                    clicked => { root.eager = false; root.open-episode(i); }
+                    clicked => {
+                        root.eager = false;
+                        root.card-x = self.absolute-position.x - root.absolute-position.x;
+                        root.card-top = self.absolute-position.y - root.absolute-position.y;
+                        root.card-bottom = root.card-top + 125 * u;
+                        root.from-card = true;
+                        root.open-episode(i);
+                    }
                     pointed(on) => { root.point-at(i, on); }
                     toggle-watched => { root.toggle-episode-watched(episode.id); }
                 }
@@ -706,214 +737,148 @@ export component DetailsPage inherits Rectangle {
     }
 
     // ---- the sources, in a panel that slides in from the right
-    if (root.panel-shown) : TouchArea { z: 70; clicked => { root.close-panel(); } }
-    Rectangle {
+    if (root.panel-shown) : TouchArea { z: 70; clicked => { root.close-panel(); } scroll-event => { return accept; } }
+    if (root.panel-shown) : menu := Rectangle {
+        private property <length> from-top: root.from-card ? root.card-top : root.play-top;
+        private property <length> from-bottom: root.from-card ? root.card-bottom : root.play-top + 40 * u;
+        private property <length> above: self.from-top - 50 * u;
+        private property <length> below: root.height - self.from-bottom - 20 * u;
+        private property <length> wanted: root.menu-page == 1 ? min(640 * u, root.menu-all.length * 41 * u + 190 * u) : lines.preferred-height;
+        private property <bool> down: self.below >= min(self.wanted, 420 * u) || self.below > self.above;
+        private property <float> out: 0;
+        init => { self.out = 1; }
+        animate out { duration: 210ms; easing: cubic-bezier(0.2, 1.15, 0.4, 1); }
         z: 71;
-        x: root.panel-shown ? parent.width - self.width - 14 * u : parent.width + 40 * u;
-        animate x { duration: 420ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-        visible: self.x < parent.width;
-        y: 14 * u;
-        width: min(430 * u, parent.width * 0.6);
-        height: parent.height - 28 * u;
-        border-radius: 22 * u;
+        width: root.menu-page == 1 ? 470 * u : 390 * u;
+        height: min(self.wanted, self.down ? self.below : self.above);
+        x: clamp(root.from-card ? root.card-x : root.edge, 14 * u, root.width - self.width - 14 * u);
+        y: self.down ? self.from-bottom + 7 * u : self.from-top - self.height - 7 * u;
+        animate width, height, y { duration: root.menu-page == 0 ? 0ms : 240ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1); }
+        transform-origin: { x: 40 * u, y: self.down ? 0px : self.height };
+        transform-scale: 0.9 + 0.1 * self.out;
+        border-radius: 12 * u;
         background: Tv.glass-panel;
-        drop-shadow-blur: 44 * u;
-        drop-shadow-offset-y: 14 * u;
-        drop-shadow-color: #00000099;
+        drop-shadow-blur: 30 * u;
+        drop-shadow-offset-y: 10 * u;
+        drop-shadow-color: #00000080;
         clip: true;
         TouchArea { }
 
-        Text {
-            x: 20 * u; y: 14 * u; width: parent.width - 80 * u; height: 32 * u;
-            text: root.is-series && root.episode-names.length > root.active-episode-idx
-                ? root.episode-names[root.active-episode-idx] : @tr("Sources");
-            color: white; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; overflow: elide;
-        }
-        RoundButton {
-            x: parent.width - 46 * u; y: 15 * u; width: 30 * u; height: 30 * u; u: root.u; icon-size: 14 * u;
-            icon: @image-url("../assets/images/icons/close.svg");
-            accessible-name: @tr("BUTTON_CLOSE" => "Close");
-            clicked => { root.close-panel(); }
-        }
+        lines := VerticalLayout {
+            padding: 5 * u;
+            opacity: clamp(menu.out, 0, 1);
 
-        VerticalLayout {
-            y: 56 * u;
-            height: parent.height - 56 * u;
-            padding-left: 14 * u;
-            padding-right: 14 * u;
-            padding-bottom: 12 * u;
-            spacing: 0.75 * root.unit;
-
-            if (!root.is-series || root.in-stream-view) : HorizontalLayout {
-                height: 2.75 * root.unit;
-                spacing: 0.75 * root.unit;
-                z: 10000;
-
-                Rectangle {
-                    horizontal-stretch: 1;
-
-                    SelectField {
-                        unit: root.unit;
-                        field-width: parent.width;
-                        value: root.active-stream-provider;
-                        options: root.stream-providers;
-                        open: root.stream-filter-open;
-                        toggle => { root.stream-filter-open = !root.stream-filter-open; }
-                        selected(provider) => {
-                            root.active-stream-provider = provider;
-                            root.stream-filter-open = false;
-                        }
-                    }
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-
-                    SelectField {
-                        unit: root.unit;
-                        field-width: parent.width;
-                        value: root.ranking-mode;
-                        options: ["Smart", "Quality", "Smallest", "Seeders", "Original"];
-                        open: root.ranking-filter-open;
-                        toggle => { root.ranking-filter-open = !root.ranking-filter-open; }
-                        selected(mode) => {
-                            root.ranking-mode = mode;
-                            root.ranking-filter-open = false;
-                            root.ranking-mode-changed(mode);
-                        }
-                    }
-                }
-            }
-
-            if ((!root.is-series || root.in-stream-view) && root.streams.length > 0) : Rectangle {
-                height: 2.25 * root.unit;
-                background: transparent;
-
-                Text {
-                    x: 12 * u;
-                    width: parent.width - self.x - 4 * root.unit;
-                    height: parent.height;
-                    text: @tr("STREAM_SHOW_FILTERED" => "Show suspicious or filtered sources");
-                    color: #ffffffd9;
-                    font-family: Tv.text-font;
-                    font-size: 12.5 * u;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-                ToggleSwitch {
-                    x: parent.width - self.width - 12 * u;
-                    y: (parent.height - self.height) / 2;
-                    unit: 0.8 * root.unit;
-                    checked <=> root.show-filtered;
-                    toggled => { root.show-filtered-changed(root.show-filtered); }
-                }
-            }
-
-            if ((!root.is-series || root.in-stream-view) && root.streams.length == 0) : VerticalLayout {
-                vertical-stretch: 1;
-                padding-top: root.unit;
-                padding-bottom: root.unit;
-                spacing: 1.25 * root.unit;
-                alignment: center;
-
-                if (root.is-series) : HorizontalLayout {
-                    height: 3.5 * root.unit;
-                    spacing: 0.75 * root.unit;
-                    alignment: center;
-
-                    NumberInput {
-                        width: 12.5 * root.unit;
-                        unit: root.unit;
-                        label: @tr("SEASON" => "Season");
-                        value <=> root.manual-season;
-                        show-buttons: true;
-                        has-explicit-minimum: true;
-                        minimum: 0;
-                    }
-                    NumberInput {
-                        width: 12.5 * root.unit;
-                        unit: root.unit;
-                        label: @tr("EPISODE" => "Episode");
-                        value <=> root.manual-episode;
-                        show-buttons: true;
-                        has-explicit-minimum: true;
-                        minimum: 1;
-                    }
-                }
-
-                if (root.is-series) : PillButton {
-                    width: 15 * root.unit;
-                    unit: root.unit;
-                    label: @tr("SIDEBAR_SHOW_STREAMS" => "Show streams");
-                    clicked => {
-                        root.manual-episode-selected(root.manual-season, root.manual-episode);
-                        root.in-stream-view = true;
-                    }
-                }
-
-                EmptyState {
-                    height: 16 * root.unit;
-                    unit: root.unit;
-                    icon-source: @image-url("../assets/images/icons/addons-outline.svg");
-                    title: @tr("NO_STREAM" => "No streams were found");
-                    message: @tr("INSTALL_MORE_ADDONS" => "For more streams, please install more addons");
-                }
-
-                PillButton {
-                    width: 16 * root.unit;
-                    unit: root.unit;
-                    label: @tr("ADDON_CATALOGUE_MORE" => "Install more addons");
-                    outlined: true;
-                    clicked => { root.open-addons(); }
-                }
-            }
-
-            if ((!root.is-series || root.in-stream-view) && root.streams.length > 0) : ListView {
-                vertical-stretch: 1;
-                horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
-
-                for stream[at] in root.streams : stream-delegate := Rectangle {
-                    private property <length> tall: stream.plain || stream.badges.length > 0 ? 64 * u : 48 * u;
-                    private property <bool> matches-provider:
-                        root.active-stream-provider == "All"
-                            || stream.provider == root.active-stream-provider;
-                    width: parent.width;
-                    // The additional 0.1rem preserves the web row gap while
-                    // allowing ListView to virtualize off-screen streams.
-                    height: self.matches-provider ? self.tall : 0px;
-                    clip: true;
-                    background: transparent;
-
-                    TvSource {
-                        visible: stream-delegate.matches-provider;
-                        x: 0px;
-                        y: 0px;
-                        width: parent.width;
-                        height: stream-delegate.tall;
-                        last: at == root.streams.length - 1;
+            // ---- the best few
+            if (root.menu-page == 0) : VerticalLayout {
+                for source[i] in root.menu-short : VerticalLayout {
+                    if (source.head != "" && i > 0) : MenuLine { u: root.u; }
+                    if (source.head != "") : HorizontalLayout { padding-left: 11 * u; MenuHead { u: root.u; text: source.head; } }
+                    SourceRow {
                         u: root.u;
-                        source: stream;
-                        play => { root.eager = false; root.play-stream(stream.id); }
-                        context-requested(x, y) => {
-                            root.stream-context-x = x;
-                            root.stream-context-y = y;
-                            root.stream-context-id = stream.id;
-                            root.stream-context-open = true;
-                        }
+                        source: source;
+                        named: i == 0;
+                        play => { root.eager = false; root.play-stream(source.id); }
+                        context-requested(x, y) => { root.source-options(source.id, x, y); }
                     }
+                }
+                if (root.menu-short.length == 0) : HorizontalLayout {
+                    padding-left: 11 * u;
+                    padding-right: 11 * u;
+                    MenuHead {
+                        u: root.u;
+                        height: 30 * u;
+                        font-size: 13 * u;
+                        font-weight: 400;
+                        text: root.eager ? @tr("Finding the best source…") : root.stream-loading-count > 0 || !root.looked ? @tr("Looking for sources…") : @tr("NO_STREAM" => "No streams were found");
+                    }
+                }
+                if (root.menu-short.length > 0 && root.stream-loading-count > 0) : HorizontalLayout {
+                    padding-left: 33 * u;
+                    MenuHead { u: root.u; font-weight: 400; text: @tr("Looking for more…"); }
+                }
+                if (root.menu-all.length > 0) : MenuLine { u: root.u; }
+                if (root.menu-all.length > 0) : MenuRow { u: root.u; label: @tr("All Sources"); value: root.menu-all.length; arrow: true; clicked => { root.eager = false; root.menu-page = 1; } }
+                if (root.menu-all.length == 0 && root.looked && root.stream-loading-count == 0) : MenuRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("ADDON_CATALOGUE_MORE" => "Install more addons"); clicked => { root.open-addons(); } }
+                // A show that doesn't list its episodes: say which one.
+                if (root.is-series && root.episodes.length == 0) : HorizontalLayout {
+                    height: 3.75 * root.unit;
+                    padding: 0.4 * root.unit;
+                    spacing: 0.75 * root.unit;
+                    NumberInput { width: 11 * root.unit; unit: root.unit; label: @tr("SEASON" => "Season"); value <=> root.manual-season; show-buttons: true; has-explicit-minimum: true; minimum: 0; }
+                    NumberInput { width: 11 * root.unit; unit: root.unit; label: @tr("EPISODE" => "Episode"); value <=> root.manual-episode; show-buttons: true; has-explicit-minimum: true; minimum: 1; }
+                }
+                if (root.is-series && root.episodes.length == 0) : MenuRow {
+                    u: root.u;
+                    label: @tr("SIDEBAR_SHOW_STREAMS" => "Show streams");
+                    clicked => { root.manual-episode-selected(root.manual-season, root.manual-episode); root.in-stream-view = true; }
                 }
             }
 
-            if ((!root.is-series || root.in-stream-view) && root.stream-loading-count > 0) : Text {
-                height: 26 * u;
-                text: @tr("STREMIO_TV_STREAMS_STILL_LOADING" => "{} addon is still loading...", root.stream-loading-count);
-                color: Tv.second;
-                font-family: Tv.text-font;
-                font-size: 11.5 * u;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            // ---- all of them
+            if (root.menu-page == 1) : VerticalLayout {
+                MenuRow { u: root.u; back: true; label: @tr("All Sources"); clicked => { root.menu-page = 0; } }
+                MenuLine { u: root.u; }
+                ListView {
+                    vertical-stretch: 1;
+                    min-height: 0;
+                    horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                    vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                    for source in root.menu-all : entry := Rectangle {
+                        private property <bool> every: root.active-stream-provider == "All";
+                        private property <bool> wanted: self.every || source.provider == root.active-stream-provider;
+                        private property <length> top: self.every && source.head != "" ? 26 * u : 0px;
+                        height: self.wanted ? self.top + row.height : 0px;
+                        clip: true;
+                        if (entry.top > 0) : MenuHead { x: 11 * u; y: 2 * u; u: root.u; text: source.head; }
+                        row := SourceRow {
+                            y: entry.top;
+                            width: parent.width;
+                            u: root.u;
+                            source: source;
+                            full: true;
+                            named: !entry.every;
+                            play => { root.eager = false; root.play-stream(source.id); }
+                            context-requested(x, y) => { root.source-options(source.id, x, y); }
+                        }
+                    }
+                }
+                MenuLine { u: root.u; }
+                MenuRow { u: root.u; label: @tr("Sort By"); value: root.ranking-mode; arrow: true; clicked => { root.menu-page = 2; } }
+                if (root.stream-providers.length > 2) : MenuRow { u: root.u; label: @tr("Addon"); value: root.active-stream-provider; arrow: true; clicked => { root.menu-page = 3; } }
+                MenuRow { u: root.u; label: @tr("Show Filtered Sources"); checked: root.show-filtered; clicked => { root.show-filtered = !root.show-filtered; root.show-filtered-changed(root.show-filtered); } }
+            }
+
+            if (root.menu-page == 2) : VerticalLayout {
+                MenuRow { u: root.u; back: true; label: @tr("Sort By"); clicked => { root.menu-page = 1; } }
+                MenuLine { u: root.u; }
+                for mode in ["Smart", "Quality", "Smallest", "Seeders", "Original"] : MenuRow {
+                    u: root.u;
+                    label: mode;
+                    checked: mode == root.ranking-mode;
+                    clicked => { root.ranking-mode = mode; root.ranking-mode-changed(mode); root.menu-page = 1; }
+                }
+            }
+
+            if (root.menu-page == 3) : VerticalLayout {
+                MenuRow { u: root.u; back: true; label: @tr("Addon"); clicked => { root.menu-page = 1; } }
+                MenuLine { u: root.u; }
+                for addon in root.stream-providers : MenuRow {
+                    u: root.u;
+                    label: addon;
+                    checked: addon == root.active-stream-provider;
+                    clicked => { root.active-stream-provider = addon; root.menu-page = 1; }
+                }
             }
         }
+    }
+    // Nothing was found, or nothing has answered yet: the first second it's always the latter.
+    private property <bool> looked: false;
+    Timer { interval: 1500ms; running: root.panel-shown && !root.looked; triggered => { root.looked = true; } }
+    function source-options(id: string, x: length, y: length) {
+        root.stream-context-id = id;
+        root.stream-context-x = x;
+        root.stream-context-y = y;
+        root.stream-context-open = true;
     }
 
     // Anchored on window coordinates taken from the row's `absolute-position`,

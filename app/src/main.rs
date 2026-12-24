@@ -868,6 +868,8 @@ fn setup_live_profile_switch(
                             playback_selections.clear();
                             metadata_enrichment::clear();
                             ui.set_stream_links(Default::default());
+                            ui.set_stream_menu(Default::default());
+                            ui.set_stream_menu_all(Default::default());
                             ui.set_detail_stream_providers(slint::ModelRc::new(
                                 slint::VecModel::from(vec!["All".into()]),
                             ));
