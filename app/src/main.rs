@@ -251,7 +251,7 @@ async fn run_app(
         )
         .await;
         if !start_hidden {
-            opening::play(&failure_ui);
+            opening::ready(&failure_ui);
         }
         if let Err(error) = &result {
             tracing::error!(%error, "application startup failed after opening the window");

@@ -23,10 +23,18 @@ fn film() -> Option<PathBuf> {
 pub fn prepare(ui: &MainWindow) {
     ui.set_opening_film(film().is_some());
     ui.on_opening_done(stop);
+    let film_ui = ui.as_weak();
+    ui.on_opening_begin(move || play(&film_ui));
 }
 
-/// Once the program has caught its breath, so no picture is held up.
-pub fn play(ui: &slint::Weak<MainWindow>) {
+/// The program is up: the film begins as soon as the window runs without halts (`opening.slint`).
+pub fn ready(ui: &slint::Weak<MainWindow>) {
+    if let Some(ui) = ui.upgrade() {
+        ui.set_opening_ready(true);
+    }
+}
+
+fn play(ui: &slint::Weak<MainWindow>) {
     let Some(film) = film() else { return };
     let screen = ui.clone();
     let config = PreviewConfig {
