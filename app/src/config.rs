@@ -102,8 +102,8 @@ impl Default for ThemeConfig {
         Self {
             active_preset_idx: 0,
             font_family: "SF Pro Text".to_string(),
-            background: "#1c1c1e".to_string(),
-            secondary_background: "#1c1c1e".to_string(),
+            background: "#1e1e1e".to_string(),
+            secondary_background: "#1e1e1e".to_string(),
             sidebar_background: "#262628".to_string(),
             modal_background: "#2c2c2e".to_string(),
             drawer_background: "#00000066".to_string(),

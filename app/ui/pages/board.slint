@@ -102,6 +102,7 @@ export component BoardPage inherits Rectangle {
     callback reload-server;
     callback open-server-settings;
 
+    in property <length> lead: 0px;
     in property <length> unit: Theme.root-font-size;
     property <length> card-width: 12 * root.unit;
     property <length> card-height: (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 6 * root.unit;
@@ -109,8 +110,8 @@ export component BoardPage inherits Rectangle {
     background: transparent;
 
     if (root.loading && root.sections.length == 0) : ListView {
-        x: root.unit;
-        width: max(0px, root.width - 2 * root.unit);
+        x: root.lead + root.unit;
+        width: max(0px, root.width - root.lead - 2 * root.unit);
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
 
         for _catalog in [0, 1, 2] : MetaRowPlaceholder {
@@ -121,8 +122,8 @@ export component BoardPage inherits Rectangle {
     }
 
     if (!root.loading && root.sections.length == 0) : EmptyState {
-        x: root.unit;
-        width: max(0px, root.width - 2 * root.unit);
+        x: root.lead + root.unit;
+        width: max(0px, root.width - root.lead - 2 * root.unit);
         height: 20 * root.unit;
         unit: root.unit;
         icon-source: @image-url("../assets/images/icons/home-outline.svg");
@@ -140,8 +141,8 @@ export component BoardPage inherits Rectangle {
 
         for section[index] in root.sections : cell := Rectangle {
             property <bool> crowned: index == 0 && root.featured.length > 0;
-            property <length> top: self.crowned ? self.banner-height : (index == 0 ? 24 * root.unit / 14 : 0px);
-            property <length> banner-height: max(26 * root.unit, root.height - 208 * root.unit / 14);
+            property <length> top: self.crowned ? self.banner-height + 14 * root.unit / 14 : (index == 0 ? 24 * root.unit / 14 : 0px);
+            property <length> banner-height: max(26 * root.unit, root.height - 160 * root.unit / 14);
             width: parent.width;
             height: self.top + row.tall;
 
@@ -162,6 +163,7 @@ export component BoardPage inherits Rectangle {
                 unit: root.unit;
                 items: root.featured;
                 scrolled: -list.viewport-y;
+                lead: root.lead;
                 play(id, media-type) => { root.featured-play(id, media-type); }
                 open(id, media-type) => { root.item-selected(id, media-type, ""); }
                 toggle-library(id, media-type) => { root.featured-library(id, media-type); }
@@ -169,6 +171,7 @@ export component BoardPage inherits Rectangle {
             }
 
             row := TvRow {
+                lead: root.lead;
                 y: cell.top;
                 width: parent.width;
                 unit: root.unit;

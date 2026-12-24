@@ -656,7 +656,14 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             (background_rect, border_rect)
         };
 
-        if let Some(mut fill_paint) =
+        // STREMIO TV PATCH: a background may ask for glass, see glass.rs.
+        if crate::glass::draw(
+            self.canvas,
+            &background_rect,
+            &rect.background(),
+            self.scale_factor.get(),
+        ) {
+        } else if let Some(mut fill_paint) =
             self.brush_to_paint(rect.background(), original_width, original_height)
         {
             fill_paint.set_style(skia_safe::PaintStyle::Fill);

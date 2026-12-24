@@ -21,13 +21,20 @@ export struct FeaturedItem {
 export global Tv {
     in-out property <string> font: "SF Pro Display";
     in-out property <string> text-font: "SF Pro Text";
-    out property <color> page: #1c1c1e;
-    out property <color> side: #262628;
+    // Liquid Glass, the dock's own. The renderer knows it by the angle; the
+    // second colour says which kind, the first is laid over it (vendor, glass.rs).
+    out property <brush> glass: @linear-gradient(1234deg, #ffffff00 0%, #010000 100%);
+    out property <brush> glass-lit: @linear-gradient(1234deg, #ffffff30 0%, #010000 100%);
+    out property <brush> glass-dark: @linear-gradient(1234deg, #0000000d 0%, #020000 100%);
+    out property <brush> glass-dark-lit: @linear-gradient(1234deg, #ffffff26 0%, #020000 100%);
+    out property <brush> glass-panel: @linear-gradient(1234deg, #1c1c1e00 0%, #040000 100%);
+    out property <brush> glass-side: @linear-gradient(1234deg, #1010125c 0%, #040000 100%);
+    out property <color> page: #1e1e1e;
     out property <color> label: #ffffff;
     out property <color> second: #ebebf599;
     out property <color> third: #ebebf54d;
     out property <color> fill: #ffffff17;
-    out property <color> accent: #0a84ff;
+    out property <color> accent: #0091ff;
 }
 
 component Light inherits Rectangle {
@@ -104,9 +111,9 @@ component SideRow inherits Rectangle {
     in property <bool> chosen;
     callback clicked;
     callback double-clicked;
-    height: 32 * u;
-    border-radius: 8 * u;
-    background: root.chosen ? #ffffff24 : (touch.pressed ? #ffffff14 : transparent);
+    height: 30 * u;
+    border-radius: 7 * u;
+    background: root.chosen ? Tv.accent : (touch.pressed ? #ffffff14 : transparent);
     accessible-role: tab;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -115,7 +122,7 @@ component SideRow inherits Rectangle {
         width: 17 * u;
         height: 17 * u;
         source: root.icon;
-        colorize: Tv.accent;
+        colorize: root.chosen ? white : Tv.accent;
     }
     Text {
         x: 35 * u;
@@ -124,8 +131,8 @@ component SideRow inherits Rectangle {
         text: root.label;
         color: Tv.label;
         font-family: Tv.text-font;
-        font-size: 13.5 * u;
-        font-weight: root.chosen ? 600 : 400;
+        font-size: 13 * u;
+        font-weight: 500;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -137,10 +144,10 @@ component SideRow inherits Rectangle {
 
 component SideTitle inherits Text {
     in property <length> u: 1px;
-    height: 30 * u;
+    height: 34 * u;
     color: Tv.second;
     font-family: Tv.text-font;
-    font-size: 11.5 * u;
+    font-size: 11 * u;
     font-weight: 600;
     vertical-alignment: bottom;
 }
@@ -168,11 +175,13 @@ export component TvSidebar inherits Rectangle {
 
     public function focus-search() { field.focus(); }
 
-    width: 224 * u;
-    background: Tv.side;
+    width: 212 * u;
+    background: Tv.glass-side;
+    // (Any radius keeps it a shape of its own for the renderer.)
+    border-radius: 0.01px;
 
     // The hairline Golden Gate's edge-to-edge sidebars end in.
-    Rectangle { x: parent.width - 1px; width: 1px; background: #0000004d; }
+    Rectangle { x: parent.width - 1px; width: 1px; background: #ffffff17; }
 
     TouchArea {
         height: 48 * u;
@@ -193,32 +202,31 @@ export component TvSidebar inherits Rectangle {
     }
 
     Rectangle {
-        x: 12 * u;
-        y: 52 * u;
-        width: parent.width - 24 * u;
-        height: 32 * u;
-        border-radius: self.height / 2;
-        background: Tv.fill;
-        border-width: field.has-focus ? 3 * u : 0px;
-        border-color: Tv.accent.with-alpha(0.55);
-        Image { x: 10 * u; width: 14 * u; height: 14 * u; source: @image-url("../assets/images/icons/tv/search.svg"); colorize: Tv.second; }
+        x: 10 * u;
+        y: 50 * u;
+        width: parent.width - 20 * u;
+        height: 30 * u;
+        border-radius: 7 * u;
+        background: field.has-focus ? #ffffff1f : (root.active-tab == 6 ? Tv.accent : transparent);
+        Image { x: 9 * u; width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/search.svg"); colorize: root.active-tab == 6 && !field.has-focus ? white : Tv.accent; }
         if (root.query == "") : Text {
-            x: 30 * u;
+            x: 35 * u;
             height: parent.height;
             text: @tr("STREMIO_TV_NAV_SEARCH" => "Search");
-            color: Tv.second;
+            color: field.has-focus ? Tv.second : Tv.label;
             font-family: Tv.text-font;
-            font-size: 13.5 * u;
+            font-size: 13 * u;
+            font-weight: 500;
             vertical-alignment: center;
         }
         field := TextInput {
-            x: 30 * u;
-            width: parent.width - 42 * u;
+            x: 35 * u;
+            width: parent.width - 44 * u;
             height: parent.height;
             text <=> root.query;
             color: Tv.label;
             font-family: Tv.text-font;
-            font-size: 13.5 * u;
+            font-size: 13 * u;
             single-line: true;
             vertical-alignment: center;
             selection-background-color: Tv.accent.with-alpha(0.6);
@@ -228,11 +236,11 @@ export component TvSidebar inherits Rectangle {
     }
 
     VerticalLayout {
-        x: 12 * u;
-        y: 94 * u;
-        width: parent.width - 24 * u;
+        x: 10 * u;
+        y: 80 * u;
+        width: parent.width - 20 * u;
         alignment: start;
-        spacing: 1 * u;
+        spacing: 0px;
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/house.svg"); label: @tr("Home"); chosen: root.active-tab == 0; clicked => { root.change-tab(0); } double-clicked => { root.tab-double-clicked(0); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/compass.svg"); label: @tr("Discover" => "Discover"); chosen: root.active-tab == 1; clicked => { root.change-tab(1); } double-clicked => { root.tab-double-clicked(1); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/calendar.svg"); label: @tr("Calendar"); chosen: root.active-tab == 5; clicked => { root.change-tab(5); } double-clicked => { root.tab-double-clicked(5); } }
@@ -295,9 +303,7 @@ export component TvSidebar inherits Rectangle {
         width: 300 * u;
         height: (12 + root.suggestions.length * 32) * u;
         border-radius: 14 * u;
-        background: #2c2c2ef5;
-        border-width: 1px;
-        border-color: #ffffff26;
+        background: Tv.glass-panel;
         drop-shadow-blur: 30 * u;
         drop-shadow-offset-y: 10 * u;
         drop-shadow-color: #00000080;
@@ -319,19 +325,17 @@ export component RoundButton inherits ButtonSurface {
     in property <image> icon;
     in property <length> icon-size: 18 * u;
     border-radius: self.height / 2;
-    border-width: 1px;
-    border-color: #ffffff38;
-    background: self.has-hover ? #ffffff47 : #ffffff2e;
-    animate background { duration: 150ms; }
+    background: self.has-hover ? Tv.glass-lit : Tv.glass;
     Image { width: root.icon-size; height: root.icon-size; source: root.icon; colorize: white; }
 }
 
 export component TvPlay inherits ButtonSurface {
     in property <length> u: 1px;
     in property <string> label: @tr("PLAYER_PLAY" => "Play");
-    width: max(148 * u, words.preferred-width + 44 * u);
-    height: 40 * u;
-    border-radius: 20 * u;
+    in property <bool> small;
+    width: max(root.small ? 122 * u : 148 * u, words.preferred-width + 44 * u);
+    height: root.small ? 34 * u : 40 * u;
+    border-radius: self.height / 2;
     background: self.pressed ? #d9d9d9 : (self.has-hover ? #ffffff : #ffffffeb);
     accessible-name: root.label;
     words := HorizontalLayout {
@@ -348,10 +352,7 @@ export component TvPill inherits ButtonSurface {
     width: words.preferred-width + 36 * u;
     height: 40 * u;
     border-radius: 20 * u;
-    border-width: 1px;
-    border-color: #ffffff38;
-    background: self.has-hover ? #ffffff47 : #ffffff2e;
-    animate background { duration: 150ms; }
+    background: self.has-hover ? Tv.glass-lit : Tv.glass;
     accessible-name: root.label;
     words := Text { text: root.label; color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; }
 }
@@ -384,14 +385,14 @@ export component TvStrip inherits TouchArea {
     RoundButton {
         x: 12 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
-        background: self.has-hover ? #58585cf2 : #3a3a3ccc;
+        background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
         visible: root.to > 0px && root.has-hover;
         clicked => { root.to = max(0px, root.to - root.step); }
     }
     RoundButton {
         x: parent.width - 48 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
-        background: self.has-hover ? #58585cf2 : #3a3a3ccc;
+        background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
         visible: root.to + strip.width < strip.viewport-width - 1px && root.has-hover;
         clicked => { root.to = min(strip.viewport-width - strip.width, root.to + root.step); }
     }
@@ -403,6 +404,8 @@ export component TvBanner inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
     in property <[FeaturedItem]> items: [];
     in property <length> scrolled: 0px;
+    // How much of its left the sidebar covers.
+    in property <length> lead: 0px;
     in-out property <int> at: 0;
     private property <length> u: root.unit / 14;
     private property <FeaturedItem> now: root.items[root.at];
@@ -411,7 +414,7 @@ export component TvBanner inherits Rectangle {
     callback toggle-library(string, string);
     callback picture-requested(string);
     clip: true;
-    background: Tv.page;
+    background: black;
 
     timer := Timer {
         interval: 9s;
@@ -437,45 +440,54 @@ export component TvBanner inherits Rectangle {
         }
     }
 
+    Rectangle { background: @linear-gradient(90deg, #000000b3 0%, #0000008c 26%, #00000000 62%); }
     Rectangle {
-        background: @linear-gradient(90deg, #00000099 0%, #00000040 34%, #00000000 62%);
+        y: parent.height * 0.42;
+        height: parent.height * 0.58 + 1px;
+        background: @linear-gradient(180deg, #00000000 0%, #00000059 40%, #000000d9 76%, #000000 94%, #000000 100%);
     }
-    Rectangle {
-        y: parent.height * 0.36;
-        height: parent.height * 0.64 + 1px;
-        background: @linear-gradient(180deg, Tv.page.with-alpha(0) 0%, Tv.page.with-alpha(0.16) 34%, Tv.page.with-alpha(0.72) 76%, Tv.page 100%);
+
+    // The next and the last one, at the sides.
+    for way in [-1, 1] : Rectangle {
+        visible: root.items.length > 1;
+        x: way < 0 ? root.lead + 6 * u : root.width - 34 * u;
+        y: parent.height / 2 - 30 * u;
+        width: 28 * u;
+        height: 60 * u;
+        Image { width: 24 * u; height: 24 * u; source: way < 0 ? @image-url("../assets/images/icons/tv/chevron-left.svg") : @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: side.has-hover ? white : #ffffff99; }
+        side := TouchArea { clicked => { root.at = mod(root.at + way + root.items.length, root.items.length); timer.restart(); } }
     }
 
     VerticalLayout {
-        x: 40 * u;
-        y: parent.height - self.height - 66 * u;
-        width: min(470 * u, parent.width - 80 * u);
+        x: root.lead + 38 * u;
+        y: parent.height - self.height - 38 * u;
+        width: min(330 * u, parent.width - root.lead - 76 * u);
         height: self.preferred-height;
         spacing: 10 * u;
         if (root.now.logo.width > 0) : HorizontalLayout {
             alignment: start;
-            Image { width: 330 * u; height: 110 * u; source: root.now.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+            Image { width: 260 * u; height: 92 * u; source: root.now.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
         }
         if (root.now.logo.width == 0) : Text {
             text: root.now.title;
             color: white;
             font-family: Tv.font;
-            font-size: 52 * u;
+            font-size: 38 * u;
             font-weight: 800;
-            letter-spacing: -0.8 * u;
+            letter-spacing: -0.5 * u;
             wrap: word-wrap;
         }
-        Text { text: root.now.facts; color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; overflow: elide; }
-        Text { height: min(self.preferred-height, 57 * u); text: root.now.description; color: #ffffffd9; font-family: Tv.text-font; font-size: 14 * u; wrap: word-wrap; overflow: elide; }
+        Text { text: root.now.facts; color: #ffffffe6; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; overflow: elide; }
+        Text { height: min(self.preferred-height, 32 * u); text: root.now.description; color: #ebebf5a6; font-family: Tv.text-font; font-size: 12.5 * u; wrap: word-wrap; overflow: elide; }
         HorizontalLayout {
             padding-top: 8 * u;
             alignment: start;
             spacing: 12 * u;
-            TvPlay { u: root.u; clicked => { root.play(root.now.id, root.now.media-type); } }
+            TvPlay { u: root.u; small: true; clicked => { root.play(root.now.id, root.now.media-type); } }
             RoundButton {
                 u: root.u;
-                width: 40 * u;
-                height: 40 * u;
+                width: 34 * u;
+                height: 34 * u;
                 icon: root.now.in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
                 accessible-name: root.now.in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
                 clicked => { root.toggle-library(root.now.id, root.now.media-type); }
@@ -484,14 +496,14 @@ export component TvBanner inherits Rectangle {
     }
 
     HorizontalLayout {
-        x: (parent.width - self.width) / 2;
-        y: parent.height - 34 * u;
+        x: root.lead + (parent.width - root.lead - self.width) / 2;
+        y: parent.height - 27 * u;
         width: self.preferred-width;
         height: 14 * u;
         spacing: 0px;
         for _item[i] in root.items : Rectangle {
             width: 15 * u;
-            Rectangle { width: 7 * u; height: 7 * u; border-radius: 3.5 * u; background: i == root.at ? #ffffff : #ffffff59; animate background { duration: 300ms; } }
+            Rectangle { width: 6 * u; height: 6 * u; border-radius: 3 * u; background: i == root.at ? #ffffff : #ffffff59; animate background { duration: 300ms; } }
             TouchArea { clicked => { root.at = i; } }
         }
     }
@@ -579,9 +591,11 @@ export component TvRow inherits Rectangle {
     private property <length> u: root.unit / 14;
     private property <length> card-w: root.wide ? 272 * u : (root.shape == "landscape" ? 252 * u : (root.shape == "square" ? 172 * u : 160 * u));
     private property <length> card-h: root.wide || root.shape == "landscape" ? card-w * 9 / 16 : (root.shape == "square" ? card-w : card-w * 3 / 2);
-    private property <length> gap: 16 * u;
-    private property <length> edge: 40 * u;
-    private property <length> step: max(1, floor((root.width - 2 * edge + gap) / (card-w + gap))) * (card-w + gap);
+    in property <length> lead: 0px;
+    private property <length> gap: 18 * u;
+    private property <length> right-edge: 38 * u;
+    private property <length> edge: root.lead + 38 * u;
+    private property <length> step: max(1, floor((root.width - edge - right-edge + gap) / (card-w + gap))) * (card-w + gap);
     private property <length> to: 0px;
     out property <length> tall: 34 * u + card-h + 30 * u;
     callback see-all;
@@ -593,18 +607,18 @@ export component TvRow inherits Rectangle {
 
     HorizontalLayout {
         x: root.edge;
-        width: parent.width - 2 * root.edge;
+        width: parent.width - root.edge - root.right-edge;
         height: 26 * u;
         y: 0;
         alignment: start;
         spacing: 3 * u;
-        Text { text: root.title; color: Tv.label; font-family: Tv.font; font-size: 18 * u; font-weight: 700; vertical-alignment: center; }
+        Text { text: root.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
         VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
     }
     TouchArea { x: root.edge; y: 0; width: min(420 * u, parent.width); height: 26 * u; mouse-cursor: pointer; clicked => { root.see-all(); } }
 
     if (!root.loading && root.items.length == 0 && root.note != "") : Text {
-        x: root.edge; y: 34 * u; width: parent.width - 2 * root.edge; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap;
+        x: root.edge; y: 34 * u; width: parent.width - root.edge - root.right-edge; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap;
     }
 
     // Glass arrows, only while the pointer is over the row.
@@ -620,7 +634,7 @@ export component TvRow inherits Rectangle {
         strip := Flickable {
             height: root.card-h;
             interactive: false;
-            viewport-width: max(self.width, 2 * root.edge + root.items.length * (root.card-w + root.gap) - root.gap);
+            viewport-width: max(self.width, root.edge + root.right-edge + root.items.length * (root.card-w + root.gap) - root.gap);
             viewport-height: self.height;
             viewport-x: -root.to;
             animate viewport-x { duration: 520ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
@@ -642,16 +656,16 @@ export component TvRow inherits Rectangle {
             }
         }
         left := RoundButton {
-            x: 12 * u; y: root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+            x: root.lead + 12 * u; y: root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
-            background: self.has-hover ? #58585cf2 : #3a3a3ccc;
+            background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
             visible: root.to > 0px && over.has-hover;
             clicked => { root.to = max(0px, root.to - root.step); }
         }
         right := RoundButton {
             x: parent.width - 48 * u; y: root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
-            background: self.has-hover ? #58585cf2 : #3a3a3ccc;
+            background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
             visible: root.to + strip.width < strip.viewport-width - 1px && over.has-hover;
             clicked => { root.to = min(strip.viewport-width - strip.width, root.to + root.step); }
         }
