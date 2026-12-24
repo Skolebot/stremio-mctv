@@ -22,7 +22,9 @@ env:
 jobs:
   windows:
     name: Windows x64
-    runs-on: windows-2025
+    # Visual Studio 2022, as upstream: 2026's headers want a newer Clang than
+    # the bindings generator can use.
+    runs-on: windows-2022
     env:
       VCPKG_BINARY_SOURCES: "clear"
     steps:
@@ -76,9 +78,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: vcpkg_installed
-          key: Windows-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
+          key: Windows2022-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
           restore-keys: |
-            Windows-vcpkg-x86-64-v3-static-md-release-v1-
+            Windows2022-vcpkg-x86-64-v3-static-md-release-v1-
       - name: Prepare vcpkg with retries
         shell: pwsh
         run: |
@@ -136,8 +138,10 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: vcpkg_installed
-          key: Windows-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
+          key: Windows2022-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build release
         run: cargo build --locked --release --package stremio-native
         env:
