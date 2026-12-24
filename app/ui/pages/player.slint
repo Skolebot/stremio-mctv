@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Tv, RoundButton, TvTitleBar } from "../components/cinema.slint";
+import { TvPill, Tv, RoundButton, TvTitleBar } from "../components/cinema.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { Video } from "../components/media_rows.slint";
 import { SeasonSelectField } from "../components/select.slint";
@@ -1216,43 +1216,17 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
-    if (show-skip-button) : Rectangle {
-        x: parent.width - self.width - (48 * Tv.p);
-        y: parent.height - self.height - (controls-visible ? (230 * Tv.p) : (120 * Tv.p));
-        width: (170 * Tv.p);
-        height: (48 * Tv.p);
-        background: touch-area.has-hover ? Theme.card-background.with-alpha(0.95) : Theme.modal-background.with-alpha(0.85);
-        border-radius: self.height / 2;
-        border-width: 1px;
-        border-color: Theme.divider;
+    // Apple's: a pill of glass with only the words.
+    if (show-skip-button) : TvPill {
+        x: parent.width - self.width - (39 * Tv.p);
+        y: parent.height - self.height - (controls-visible ? (124 * Tv.p) : (56 * Tv.p));
         z: 160;
-
-        animate y { duration: Theme.motion-panel; easing: ease-out; }
-        animate background { duration: Theme.motion-fast; }
-
-        touch-area := TouchArea {
-            clicked => { root.skip-segment(); }
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            spacing: (8 * Tv.p);
-
-            Image {
-                source: @image-url("../assets/images/icons/chevron-forward.svg");
-                width: (18 * Tv.p);
-                height: (18 * Tv.p);
-                colorize: Theme.text-primary;
-            }
-
-            Text {
-                text: root.skip-button-label;
-                color: Theme.text-primary;
-                font-size: (14 * Tv.p);
-                font-weight: 600;
-                vertical-alignment: center;
-            }
-        }
+        u: Tv.p;
+        // (The menus' dark glass: an intro can be all white.)
+        background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-panel;
+        label: root.skip-button-label;
+        clicked => { root.skip-segment(); }
+        animate y { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
     }
 
     // Official web control-bar geometry: a 10rem fade, a 2.5rem seek row and
