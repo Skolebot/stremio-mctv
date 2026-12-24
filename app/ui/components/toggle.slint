@@ -7,12 +7,13 @@ export component ToggleSwitch inherits ButtonSurface {
     in property <length> unit: Theme.root-font-size;
     in-out property <bool> checked: false;
     in property <brush> active-color: Theme.secondary-accent;
-    in property <brush> inactive-color: Theme.overlay-color;
-    in property <brush> thumb-color: Theme.primary-foreground;
+    in property <brush> inactive-color: #ffffff2e;
+    in property <brush> thumb-color: white;
     callback toggled;
 
     width: 3.2 * root.unit;
-    height: 1.7 * root.unit;
+    height: 1.6 * root.unit;
+    give: 0;
     border-radius: root.height / 2;
     background: root.checked ? root.active-color : root.inactive-color;
     accessible-name: root.checked ? @tr("NAVIGATION_ON" => "On") : @tr("NAVIGATION_OFF" => "Off");
@@ -25,16 +26,20 @@ export component ToggleSwitch inherits ButtonSurface {
         root.toggled();
     }
 
-    animate background { duration: Theme.motion-fast; easing: ease-in-out; }
+    animate background { duration: 220ms; easing: ease-in-out; }
 
+    // Golden Gate's wide thumb. It stretches under the finger.
     Rectangle {
-        width: 1.2 * root.unit;
-        height: 1.2 * root.unit;
-        x: root.checked ? 1.75 * root.unit : 0.25 * root.unit;
-        y: 0.25 * root.unit;
-        border-radius: self.width / 2;
+        private property <length> wide: root.pressed ? 2 * root.unit : 1.7 * root.unit;
+        width: self.wide;
+        height: 1.3 * root.unit;
+        x: root.checked ? root.width - self.wide - 0.15 * root.unit : 0.15 * root.unit;
+        y: 0.15 * root.unit;
+        border-radius: self.height / 2;
         background: root.thumb-color;
-
-        animate x { duration: Theme.motion-fast; easing: ease-in-out; }
+        drop-shadow-blur: 0.2 * root.unit;
+        drop-shadow-offset-y: 0.06 * root.unit;
+        drop-shadow-color: #00000059;
+        animate x, width { duration: 320ms; easing: cubic-bezier(0.3, 1.25, 0.4, 1); }
     }
 }

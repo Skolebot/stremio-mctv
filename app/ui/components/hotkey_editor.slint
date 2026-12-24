@@ -21,16 +21,19 @@ export component HotkeyEditor inherits VerticalLayout {
     width: 100%;
 
     for item in root.items : Rectangle {
-        height: 6 * root.unit;
+        height: 3.8 * root.unit;
         background: transparent;
+        Rectangle { x: root.unit; y: parent.height - 1px; width: parent.width - root.unit; height: 1px; background: #ffffff12; }
 
         HorizontalLayout {
+            padding-left: root.unit;
+            padding-right: root.unit;
             spacing: 2 * root.unit;
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 0.35 * root.unit;
-                Text { text: item.label; color: Theme.text-primary; font-size: root.unit; font-weight: 500; }
+                Text { text: item.label; color: Theme.text-primary; font-size: 13.5 / 14 * root.unit; font-weight: 500; }
                 Text { text: item.context; color: Theme.text-primary; opacity: 0.45; font-size: 0.85 * root.unit; }
             }
             VerticalLayout {
@@ -39,8 +42,8 @@ export component HotkeyEditor inherits VerticalLayout {
                 HorizontalLayout {
                     alignment: end;
                     Rectangle {
-                        height: 2.5 * root.unit;
-                        min-width: 2.5 * root.unit;
+                        height: 2 * root.unit;
+                        min-width: 2 * root.unit;
                         background: Theme.overlay-color;
                         border-radius: 0.25 * root.unit;
                         drop-shadow-blur: 0px;
@@ -51,7 +54,7 @@ export component HotkeyEditor inherits VerticalLayout {
                             padding-right: root.unit;
                             alignment: center;
                             StremioTextInput {
-                                font-size: root.unit;
+                                font-size: 13.5 / 14 * root.unit;
                                 text: item.binding;
                                 input-type: InputType.text;
                                 accepted => { root.rebind(item.id, self.text); }
@@ -64,16 +67,19 @@ export component HotkeyEditor inherits VerticalLayout {
     }
 
     Rectangle {
-        height: 6 * root.unit;
+        height: 3.8 * root.unit;
         background: transparent;
+        Rectangle { x: root.unit; y: parent.height - 1px; width: parent.width - root.unit; height: 1px; background: #ffffff12; }
 
         HorizontalLayout {
+            padding-left: root.unit;
+            padding-right: root.unit;
             spacing: 2 * root.unit;
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 0.35 * root.unit;
-                Text { text: @tr("Reset Hotkeys"); color: Theme.text-primary; font-size: root.unit; font-weight: 500; }
+                Text { text: @tr("Reset Hotkeys"); color: Theme.text-primary; font-size: 13.5 / 14 * root.unit; font-weight: 500; }
                 Text { text: @tr("Restore default keyboard shortcuts."); color: Theme.text-primary; opacity: 0.45; font-size: 0.85 * root.unit; }
             }
             VerticalLayout {

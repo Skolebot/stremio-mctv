@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Page } from "../components/motion.slint";
+import { TvHeading } from "../components/cinema.slint";
 import { IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { AddonCardPlaceholder } from "../components/loading_placeholders.slint";
@@ -374,14 +375,20 @@ export component AddonsPage inherits Page {
         spacing: 0px;
 
         Rectangle {
-            height: 6 * root.unit;
+            height: 88 / 14 * root.unit;
             z: 50;
 
             HorizontalLayout {
                 width: parent.width;
                 height: parent.height;
-                padding: 1.5 * root.unit;
-                spacing: root.unit;
+                padding-left: 2.5 * root.unit;
+                padding-right: 2.5 * root.unit;
+                padding-top: 29 / 14 * root.unit;
+                padding-bottom: 29 / 14 * root.unit;
+                spacing: 10 / 14 * root.unit;
+
+                TvHeading { u: root.unit / 14; text: @tr("ADDONS" => "Addons"); }
+                Rectangle { width: 0.6 * root.unit; }
 
                 SelectField {
                     unit: root.unit;
@@ -457,16 +464,15 @@ export component AddonsPage inherits Page {
 
                 PillButton {
                     width: 10.5 * root.unit;
-                    height: 3 * root.unit;
+                    height: 30 / 14 * root.unit;
                     unit: root.unit;
                     label: @tr("Add addon");
                     show-icon: true;
                     use-svg-icon: true;
                     icon-source: @image-url("../assets/images/icons/add.svg");
-                    icon-size: 1.2 * root.unit;
-                    label-font-size: root.unit;
+                    icon-size: root.unit;
                     primary: true;
-                    accent-color: Theme.success;
+                    accent-color: Theme.primary-accent;
                     hover-color: transparent;
                     hover-outline-color: Theme.success;
                     clicked => { root.add-modal-open = true; }
@@ -474,7 +480,7 @@ export component AddonsPage inherits Page {
 
                 SearchBar {
                     width: 14 * root.unit;
-                    height: 3 * root.unit;
+                    height: 30 / 14 * root.unit;
                     unit: root.unit;
                     title: @tr("Search addons");
                     text <=> root.search-query;

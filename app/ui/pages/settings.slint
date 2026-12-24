@@ -1,7 +1,9 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Page } from "../components/motion.slint";
+import { Page, Motion } from "../components/motion.slint";
+import { Tv, TvHeading } from "../components/cinema.slint";
 import { IconAction, MenuButton, PillButton } from "../components/button.slint";
+import { SettingsOption } from "../components/settings_option.slint";
 import { SelectField } from "../components/select.slint";
 import { NativeTextField } from "../components/text_input.slint";
 import { ToggleSwitch } from "../components/toggle.slint";
@@ -77,30 +79,35 @@ component SettingsSlider inherits Rectangle {
 }
 
 
+// System Settings' groups: a bold title, and rows in one rounded box.
 component SettingsSection inherits VerticalLayout {
     in property <length> unit: 16px;
     in property <string> title;
 
-    width: 50 * root.unit;
-    padding-top: 3 * root.unit;
-    padding-bottom: 3 * root.unit;
-    spacing: 0px;
+    width: 48 * root.unit;
+    padding-top: 1.6 * root.unit;
+    padding-bottom: 1 * root.unit;
+    spacing: 0.7 * root.unit;
     alignment: start;
 
-    Text {
-        height: 5.4 * root.unit;
+    TvHeading {
+        u: root.unit / 14;
+        height: 1.8 * root.unit;
         text: root.title;
-        color: Theme.text-primary;
-        font-size: 1.8 * root.unit;
-        font-weight: 400;
-        vertical-alignment: top;
+        font-size: 1.25 * root.unit;
     }
 
-    @children
-
     Rectangle {
-        height: 1px;
-        background: Theme.overlay;
+        border-radius: 0.9 * root.unit;
+        background: #ffffff0d;
+        border-width: 1px;
+        border-color: #ffffff0f;
+        clip: true;
+        VerticalLayout {
+            padding-bottom: 0px;
+            alignment: start;
+            @children
+        }
     }
 }
 
@@ -109,67 +116,31 @@ component SettingsLink inherits Rectangle {
     in property <string> label;
     callback clicked;
 
-    height: 3.5 * root.unit;
-    background: transparent;
+    height: 3 * root.unit;
+    background: touch.pressed ? #ffffff1a : (touch.has-hover ? #ffffff0f : transparent);
+    animate background { duration: 120ms; }
 
-    HorizontalLayout {
-        alignment: start;
-        Text {
-            text: root.label;
-            color: touch.has-hover ? Theme.accent.brighter(15%) : Theme.accent;
-            font-size: root.unit;
-            font-weight: 500;
-            vertical-alignment: center;
-        }
+    Text {
+        x: root.unit;
+        text: root.label;
+        color: Tv.accent;
+        font-size: 13 / 14 * root.unit;
+        font-weight: 500;
     }
+    Rectangle { x: root.unit; y: parent.height - 1px; width: parent.width - root.unit; height: 1px; background: #ffffff12; }
 
     touch := TouchArea {
         clicked => { root.clicked(); }
     }
 }
 
-export component SettingsOption inherits Rectangle {
-    in property <length> unit: 16px;
-    in property <string> label;
-    in property <string> description: "";
-
-    height: root.description == "" ? 5 * root.unit : 6 * root.unit;
-    background: transparent;
-
-    HorizontalLayout {
-        spacing: 2 * root.unit;
-
-        VerticalLayout {
-            horizontal-stretch: 1;
-            alignment: center;
-            spacing: 0.35 * root.unit;
-            Text {
-                text: root.label;
-                color: Theme.text-primary;
-                font-size: root.unit;
-                font-weight: 500;
-                wrap: word-wrap;
-            }
-            if (root.description != "") : Text {
-                text: root.description;
-                color: Theme.text-primary;
-                opacity: 0.45;
-                font-size: 0.85 * root.unit;
-                wrap: word-wrap;
-                overflow: elide;
-            }
-        }
-
-        VerticalLayout {
-            width: 16 * root.unit;
-            alignment: center;
-            HorizontalLayout {
-                alignment: end;
-                @children
-            }
-        }
-    }
-
+component SettingsTab inherits MenuButton {
+    height: 32 / 14 * root.unit;
+    border-radius: 8 / 14 * root.unit;
+    horizontal-padding: 0.8 * root.unit;
+    label-font-size: 13.5 / 14 * root.unit;
+    selected-color: Tv.accent;
+    hover-color: #ffffff0f;
 }
 
 export component SettingsPage inherits Page {
@@ -411,14 +382,14 @@ export component SettingsPage inherits Page {
             padding-right: 1.5 * root.unit;
             spacing: 0.5 * root.unit;
 
-            MenuButton { unit: root.unit; label: @tr("SETTINGS_NAV_GENERAL" => "General"); selected: root.active-category == 0; clicked => { scroll.viewport-y = 0px; root.active-category = 0; } }
-            MenuButton { unit: root.unit; label: @tr("PROFILES_TITLE" => "Account & Profiles"); selected: root.active-category == 1; clicked => { scroll.viewport-y = -profiles-sec.y; root.active-category = 1; } }
-            MenuButton { unit: root.unit; label: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons"); selected: root.active-category == 2; clicked => { scroll.viewport-y = -integrations-sec.y; root.active-category = 2; } }
-            MenuButton { unit: root.unit; label: @tr("INTERFACE" => "Interface"); selected: root.active-category == 3; clicked => { scroll.viewport-y = -interface-sec.y; root.active-category = 3; } }
-            MenuButton { unit: root.unit; label: @tr("SETTINGS_NAV_PLAYER" => "Player"); selected: root.active-category == 4; clicked => { scroll.viewport-y = -player-sec.y; root.active-category = 4; } }
-            MenuButton { unit: root.unit; label: @tr("SETTINGS_NAV_STREAMING" => "Streaming"); selected: root.active-category == 5; clicked => { scroll.viewport-y = -streaming-sec.y; root.active-category = 5; } }
-            MenuButton { unit: root.unit; label: @tr("OPERATIONS_TITLE" => "Backup & Diagnostics"); selected: root.active-category == 6; clicked => { scroll.viewport-y = -operations-sec.y; root.active-category = 6; } }
-            MenuButton { unit: root.unit; label: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts"); selected: root.active-category == 7; clicked => { scroll.viewport-y = -shortcuts-sec.y; root.active-category = 7; } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_GENERAL" => "General"); selected: root.active-category == 0; clicked => { scroll.viewport-y = 0px; root.active-category = 0; } }
+            SettingsTab { unit: root.unit; label: @tr("PROFILES_TITLE" => "Account & Profiles"); selected: root.active-category == 1; clicked => { scroll.viewport-y = -profiles-sec.y; root.active-category = 1; } }
+            SettingsTab { unit: root.unit; label: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons"); selected: root.active-category == 2; clicked => { scroll.viewport-y = -integrations-sec.y; root.active-category = 2; } }
+            SettingsTab { unit: root.unit; label: @tr("INTERFACE" => "Interface"); selected: root.active-category == 3; clicked => { scroll.viewport-y = -interface-sec.y; root.active-category = 3; } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_PLAYER" => "Player"); selected: root.active-category == 4; clicked => { scroll.viewport-y = -player-sec.y; root.active-category = 4; } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_STREAMING" => "Streaming"); selected: root.active-category == 5; clicked => { scroll.viewport-y = -streaming-sec.y; root.active-category = 5; } }
+            SettingsTab { unit: root.unit; label: @tr("OPERATIONS_TITLE" => "Backup & Diagnostics"); selected: root.active-category == 6; clicked => { scroll.viewport-y = -operations-sec.y; root.active-category = 6; } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts"); selected: root.active-category == 7; clicked => { scroll.viewport-y = -shortcuts-sec.y; root.active-category = 7; } }
             Rectangle { vertical-stretch: 1; }
             VerticalLayout {
                 spacing: 0.5 * root.unit;
@@ -474,17 +445,19 @@ export component SettingsPage inherits Page {
                     title: @tr("SETTINGS_NAV_GENERAL" => "General");
 
                     Rectangle {
-                        height: 7 * root.unit;
+                        height: 5.4 * root.unit;
+                        Rectangle { x: root.unit; y: parent.height - 1px; width: parent.width - root.unit; height: 1px; background: #ffffff12; }
                         background: transparent;
 
                         HorizontalLayout {
-                            spacing: 1.5 * root.unit;
-                            alignment: start;
+                            padding-left: root.unit;
+                            padding-right: root.unit;
+                            spacing: root.unit;
 
                             Rectangle {
-                                width: 5 * root.unit;
-                                height: 5 * root.unit;
-                                y: (parent.height - self.height) / 2;
+                                width: 3.4 * root.unit;
+                                height: 3.4 * root.unit;
+                                y: 1 * root.unit;
                                 border-radius: self.width / 2;
                                 background: Theme.overlay;
                                 clip: true;
@@ -513,8 +486,12 @@ export component SettingsPage inherits Page {
                                     font-weight: 600;
                                     overflow: elide;
                                 }
-                                SettingsLink {
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                PillButton {
                                     unit: root.unit;
+                                    outlined: true;
                                     label: root.authenticated
                                         ? @tr("LOG_OUT" => "Log out")
                                         : @tr("LOG_IN_SIGN_UP" => "Log in / Sign up");
@@ -668,6 +645,7 @@ export component SettingsPage inherits Page {
                     title: @tr("PROFILES_TITLE" => "Account & Profiles");
                     ProfileManager {
                         width: 100%;
+                        unit: root.unit;
                         profiles: root.local-profiles;
                         active-id: root.active-profile-id;
                         owner-pin <=> root.profile-owner-pin;
@@ -682,6 +660,7 @@ export component SettingsPage inherits Page {
                     title: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons");
                     IntegrationsManager {
                         width: 100%;
+                        unit: root.unit;
                         configured: root.configured-integrations;
                         status: root.integrations-status;
                         configure(provider, secret, endpoint, chat-id) => {
@@ -1527,7 +1506,7 @@ export component SettingsPage inherits Page {
                     title: @tr("OPERATIONS_TITLE" => "Backup & Diagnostics");
                     OperationsManager {
                         width: 100%;
-                        height: 640px;
+                        unit: root.unit;
                         backup-path <=> root.operations-backup-path;
                         diagnostic-path <=> root.operations-diagnostic-path;
                         region <=> root.operations-region;
@@ -1555,22 +1534,17 @@ export component SettingsPage inherits Page {
                     title: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts");
                     if (root.hotkey-items.length > 0) : HotkeyEditor {
                         width: 100%;
-                        height: 480px;
+                        unit: root.unit;
                         items: root.hotkey-items;
                         conflict: root.hotkey-conflict;
                         rebind(id, binding) => { root.hotkey-rebind(id, binding); }
                         reset => { root.hotkey-reset(); }
                     }
                     if (root.hotkey-items.length == 0) : VerticalLayout {
-                        spacing: 0.5 * root.unit;
+                        spacing: 0px;
 
                         // ── Navigation group ──
-                        Text {
-                            text: @tr("Navigation");
-                            color: Theme.text-primary;
-                            opacity: 0.6;
-                            font-size: root.unit;
-                        }
+                        Text { x: root.unit; height: 2.6 * root.unit; vertical-alignment: bottom; text: @tr("Navigation"); color: Tv.second; font-size: 11.5 / 14 * root.unit; font-weight: 600; }
                         for shortcut in [
                             { label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate Between Menus"), value: "1 – 6" },
                             { label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"), value: "0" },
@@ -1578,56 +1552,17 @@ export component SettingsPage inherits Page {
                             { label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Toggle Fullscreen"), value: "F" },
                             { label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show Shortcuts"), value: "Ctrl + /" },
                             { label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad Guide"), value: "Ctrl + G" },
-                        ] : Rectangle {
-                            height: 3.5 * root.unit;
-                            background: transparent;
-
-                            HorizontalLayout {
-                                spacing: root.unit;
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: shortcut.label;
-                                    color: Theme.text-primary;
-                                    font-size: root.unit;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                // Keycap badge
-                                Rectangle {
-                                    height: 2.5 * root.unit;
-                                    min-width: 2.5 * root.unit;
-                                    background: Theme.overlay-color;
-                                    border-radius: 0.25 * root.unit;
-                                    drop-shadow-blur: 0px;
-                                    drop-shadow-offset-y: 3px;
-                                    drop-shadow-color: Theme.card-border;
-                                    HorizontalLayout {
-                                        padding-left: root.unit;
-                                        padding-right: root.unit;
-                                        alignment: center;
-                                        Text {
-                                            text: shortcut.value;
-                                            color: Theme.text-primary;
-                                            font-size: root.unit;
-                                            font-weight: 500;
-                                            vertical-alignment: center;
-                                            horizontal-alignment: center;
-                                        }
-                                    }
-                                }
-                            }
+                        ] : SettingsOption {
+                            unit: root.unit;
+                            label: shortcut.label;
+                            Text { text: shortcut.value; color: Tv.second; font-size: 13.5 / 14 * root.unit; font-weight: 500; }
                         }
 
                         // Spacer between groups
-                        Rectangle { height: 1.5 * root.unit; background: transparent; }
+                        Rectangle { height: 0.4 * root.unit; }
 
                         // ── Player group ──
-                        Text {
-                            text: @tr("Player");
-                            color: Theme.text-primary;
-                            opacity: 0.6;
-                            font-size: root.unit;
-                        }
+                        Text { x: root.unit; height: 2.6 * root.unit; vertical-alignment: bottom; text: @tr("Player"); color: Tv.second; font-size: 11.5 / 14 * root.unit; font-weight: 600; }
                         for shortcut in [
                             { label: @tr("SETTINGS_SHORTCUT_PLAY_PAUSE" => "Play / Pause"), value: "Space" },
                             { label: @tr("SETTINGS_SHORTCUT_SEEK_FORWARD" => "Seek Forward"), value: "→" },
@@ -1639,55 +1574,17 @@ export component SettingsPage inherits Page {
                             { label: @tr("SETTINGS_SHORTCUT_PLAYBACK_SPEED" => "Adjust Playback Speed"), value: "[  ]" },
                             { label: @tr("SETTINGS_SHORTCUT_PLAY_NEXT" => "Play Next"), value: "Shift + N" },
                             { label: @tr("SETTINGS_SHORTCUT_EXIT_BACK" => "Exit Fullscreen / Go Back"), value: "Esc" },
-                        ] : Rectangle {
-                            height: 3.5 * root.unit;
-                            background: transparent;
-
-                            HorizontalLayout {
-                                spacing: root.unit;
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: shortcut.label;
-                                    color: Theme.text-primary;
-                                    font-size: root.unit;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                Rectangle {
-                                    height: 2.5 * root.unit;
-                                    min-width: 2.5 * root.unit;
-                                    background: Theme.overlay-color;
-                                    border-radius: 0.25 * root.unit;
-                                    drop-shadow-blur: 0px;
-                                    drop-shadow-offset-y: 3px;
-                                    drop-shadow-color: Theme.card-border;
-                                    HorizontalLayout {
-                                        padding-left: root.unit;
-                                        padding-right: root.unit;
-                                        alignment: center;
-                                        Text {
-                                            text: shortcut.value;
-                                            color: Theme.text-primary;
-                                            font-size: root.unit;
-                                            font-weight: 500;
-                                            vertical-alignment: center;
-                                            horizontal-alignment: center;
-                                        }
-                                    }
-                                }
-                            }
+                        ] : SettingsOption {
+                            unit: root.unit;
+                            label: shortcut.label;
+                            Text { text: shortcut.value; color: Tv.second; font-size: 13.5 / 14 * root.unit; font-weight: 500; }
                         }
 
                         // Spacer between groups
-                        Rectangle { height: 1.5 * root.unit; background: transparent; }
+                        Rectangle { height: 0.4 * root.unit; }
 
                         // ── Player Menus group ──
-                        Text {
-                            text: @tr("Player Menus");
-                            color: Theme.text-primary;
-                            opacity: 0.6;
-                            font-size: root.unit;
-                        }
+                        Text { x: root.unit; height: 2.6 * root.unit; vertical-alignment: bottom; text: @tr("Player Menus"); color: Tv.second; font-size: 11.5 / 14 * root.unit; font-weight: 600; }
                         for shortcut in [
                             { label: @tr("SETTINGS_SHORTCUT_TOGGLE_SUBTITLES" => "Toggle Subtitles"), value: "C" },
                             { label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Toggle Subtitles Menu"), value: "S" },
@@ -1695,43 +1592,10 @@ export component SettingsPage inherits Page {
                             { label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Toggle Info Menu"), value: "I" },
                             { label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Toggle Playback Speed Menu"), value: "R" },
                             { label: @tr("SETTINGS_SHORTCUT_MENU_STATISTICS" => "Toggle Statistics Menu"), value: "D" },
-                        ] : Rectangle {
-                            height: 3.5 * root.unit;
-                            background: transparent;
-
-                            HorizontalLayout {
-                                spacing: root.unit;
-                                Text {
-                                    horizontal-stretch: 1;
-                                    text: shortcut.label;
-                                    color: Theme.text-primary;
-                                    font-size: root.unit;
-                                    vertical-alignment: center;
-                                    overflow: elide;
-                                }
-                                Rectangle {
-                                    height: 2.5 * root.unit;
-                                    min-width: 2.5 * root.unit;
-                                    background: Theme.overlay-color;
-                                    border-radius: 0.25 * root.unit;
-                                    drop-shadow-blur: 0px;
-                                    drop-shadow-offset-y: 3px;
-                                    drop-shadow-color: Theme.card-border;
-                                    HorizontalLayout {
-                                        padding-left: root.unit;
-                                        padding-right: root.unit;
-                                        alignment: center;
-                                        Text {
-                                            text: shortcut.value;
-                                            color: Theme.text-primary;
-                                            font-size: root.unit;
-                                            font-weight: 500;
-                                            vertical-alignment: center;
-                                            horizontal-alignment: center;
-                                        }
-                                    }
-                                }
-                            }
+                        ] : SettingsOption {
+                            unit: root.unit;
+                            label: shortcut.label;
+                            Text { text: shortcut.value; color: Tv.second; font-size: 13.5 / 14 * root.unit; font-weight: 500; }
                         }
                     }
                 }
