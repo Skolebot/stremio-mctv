@@ -857,7 +857,7 @@ export component PlayerPage inherits Rectangle {
             height: 44px;
             source: @image-url("../assets/images/icons/tv/loader-circle.svg");
             colorize: #ffffffcc;
-            rotation-angle: mod(animation-tick(), 900ms) / 900ms * 360deg;
+            transform-rotation: mod(animation-tick(), 900ms) / 900ms * 360deg;
         }
     }
 

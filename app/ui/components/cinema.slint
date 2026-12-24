@@ -416,6 +416,13 @@ export component TvBanner inherits Rectangle {
     clip: true;
     background: black;
 
+    // From here, not from the arrows and dots: Slint can't reach a timer from
+    // inside a repeated element.
+    function show(index: int) {
+        root.at = index;
+        timer.restart();
+    }
+
     timer := Timer {
         interval: 9s;
         running: root.items.length > 1 && !area.has-hover && root.scrolled < root.height / 2;
@@ -455,7 +462,7 @@ export component TvBanner inherits Rectangle {
         width: 28 * u;
         height: 60 * u;
         Image { width: 24 * u; height: 24 * u; source: way < 0 ? @image-url("../assets/images/icons/tv/chevron-left.svg") : @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: side.has-hover ? white : #ffffff99; }
-        side := TouchArea { clicked => { root.at = mod(root.at + way + root.items.length, root.items.length); timer.restart(); } }
+        side := TouchArea { clicked => { root.show(mod(root.at + way + root.items.length, root.items.length)); } }
     }
 
     VerticalLayout {
@@ -504,7 +511,7 @@ export component TvBanner inherits Rectangle {
         for _item[i] in root.items : Rectangle {
             width: 15 * u;
             Rectangle { width: 6 * u; height: 6 * u; border-radius: 3 * u; background: i == root.at ? #ffffff : #ffffff59; animate background { duration: 300ms; } }
-            TouchArea { clicked => { root.at = i; } }
+            TouchArea { clicked => { root.show(i); } }
         }
     }
 }
