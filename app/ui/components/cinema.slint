@@ -314,7 +314,7 @@ export component TvSidebar inherits Rectangle {
     }
 }
 
-component RoundButton inherits ButtonSurface {
+export component RoundButton inherits ButtonSurface {
     in property <length> u: 1px;
     in property <image> icon;
     in property <length> icon-size: 18 * u;
@@ -324,6 +324,77 @@ component RoundButton inherits ButtonSurface {
     background: self.has-hover ? #ffffff47 : #ffffff2e;
     animate background { duration: 150ms; }
     Image { width: root.icon-size; height: root.icon-size; source: root.icon; colorize: white; }
+}
+
+export component TvPlay inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <string> label: @tr("PLAYER_PLAY" => "Play");
+    width: max(148 * u, words.preferred-width + 44 * u);
+    height: 40 * u;
+    border-radius: 20 * u;
+    background: self.pressed ? #d9d9d9 : (self.has-hover ? #ffffff : #ffffffeb);
+    accessible-name: root.label;
+    words := HorizontalLayout {
+        alignment: center;
+        spacing: 7 * u;
+        VerticalLayout { alignment: center; Image { width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; } }
+        Text { text: root.label; color: black; font-family: Tv.text-font; font-size: 15 * u; font-weight: 600; vertical-alignment: center; }
+    }
+}
+
+export component TvPill inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <string> label;
+    width: words.preferred-width + 36 * u;
+    height: 40 * u;
+    border-radius: 20 * u;
+    border-width: 1px;
+    border-color: #ffffff38;
+    background: self.has-hover ? #ffffff47 : #ffffff2e;
+    animate background { duration: 150ms; }
+    accessible-name: root.label;
+    words := Text { text: root.label; color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; }
+}
+
+// A row of equal cards with glass arrows while the pointer is over it.
+export component TvStrip inherits TouchArea {
+    in property <length> unit: Theme.root-font-size;
+    in property <length> edge;
+    in property <length> card-width;
+    in property <int> count;
+    private property <length> u: root.unit / 14;
+    private property <length> gap: 16 * u;
+    private property <length> step: max(1, floor((root.width - 2 * edge + gap) / (card-width + gap))) * (card-width + gap);
+    private property <length> to: 0px;
+    public pure function place(i: int) -> length { return root.edge + i * (root.card-width + root.gap); }
+    changed count => { root.to = 0px; }
+    mouse-cursor: default;
+    scroll-event(e) => {
+        root.to = clamp(root.to - (abs(e.delta-x / 1px) > abs(e.delta-y / 1px) ? e.delta-x : e.delta-y) * 2, 0px, strip.viewport-width - strip.width);
+        return accept;
+    }
+    strip := Flickable {
+        interactive: false;
+        viewport-width: max(self.width, 2 * root.edge + root.count * (root.card-width + root.gap) - root.gap);
+        viewport-height: self.height;
+        viewport-x: -root.to;
+        animate viewport-x { duration: 520ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        @children
+    }
+    RoundButton {
+        x: 12 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+        icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
+        background: self.has-hover ? #58585cf2 : #3a3a3ccc;
+        visible: root.to > 0px && root.has-hover;
+        clicked => { root.to = max(0px, root.to - root.step); }
+    }
+    RoundButton {
+        x: parent.width - 48 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+        icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
+        background: self.has-hover ? #58585cf2 : #3a3a3ccc;
+        visible: root.to + strip.width < strip.viewport-width - 1px && root.has-hover;
+        clicked => { root.to = min(strip.viewport-width - strip.width, root.to + root.step); }
+    }
 }
 
 // The big picture at the top. Pictures cross-fade; it moves on by itself and
@@ -400,20 +471,7 @@ export component TvBanner inherits Rectangle {
             padding-top: 8 * u;
             alignment: start;
             spacing: 12 * u;
-            play-button := ButtonSurface {
-                width: 148 * u;
-                height: 40 * u;
-                border-radius: 20 * u;
-                background: self.has-hover ? #ffffff : #ffffffeb;
-                accessible-name: @tr("PLAYER_PLAY" => "Play");
-                clicked => { root.play(root.now.id, root.now.media-type); }
-                HorizontalLayout {
-                    alignment: center;
-                    spacing: 7 * u;
-                    VerticalLayout { alignment: center; Image { width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; } }
-                    Text { text: @tr("PLAYER_PLAY" => "Play"); color: black; font-family: Tv.text-font; font-size: 15 * u; font-weight: 600; vertical-alignment: center; }
-                }
-            }
+            TvPlay { u: root.u; clicked => { root.play(root.now.id, root.now.media-type); } }
             RoundButton {
                 u: root.u;
                 width: 40 * u;

@@ -2084,9 +2084,9 @@ export component MainWindow inherits Window {
 
         if (root.effective-show-details) : DetailsPage {
             x: 0px;
-            y: root.title-strip;
+            y: 0px;
             width: 100%;
-            height: parent.height - root.title-strip;
+            height: parent.height;
             z: 500;
             unit: root.ui-unit;
             item-title: root.debug-preview-enabled && root.debug-preview-page == 7
@@ -2629,7 +2629,7 @@ export component MainWindow inherits Window {
             z: 2000;
             height: root.title-strip;
             unit: root.ui-unit;
-            background: root.effective-show-player ? #000000 : Tv.page;
+            background: root.effective-show-player ? #000000 : (root.effective-show-details ? transparent : Tv.page);
             close-window => { root.window-close(); }
             minimize-window => { root.window-minimize(); }
             zoom-window => { root.window-zoom(); }

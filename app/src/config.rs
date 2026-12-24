@@ -42,7 +42,7 @@ pub struct AppConfig {
 }
 
 fn default_font_family() -> String {
-    "Plus Jakarta Sans".to_string()
+    "SF Pro Text".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,11 +101,11 @@ impl Default for ThemeConfig {
     fn default() -> Self {
         Self {
             active_preset_idx: 0,
-            font_family: "Plus Jakarta Sans".to_string(),
-            background: "#0c0b11".to_string(),
-            secondary_background: "#1a173e".to_string(),
-            sidebar_background: "#0f0d2099".to_string(),
-            modal_background: "#0f0d20".to_string(),
+            font_family: "SF Pro Text".to_string(),
+            background: "#1c1c1e".to_string(),
+            secondary_background: "#1c1c1e".to_string(),
+            sidebar_background: "#262628".to_string(),
+            modal_background: "#2c2c2e".to_string(),
             drawer_background: "#00000066".to_string(),
             control_background: "#ffffff0d".to_string(),
             overlay: "#ffffff0d".to_string(),
@@ -113,21 +113,21 @@ impl Default for ThemeConfig {
             overlay_pressed: "#ffffff20".to_string(),
             divider: "#ffffff14".to_string(),
             scrim: "#00000066".to_string(),
-            accent: "#7b5bf5".to_string(),
-            accent_hover: "#9275f7".to_string(),
-            success: "#22b365".to_string(),
+            accent: "#0a84ff".to_string(),
+            accent_hover: "#409cff".to_string(),
+            success: "#30d158".to_string(),
             warning: "#f6c700".to_string(),
-            info: "#1245a6".to_string(),
-            danger: "#dc2626".to_string(),
+            info: "#0a84ff".to_string(),
+            danger: "#ff453a".to_string(),
             focus: "#ffffffe6".to_string(),
-            title_bar: "#15122b".to_string(),
-            card_background: "#151320".to_string(),
-            card_border: "#201e2f".to_string(),
+            title_bar: "#262628".to_string(),
+            card_background: "#2c2c2e".to_string(),
+            card_border: "#3a3a3c".to_string(),
             text_primary: "#ffffffe6".to_string(),
             text_secondary: "#ffffff99".to_string(),
             text_muted: "#ffffff66".to_string(),
-            skeleton_base: "#1a1828".to_string(),
-            skeleton_shimmer: "#2a2838".to_string(),
+            skeleton_base: "#ffffff14".to_string(),
+            skeleton_shimmer: "#ffffff1f".to_string(),
             saved_colors: [
                 "#10b981", "#3b82f6", "#6366f1", "#8b5cf6", "#d946ef", "#f43f5e", "#ef4444",
                 "#f97316", "#7b5bf5",

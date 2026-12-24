@@ -1,9 +1,8 @@
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
+import { Tv, TvPlay, TvPill, TvStrip, RoundButton } from "../components/cinema.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
-import { StreamRow, Video, VideoPlaceholder } from "../components/media_rows.slint";
-import { MetaPreview, MetaPreviewPlaceholder } from "../components/meta_preview.slint";
 import { SelectField, SeasonSelectField } from "../components/select.slint";
 import { SearchBar } from "../components/text_input.slint";
 import { ToggleSwitch } from "../components/toggle.slint";
@@ -38,6 +37,110 @@ export struct EpisodeItem {
     is-scheduled: bool,
     progress: float,
     can-play: bool,
+}
+
+component TvSource inherits Rectangle {
+    in property <length> u: 1px;
+    in property <string> name;
+    in property <string> description;
+    in property <bool> filtered;
+    in property <float> progress;
+    callback play;
+    callback context-requested(length, length);
+    border-radius: 12 * u;
+    background: hit.pressed ? #ffffff2e : (hit.has-hover ? #ffffff24 : #ffffff12);
+    opacity: root.filtered ? 0.5 : 1;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.name + " " + root.description;
+    accessible-action-default => { root.play(); }
+    Text { x: 12 * u; width: 96 * u; height: parent.height; text: root.name; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
+    Text { x: 116 * u; width: parent.width - 150 * u; height: parent.height; text: root.description; color: #ebebf5b3; font-family: Tv.text-font; font-size: 12 * u; vertical-alignment: center; wrap: word-wrap; overflow: elide; }
+    Image { x: parent.width - 26 * u; width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: hit.has-hover ? white : #ffffff66; }
+    if (root.progress > 0) : Rectangle { x: 0; y: parent.height - 3 * u; width: parent.width * min(1, root.progress); height: 3 * u; background: Tv.accent; }
+    hit := TouchArea {
+        clicked => { root.play(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down) {
+                root.context-requested(root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+}
+
+component Credit inherits HorizontalLayout {
+    in property <length> u: 1px;
+    in property <string> label;
+    in property <string> names;
+    spacing: 6 * u;
+    Text { text: root.label; color: Tv.second; font-family: Tv.text-font; font-size: 12.5 * u; }
+    Text { horizontal-stretch: 1; text: root.names; color: #ffffffd9; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; overflow: elide; }
+}
+
+component Score inherits HorizontalLayout {
+    in property <length> u: 1px;
+    in property <string> label;
+    in property <string> value;
+    spacing: 5 * u;
+    Text { text: root.label; color: Tv.second; font-family: Tv.text-font; font-size: 12.5 * u; }
+    Text { text: root.value; color: #ffffffd9; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; }
+}
+
+component SeasonButton inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <int> season;
+    accessible-name: @tr("Season {}", root.season);
+    width: row.preferred-width;
+    height: 28 * u;
+    border-radius: 8 * u;
+    opacity: 1;
+    background: self.has-hover && self.enabled ? #ffffff1f : transparent;
+    row := HorizontalLayout {
+        padding-left: 8 * u;
+        padding-right: 8 * u;
+        spacing: 5 * u;
+        Text { text: root.season == 0 ? @tr("Specials") : @tr("Season {}", root.season); color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; vertical-alignment: center; }
+        if (root.enabled) : VerticalLayout { alignment: center; Image { width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/chevron-down.svg"); colorize: Tv.second; } }
+    }
+}
+
+component TvEpisode inherits Rectangle {
+    in property <length> u: 1px;
+    in property <int> number;
+    in property <string> title;
+    in property <string> note;
+    in property <image> picture;
+    in property <image> fallback;
+    in property <bool> watched;
+    in property <bool> upcoming;
+    in property <float> progress;
+    callback clicked;
+    callback toggle-watched;
+    Rectangle {
+        y: 0;
+        height: parent.width * 9 / 16;
+        border-radius: 12 * u;
+        clip: true;
+        background: #2c2c2e;
+        Image { width: 100%; height: 100%; image-fit: cover; source: root.picture.width > 0 ? root.picture : root.fallback; opacity: root.picture.width > 0 ? (root.upcoming ? 0.45 : 1) : 0.35; }
+        if (root.progress > 0 && root.progress < 1) : Rectangle {
+            x: 10 * u; y: parent.height - 12 * u; width: parent.width - 20 * u; height: 4 * u; border-radius: 2 * u; background: #ffffff4d; clip: true;
+            Rectangle { x: 0; width: parent.width * root.progress; background: white; }
+        }
+        if (root.watched) : Rectangle {
+            x: parent.width - 28 * u; y: 8 * u; width: 20 * u; height: 20 * u; border-radius: 10 * u; background: #000000a6;
+            Image { width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
+        }
+        Rectangle { background: hit.pressed ? #00000040 : (hit.has-hover ? #ffffff1a : transparent); }
+        Rectangle { border-radius: parent.border-radius; border-width: 1px; border-color: #ffffff1a; }
+    }
+    Text { x: 2 * u; y: parent.width * 9 / 16 + 7 * u; text: root.upcoming ? @tr("Episode {}  ·  Coming", root.number) : @tr("Episode {}", root.number); color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; font-weight: 600; }
+    Text { x: 2 * u; y: parent.width * 9 / 16 + 22 * u; width: parent.width - 4 * u; text: root.title; color: white; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 600; overflow: elide; }
+    Text { x: 2 * u; y: parent.width * 9 / 16 + 40 * u; width: parent.width - 4 * u; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; overflow: elide; }
+    ContextMenuArea {
+        Menu { MenuItem { title: root.watched ? @tr("Mark as unwatched") : @tr("Mark as watched"); activated => { root.toggle-watched(); } } }
+        hit := TouchArea { clicked => { root.clicked(); } }
+    }
 }
 
 export component DetailsPage inherits Rectangle {
@@ -140,161 +243,264 @@ export component DetailsPage inherits Rectangle {
     background: Theme.modal-background;
     clip: true;
 
+    // ---- the picture, full size, with the words resting on it
+    private property <length> u: root.unit / 14;
+    private property <length> edge: 44 * u;
+    private property <bool> sources-open: false;
+    private property <bool> panel-shown: root.is-series ? root.in-stream-view : root.sources-open;
+    private property <length> shelf: root.is-series ? 236 * u : 0px;
+    changed item-title => { root.sources-open = false; }
+
+    function close-panel() {
+        root.sources-open = false;
+        root.in-stream-view = false;
+    }
+
+    function play-now() {
+        if (root.is-series) {
+            root.open-episode(root.next-episode());
+        } else if (root.streams.length > 0) {
+            root.play-stream(root.streams[0].id);
+        } else {
+            root.sources-open = true;
+        }
+    }
+
+    // The one being watched, else the first not watched yet. Twelve are looked
+    // at: a page that has more shows the rest further along in its row.
+    pure function open-for(index: int) -> bool {
+        return index < root.episodes.length && !root.episodes[index].is-upcoming && !root.episodes[index].is-watched;
+    }
+    pure function next-episode() -> int {
+        return open-for(0) ? 0 : open-for(1) ? 1 : open-for(2) ? 2 : open-for(3) ? 3 : open-for(4) ? 4 : open-for(5) ? 5
+            : open-for(6) ? 6 : open-for(7) ? 7 : open-for(8) ? 8 : open-for(9) ? 9 : open-for(10) ? 10 : open-for(11) ? 11 : 0;
+    }
+    function open-episode(index: int) {
+        if (index < root.episodes.length) {
+            root.active-episode-idx = index;
+            root.episode-changed(index, root.episodes[index].id);
+            root.in-stream-view = true;
+        }
+    }
+
     if (root.background-image.width > 0) : Image {
         width: parent.width;
         height: parent.height;
         source: root.background-image;
         image-fit: cover;
-        horizontal-alignment: right;
-        opacity: 0.3;
+        vertical-alignment: top;
     }
-
+    Rectangle { background: @linear-gradient(90deg, #000000a6 0%, #00000059 36%, #00000000 68%); }
     Rectangle {
-        width: parent.width;
-        height: parent.height;
-        background: Theme.background.with-alpha(0.18);
+        y: parent.height * 0.3;
+        height: parent.height * 0.7 + 1px;
+        background: @linear-gradient(180deg, Tv.page.with-alpha(0) 0%, Tv.page.with-alpha(0.55) 45%, Tv.page.with-alpha(0.94) 78%, Tv.page 100%);
     }
 
-    // Navigation must remain available while metadata or streams are loading.
-    IconAction {
-        x: root.unit;
-        y: root.unit;
-        width: 3.5 * root.unit;
-        height: 3.5 * root.unit;
-        unit: root.unit;
-        icon-source: @image-url("../assets/images/icons/chevron-back.svg");
-        accessible-name: @tr("BACK" => "Back");
-        surface-color: transparent;
-        z: 10;
-        clicked => { root.close(); }
+    if (root.loading) : VerticalLayout {
+        x: root.edge;
+        y: parent.height - 250 * u - root.shelf;
+        width: 420 * u;
+        height: 170 * u;
+        spacing: 14 * u;
+        SkeletonBlock { height: 60 * u; radius: 10 * u; }
+        SkeletonBlock { height: 16 * u; radius: 8 * u; }
+        SkeletonBlock { height: 40 * u; radius: 20 * u; }
     }
 
-    if (root.loading) : Rectangle {
-        MetaPreviewPlaceholder {
-            x: 4 * root.unit;
-            y: 8 * root.unit;
-            width: parent.width - root.drawer-width - 8 * root.unit;
-            height: parent.height - 10 * root.unit;
-            unit: root.unit;
-        }
-
-        Rectangle {
-            x: parent.width - root.drawer-width;
-            y: 6 * root.unit;
-            width: root.drawer-width;
-            height: parent.height - 6 * root.unit;
-            border-radius: Theme.border-radius;
-            background: Theme.drawer-background;
-
-            VerticalLayout {
-                padding-top: 1.5 * root.unit;
-                padding-left: 1.5 * root.unit;
-                padding-right: 1.5 * root.unit;
-                padding-bottom: 0.75 * root.unit;
-                spacing: root.unit;
-
-                SkeletonBlock {
-                    height: 3.5 * root.unit;
-                    radius: self.height / 2;
-                }
-
-                for _video in [0, 1, 2, 3, 4] : VideoPlaceholder {
-                    horizontal-stretch: 1;
-                    unit: root.unit;
-                    has-thumbnail: false;
-                }
-            }
-        }
-    }
-
-    if (!root.loading) : Rectangle {
-        x: 0px;
-        width: parent.width - root.drawer-width;
-        height: parent.height;
-        background: transparent;
-        clip: true;
-
-        MetaPreview {
-            x: 4 * root.unit;
-            y: 5.5 * root.unit;
-            width: parent.width - 8 * root.unit;
-            height: parent.height - 7.5 * root.unit;
-            unit: root.unit;
-            name: root.item-title;
-            logo: root.logo;
-            runtime: root.runtime;
-            release-info: root.release-year;
-            imdb-label: root.rating;
-            rt-rating: root.rt-rating;
-            metacritic-rating: root.metacritic-rating;
-            letterboxd-rating: root.letterboxd-rating;
-            anilist-rating: root.anilist-rating;
-            kitsu-rating: root.kitsu-rating;
-            description: root.description;
-            genres: root.genres;
-            cast: root.cast;
-            directors: root.directors;
-            show-trailer: root.has-trailer && root.trailer-selection-id != "";
-            show-library-actions: true;
-            in-library: root.is-in-library;
-            watched: root.is-watched;
-            show-ratings: true;
-            show-share: true;
-            trailer-requested => { root.play-trailer(root.trailer-selection-id); }
-            library-requested(_in-library) => { root.toggle-library(); }
-            watched-requested(_watched) => { root.toggle-watched(); }
-            share-requested => { root.share-modal-open = true; }
-        }
-    }
-
-    if (!root.loading && root.enrichment-summary != "") : ButtonSurface {
-        x: 4 * root.unit;
-        y: parent.height - 3.5 * root.unit;
-        width: parent.width - root.drawer-width - 8 * root.unit;
-        height: 2.5 * root.unit;
-        border-radius: 1.25 * root.unit;
-        background: self.has-hover ? Theme.overlay-hover : Theme.overlay-color;
-        accessible-name: root.enrichment-summary;
-        clicked => {
-            if (root.enrichment-attribution-url != "") {
-                root.open-attribution(root.enrichment-attribution-url);
-            }
-        }
-        Text {
-            width: parent.width - 2 * root.unit;
-            x: root.unit;
-            height: parent.height;
-            text: root.enrichment-summary;
-            color: Theme.text-secondary;
-            font-size: 0.85 * root.unit;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-    }
-
-    // `.videos-list, .streams-list { flex: 0 0 30rem; align-self: stretch }` —
-    // the web panel is a fixed-width column pinned to the full height of the
-    // content row, never sized to its own content. It sits flush against the
-    // right edge, so only the left corners are rounded.
-    if (!root.loading) : Rectangle {
-        x: parent.width - root.drawer-width;
-        y: 6 * root.unit;
-        width: root.drawer-width;
-        height: parent.height - 6 * root.unit;
-        border-top-left-radius: Theme.border-radius;
-        border-bottom-left-radius: Theme.border-radius;
-        background: Theme.drawer-background;
-        clip: true;
-
-        // Base inset is the web's 1rem, shared by `.videos-container`,
-        // `.streams-container` and `.select-choices-wrapper`. Sections the web
-        // insets further (notifications, search bar, seasons bar) add their own
-        // padding on top of this.
+    if (!root.loading) : HorizontalLayout {
+        x: root.edge;
+        y: parent.height - self.height - root.shelf - 40 * u;
+        width: parent.width - 2 * root.edge;
+        height: self.preferred-height;
+        spacing: 48 * u;
         VerticalLayout {
-            padding-top: 1.5 * root.unit;
-            padding-left: root.unit;
-            padding-right: root.unit;
-            padding-bottom: 0.75 * root.unit;
+            width: min(400 * u, (parent.width - 48 * u) * 0.48);
+            alignment: end;
+            spacing: 12 * u;
+            if (root.logo.width > 0) : HorizontalLayout {
+                alignment: start;
+                Image { width: min(340 * u, 40 * root.width / 100); height: 120 * u; source: root.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+            }
+            if (root.logo.width == 0) : Text { text: root.item-title; color: white; font-family: Tv.font; font-size: 46 * u; font-weight: 800; letter-spacing: -0.7 * u; wrap: word-wrap; }
+            Text {
+                text: (root.is-series ? @tr("TV Show") : @tr("Movie"))
+                    + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
+                    + (root.release-year != "" ? "  ·  " + root.release-year : "")
+                    + (root.runtime != "" ? "  ·  " + root.runtime : "");
+                color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; overflow: elide;
+            }
+            HorizontalLayout {
+                padding-top: 4 * u;
+                alignment: start;
+                spacing: 12 * u;
+                TvPlay {
+                    u: root.u;
+                    label: root.is-series && root.episodes.length > 0
+                        ? @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
+                        : (root.streams.length == 0 && root.stream-loading-count > 0 ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
+                    clicked => { root.play-now(); }
+                }
+                if (!root.is-series) : TvPill {
+                    u: root.u;
+                    label: root.streams.length > 0 ? @tr("{} Sources", root.streams.length) : @tr("Sources");
+                    clicked => { root.sources-open = !root.sources-open; }
+                }
+                if (root.has-trailer && root.trailer-selection-id != "") : TvPill {
+                    u: root.u;
+                    label: @tr("Trailer");
+                    clicked => { root.play-trailer(root.trailer-selection-id); }
+                }
+                RoundButton {
+                    u: root.u; width: 40 * u; height: 40 * u;
+                    icon: root.is-in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
+                    accessible-name: root.is-in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
+                    clicked => { root.toggle-library(); }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: 8 * u;
+            Text {
+                height: min(self.preferred-height, 78 * u);
+                text: root.description; color: #ffffffe6; font-family: Tv.text-font; font-size: 14 * u; wrap: word-wrap; overflow: elide;
+            }
+            if (root.cast.length > 0) : Credit { u: root.u; label: @tr("Starring"); names: root.cast[0] + (root.cast.length > 1 ? ", " + root.cast[1] : "") + (root.cast.length > 2 ? ", " + root.cast[2] : ""); }
+            if (root.directors.length > 0) : Credit { u: root.u; label: @tr("Director"); names: root.directors[0] + (root.directors.length > 1 ? ", " + root.directors[1] : ""); }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 14 * u;
+                if (root.rating != "") : Score { u: root.u; label: "IMDb"; value: root.rating; }
+                if (root.rt-rating != "") : Score { u: root.u; label: "Rotten Tomatoes"; value: root.rt-rating; }
+                if (root.metacritic-rating != "") : Score { u: root.u; label: "Metacritic"; value: root.metacritic-rating; }
+                if (root.anilist-rating != "") : Score { u: root.u; label: "AniList"; value: root.anilist-rating; }
+            }
+        }
+    }
+
+    // ---- the episodes
+    if (root.is-series && !root.loading) : Rectangle {
+        y: parent.height - root.shelf;
+        height: root.shelf;
+        SeasonButton {
+            x: root.edge - 8 * u;
+            y: 0;
+            u: root.u;
+            season: root.active-season;
+            enabled: root.available-seasons.length > 1;
+            clicked => { root.season-menu-open = !root.season-menu-open; }
+        }
+        episodes := TvStrip {
+            y: 36 * u;
+            height: 180 * u;
+            unit: root.unit;
+            edge: root.edge;
+            card-width: 222 * u;
+            count: root.episodes.length;
+            for episode[i] in root.episodes : TvEpisode {
+                x: episodes.place(i);
+                width: 222 * u;
+                height: parent.height;
+                u: root.u;
+                number: episode.episode-num;
+                title: episode.title;
+                note: episode.released;
+                picture: episode.thumbnail;
+                fallback: root.background-image;
+                watched: episode.is-watched;
+                upcoming: episode.is-upcoming;
+                progress: episode.progress;
+                clicked => { root.open-episode(i); }
+                toggle-watched => { root.toggle-episode-watched(episode.id); }
+            }
+        }
+    }
+
+    if (root.season-menu-open) : TouchArea { z: 60; clicked => { root.season-menu-open = false; } }
+    if (root.season-menu-open) : Rectangle {
+        z: 61;
+        x: root.edge - 8 * u;
+        height: min(12 * u + root.available-seasons.length * 32 * u, root.height * 0.6);
+        y: root.height - root.shelf - self.height - 6 * u;
+        width: 190 * u;
+        border-radius: 14 * u;
+        background: #2c2c2ef7;
+        border-width: 1px;
+        border-color: #ffffff26;
+        drop-shadow-blur: 30 * u;
+        drop-shadow-offset-y: 10 * u;
+        drop-shadow-color: #00000080;
+        clip: true;
+        ListView {
+            x: 6 * u; y: 6 * u; width: parent.width - 12 * u; height: parent.height - 12 * u;
+            for season in root.available-seasons : Rectangle {
+                height: 32 * u;
+                border-radius: 8 * u;
+                background: hit.has-hover ? Tv.accent : transparent;
+                Text { x: 30 * u; height: parent.height; text: season == 0 ? @tr("Specials") : @tr("Season {}", season); color: white; font-family: Tv.text-font; font-size: 13.5 * u; vertical-alignment: center; }
+                if (season == root.active-season) : Image { x: 9 * u; width: 14 * u; height: 14 * u; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
+                hit := TouchArea { clicked => { root.season-menu-open = false; root.active-season = season; root.season-changed(season); } }
+            }
+        }
+    }
+
+    // ---- buttons over the picture
+    RoundButton {
+        x: 18 * u; y: 46 * u; z: 40; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+        icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
+        accessible-name: @tr("BACK" => "Back");
+        clicked => { if (root.sources-open) { root.sources-open = false; } else { root.close(); } }
+    }
+    HorizontalLayout {
+        visible: !root.panel-shown;
+        x: parent.width - self.width - 22 * u; y: 22 * u; z: 40;
+        width: self.preferred-width; height: 36 * u;
+        spacing: 10 * u;
+        if (!root.is-series) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: @tr("Mark as watched"); clicked => { root.toggle-watched(); } }
+        RoundButton { u: root.u; width: 36 * u; icon: @image-url("../assets/images/icons/share.svg"); accessible-name: @tr("SHARE" => "Share"); clicked => { root.share-modal-open = true; } }
+    }
+
+    // ---- the sources, in a panel that slides in from the right
+    if (root.panel-shown) : TouchArea { z: 70; clicked => { root.close-panel(); } }
+    Rectangle {
+        z: 71;
+        x: root.panel-shown ? parent.width - self.width - 14 * u : parent.width + 40 * u;
+        animate x { duration: 420ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        visible: self.x < parent.width;
+        y: 14 * u;
+        width: min(430 * u, parent.width * 0.6);
+        height: parent.height - 28 * u;
+        border-radius: 22 * u;
+        background: #262629f5;
+        border-width: 1px;
+        border-color: #ffffff24;
+        drop-shadow-blur: 44 * u;
+        drop-shadow-offset-y: 14 * u;
+        drop-shadow-color: #00000099;
+        clip: true;
+        TouchArea { }
+
+        Text {
+            x: 20 * u; y: 14 * u; width: parent.width - 80 * u; height: 32 * u;
+            text: root.is-series && root.episode-names.length > root.active-episode-idx
+                ? root.episode-names[root.active-episode-idx] : @tr("Sources");
+            color: white; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; overflow: elide;
+        }
+        RoundButton {
+            x: parent.width - 46 * u; y: 15 * u; width: 30 * u; height: 30 * u; u: root.u; icon-size: 14 * u;
+            icon: @image-url("../assets/images/icons/close.svg");
+            accessible-name: @tr("BUTTON_CLOSE" => "Close");
+            clicked => { root.close-panel(); }
+        }
+
+        VerticalLayout {
+            y: 56 * u;
+            height: parent.height - 56 * u;
+            padding-left: 14 * u;
+            padding-right: 14 * u;
+            padding-bottom: 12 * u;
             spacing: 0.75 * root.unit;
 
             if (!root.is-series || root.in-stream-view) : HorizontalLayout {
@@ -361,154 +567,6 @@ export component DetailsPage inherits Rectangle {
                     font-size: 0.9 * root.unit;
                     vertical-alignment: center;
                     overflow: elide;
-                }
-            }
-
-            if (root.is-series && !root.in-stream-view && root.is-in-library) : Rectangle {
-                height: 2.8 * root.unit;
-                background: transparent;
-
-                ToggleSwitch {
-                    x: 0.5 * root.unit;
-                    y: (parent.height - self.height) / 2;
-                    unit: root.unit;
-                    checked <=> root.notifications-enabled;
-                    toggled => { root.notifications-changed(root.notifications-enabled); }
-                }
-
-                Text {
-                    x: 4.7 * root.unit;
-                    y: 0px;
-                    width: parent.width - self.x - 0.5 * root.unit;
-                    height: parent.height;
-                    text: @tr("DETAIL_RECEIVE_NOTIF_SERIES" => "Receive notifications for new episodes");
-                    color: Theme.surface-light-90;
-                    font-size: root.unit;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-
-            if (root.is-series && !root.in-stream-view && root.available-seasons.length > 0) : Rectangle {
-                height: 4 * root.unit;
-                background: transparent;
-                z: 10000;
-
-                // The web's `.seasons-bar-container` is a `space-between` row
-                // inset a further 1rem (margin) inside its own 1rem padding, so
-                // the pill stays centred whatever width its label needs.
-                HorizontalLayout {
-                    padding-left: root.unit;
-                    padding-right: root.unit;
-                    padding-top: 0.5 * root.unit;
-                    padding-bottom: 0.5 * root.unit;
-                    alignment: space-between;
-
-                    ChevronTextButton {
-                        unit: root.unit;
-                        label: @tr("Prev");
-                        icon-source: @image-url("../assets/images/icons/chevron-back.svg");
-                        enabled: root.active-season != root.first-season;
-                        clicked => { root.season-step(-1); }
-                    }
-
-                    SeasonSelectField {
-                        unit: root.unit;
-                        field-width: root.season-button-width;
-                        value: root.active-season;
-                        options: root.available-seasons;
-                        open: root.season-menu-open;
-                        toggle => { root.season-menu-open = !root.season-menu-open; }
-                        selected(season) => {
-                            root.active-season = season;
-                            root.season-menu-open = false;
-                            root.season-changed(season);
-                        }
-                    }
-
-                    ChevronTextButton {
-                        unit: root.unit;
-                        label: @tr("Next");
-                        trailing-icon: true;
-                        icon-source: @image-url("../assets/images/icons/chevron-forward.svg");
-                        enabled: root.active-season != root.last-season;
-                        clicked => { root.season-step(1); }
-                    }
-                }
-
-                ContextMenuArea {
-                    Menu {
-                        MenuItem {
-                            title: @tr("MARK_SEASON_WATCHED" => "Mark season as watched / unwatched");
-                            activated => { root.toggle-season-watched(root.active-season); }
-                        }
-                    }
-                }
-            }
-
-            // `.search-bar { margin: 0 1.5rem 1rem 1.5rem }` — 0.5rem beyond the
-            // container's own inset.
-            if (root.is-series && !root.in-stream-view) : HorizontalLayout {
-                height: 3 * root.unit;
-                padding-left: 0.5 * root.unit;
-                padding-right: 0.5 * root.unit;
-
-                SearchBar {
-                    horizontal-stretch: 1;
-                    unit: root.unit;
-                    text <=> root.episode-search-query;
-                    title: @tr("SEARCH_VIDEOS" => "search videos");
-                    edited => { root.episode-search-changed(root.episode-search-query); }
-                }
-            }
-
-            if (root.is-series && root.in-stream-view) : HorizontalLayout {
-                height: 3.5 * root.unit;
-                spacing: root.unit;
-
-                IconAction {
-                    width: 2.5 * root.unit;
-                    height: 3.5 * root.unit;
-                    unit: root.unit;
-                    icon-size: 1.25 * root.unit;
-                    icon-source: @image-url("../assets/images/icons/chevron-back.svg");
-                    label: @tr("Back to episodes");
-                    surface-color: transparent;
-                    clicked => { root.in-stream-view = false; }
-                }
-
-                Text {
-                    horizontal-stretch: 1;
-                    text: root.episode-names.length > root.active-episode-idx
-                        ? root.episode-names[root.active-episode-idx]
-                        : @tr("Episode streams");
-                    color: Theme.text-primary;
-                    font-size: 1.05 * root.unit;
-                    font-weight: 500;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-
-            if (root.is-series && !root.in-stream-view) : ListView {
-                vertical-stretch: 1;
-                for episode[index] in root.episodes : Video {
-                    width: parent.width;
-                    unit: root.unit;
-                    title: episode.title;
-                    released: episode.released;
-                    thumbnail: episode.thumbnail;
-                    episode-number: episode.episode-num;
-                    upcoming: episode.is-upcoming;
-                    watched: episode.is-watched;
-                    scheduled: episode.is-scheduled;
-                    progress: episode.progress;
-                    selected => {
-                        root.active-episode-idx = index;
-                        root.episode-changed(index, episode.id);
-                        root.in-stream-view = true;
-                    }
-                    toggle-watched => { root.toggle-episode-watched(episode.id); }
                 }
             }
 
@@ -582,23 +640,20 @@ export component DetailsPage inherits Rectangle {
                     width: parent.width;
                     // The additional 0.1rem preserves the web row gap while
                     // allowing ListView to virtualize off-screen streams.
-                    height: self.matches-provider ? 5.8 * root.unit : 0px;
+                    height: self.matches-provider ? 66 * u : 0px;
                     clip: true;
                     background: transparent;
 
-                    StreamRow {
+                    TvSource {
                         visible: stream-delegate.matches-provider;
                         x: 0px;
-                        y: 0px;
+                        y: 3 * u;
                         width: parent.width;
-                        height: 5.6 * root.unit;
-                        unit: root.unit;
+                        height: 60 * u;
+                        u: root.u;
                         name: stream.name;
                         description: stream.description;
-                        score-label: root.ranking-mode == "Original" ? "" : (stream.score >= 0 ? "+" + stream.score : "" + stream.score);
-                        score-details: stream.score-summary;
                         filtered: stream.filtered;
-                        thumbnail: stream.thumbnail;
                         progress: stream.progress;
                         play => { root.play-stream(stream.id); }
                         context-requested(x, y) => {
@@ -689,63 +744,6 @@ export component DetailsPage inherits Rectangle {
                 clicked => {
                     root.stream-context-open = false;
                     root.copy-download-link(root.stream-context-id);
-                }
-            }
-        }
-    }
-
-    if (!root.loading) : HorizontalLayout {
-        x: parent.width - 11 * root.unit;
-        y: root.unit;
-        height: 3.5 * root.unit;
-        spacing: 0.5 * root.unit;
-        alignment: start;
-        z: 50;
-
-        IconAction {
-            width: 3.5 * root.unit;
-            height: 3.5 * root.unit;
-            unit: root.unit;
-            border-radius: 0.75 * root.unit;
-            icon-size: 2 * root.unit;
-            icon-source: @image-url("../assets/images/icons/maximize.svg");
-            label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Toggle Fullscreen");
-            surface-color: transparent;
-            clicked => { root.toggle-fullscreen(); }
-        }
-
-        Rectangle {
-            width: 3.5 * root.unit;
-            border-radius: 0.75 * root.unit;
-            background: transparent;
-            Rectangle {
-                x: 0.55 * root.unit;
-                y: 0.55 * root.unit;
-                width: 2.4 * root.unit;
-                height: 2.4 * root.unit;
-                background: Theme.accent;
-                border-radius: self.width / 2;
-                border-width: 0.15 * root.unit;
-                border-color: Theme.accent;
-                clip: true;
-
-                if (root.username == "" || root.username == "Guest") : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.anonymous-icon;
-                    image-fit: cover;
-                }
-                if (root.username != "" && root.username != "Guest" && root.has-avatar-image) : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.avatar-image;
-                    image-fit: cover;
-                }
-                if (root.username != "" && root.username != "Guest" && !root.has-avatar-image) : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.default-avatar-icon;
-                    image-fit: cover;
                 }
             }
         }

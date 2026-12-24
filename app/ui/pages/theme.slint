@@ -1242,7 +1242,7 @@ export component ThemePage inherits Rectangle {
                                     unit: root.unit;
                                     field-width: 20 * root.unit;
                                     value: Theme.font-family;
-                                    options: ["Plus Jakarta Sans", "Inter", "Outfit", "Roboto", "Segoe UI", "Cinzel", "Fira Code", "JetBrains Mono"];
+                                    options: ["SF Pro Text", "Plus Jakarta Sans", "Inter", "Outfit", "Roboto", "Segoe UI", "Cinzel", "Fira Code", "JetBrains Mono"];
                                     selected(val) => { Theme.font-family = val; }
                                 }
                             }
@@ -1258,7 +1258,8 @@ export component ThemePage inherits Rectangle {
                                 }
 
                                 for font-item in [
-                                    { name: "Plus Jakarta Sans", category: "Modern UI • Default" },
+                                    { name: "SF Pro Text", category: "Mac • Default" },
+                                    { name: "Plus Jakarta Sans", category: "Modern UI" },
                                     { name: "Inter", category: "Clean Tech & Neutral" },
                                     { name: "Outfit", category: "Geometric Display" },
                                     { name: "Roboto", category: "Material Design" },
