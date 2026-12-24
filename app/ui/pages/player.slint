@@ -13,7 +13,7 @@ import {
     ContextMenuSurface,
     ContextMenuOption,
 } from "../components/overlays.slint";
-import { EpisodeItem, StreamLink } from "details.slint";
+import { EpisodeItem, StreamLink, SourceRow, MenuHead } from "details.slint";
 
 export struct CastDevice {
     id: string,
@@ -116,29 +116,29 @@ component TrackItem inherits ButtonSurface {
 
 component PlayerMenuOption inherits MenuButton {
     unit: (14 * Tv.p);
-    height: (56 * Tv.p);
-    border-radius: Theme.border-radius;
+    height: (28 * Tv.p);
+    border-radius: (7 * Tv.p);
     show-icon: true;
-    icon-size: (22 * Tv.p);
-    label-font-size: (16 * Tv.p);
+    icon-size: (15 * Tv.p);
+    label-font-size: (13 * Tv.p);
     label-font-weight: 400;
-    horizontal-padding: (16 * Tv.p);
-    hover-color: Theme.overlay-color;
+    horizontal-padding: (9 * Tv.p);
+    hover-color: Tv.accent;
     opacity: 1;
 }
 
 component PlayerMenuSubTrigger inherits DropdownMenuSubTrigger {
     unit: (14 * Tv.p);
-    height: (56 * Tv.p);
-    border-radius: Theme.border-radius;
+    height: (28 * Tv.p);
+    border-radius: (7 * Tv.p);
     show-icon: true;
-    icon-size: (22 * Tv.p);
-    trailing-icon-size: (18 * Tv.p);
-    label-font-size: (16 * Tv.p);
+    icon-size: (15 * Tv.p);
+    trailing-icon-size: (13 * Tv.p);
+    label-font-size: (13 * Tv.p);
     label-font-weight: 400;
-    horizontal-padding: (16 * Tv.p);
-    selected-color: Theme.overlay-color;
-    hover-color: Theme.overlay-color;
+    horizontal-padding: (9 * Tv.p);
+    selected-color: Tv.accent;
+    hover-color: Tv.accent;
     opacity: 1;
 }
 
@@ -1672,13 +1672,13 @@ export component PlayerPage inherits Rectangle {
     if (controls-visible && show-options-menu) : options-menu := DropdownMenuSurface {
         x: parent.width - options-menu.width - (38 * Tv.p);
         y: parent.height - options-menu.height - (106 * Tv.p);
-        width: (256 * Tv.p);
+        width: (236 * Tv.p);
         height: min(
-            available-streams.length > 1 ? (472 * Tv.p) : (408 * Tv.p),
+            available-streams.length > 1 ? (208 * Tv.p) : (180 * Tv.p),
             max((160 * Tv.p), parent.height - (208 * Tv.p))
         );
         background: Tv.glass-panel;
-        border-radius: (18 * Tv.p);
+        border-radius: (13 * Tv.p);
         drop-shadow-offset-y: (22 * Tv.p);
         drop-shadow-blur: (43 * Tv.p);
         drop-shadow-color: Theme.background-dark-40;
@@ -1701,8 +1701,8 @@ export component PlayerPage inherits Rectangle {
             viewport-width: self.width;
 
             VerticalLayout {
-                padding: (16 * Tv.p);
-                spacing: (8 * Tv.p);
+                padding: (6 * Tv.p);
+                spacing: 0px;
 
                 playback-tools-trigger := PlayerMenuSubTrigger {
                 icon-source: @image-url("../assets/images/icons/settings.svg");
@@ -1821,9 +1821,9 @@ export component PlayerPage inherits Rectangle {
         anchor-y: root.streams-anchor-y;
         anchor-width: root.streams-anchor-width;
         anchor-height: root.streams-anchor-height;
-        menu-width: min((480 * Tv.p), root.width - (96 * Tv.p));
+        menu-width: min((470 * Tv.p), root.width - (96 * Tv.p));
         menu-height: min(
-            min((560 * Tv.p), (65 * Tv.p) + available-streams.length * (64 * Tv.p)),
+            min((560 * Tv.p), (100 * Tv.p) + available-streams.length * (41 * Tv.p)),
             root.height - (48 * Tv.p)
         );
         gap: (8 * Tv.p);
@@ -1831,7 +1831,7 @@ export component PlayerPage inherits Rectangle {
         preferred-side: "left";
         focus-content-requested: root.pending-submenu-focus == "streams";
         background: Tv.glass-panel;
-        border-radius: (18 * Tv.p);
+        border-radius: (13 * Tv.p);
         drop-shadow-offset-y: (22 * Tv.p);
         drop-shadow-blur: (43 * Tv.p);
         drop-shadow-color: Theme.background-dark-40;
@@ -1865,34 +1865,26 @@ export component PlayerPage inherits Rectangle {
             }
         }
 
-        VerticalLayout {
-            spacing: 0px;
-            HorizontalLayout {
-                height: (64 * Tv.p);
-                padding-left: (32 * Tv.p);
-                padding-right: (32 * Tv.p);
-                alignment: center;
-                Text {
-                    text: @tr("Choose another stream");
-                    color: Theme.text-primary;
-                    font-size: (16 * Tv.p);
-                    font-weight: 700;
-                    vertical-alignment: center;
-                    horizontal-stretch: 1;
-                }
-            }
-            Rectangle { height: 1px; background: Theme.overlay-color; }
-            ListView {
-                vertical-stretch: 1;
-                viewport-width: self.width;
-                for stream in available-streams : TrackItem {
-                    width: streams-menu.width - (24 * Tv.p);
-                    x: (12 * Tv.p);
-                    label: stream.name;
-                    secondary-label: stream.provider
-                        + (stream.description == "" ? "" : " · " + stream.description);
-                    active: stream-name == stream.name || stream-name == stream.description;
-                    clicked => {
+        // The page's own menu, as it is behind Play.
+        ListView {
+            x: (6 * Tv.p);
+            y: (6 * Tv.p);
+            width: parent.width - (12 * Tv.p);
+            height: parent.height - (12 * Tv.p);
+            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+            for stream in available-streams : entry := Rectangle {
+                private property <length> top: stream.head != "" ? (26 * Tv.p) : 0px;
+                height: self.top + row.height;
+                if (entry.top > 0) : MenuHead { x: (11 * Tv.p); y: (2 * Tv.p); u: Tv.p; text: stream.head; }
+                row := SourceRow {
+                    y: entry.top;
+                    width: parent.width;
+                    u: Tv.p;
+                    source: stream;
+                    full: true;
+                    playing: stream-name == stream.name || stream-name == stream.description;
+                    play => {
                         root.close-options-hierarchy();
                         root.switch-stream(stream.id);
                     }
@@ -1908,7 +1900,7 @@ export component PlayerPage inherits Rectangle {
         anchor-y: root.tools-anchor-y;
         anchor-width: root.tools-anchor-width;
         anchor-height: root.tools-anchor-height;
-        menu-width: (344 * Tv.p);
+        menu-width: (280 * Tv.p);
         menu-height: min((560 * Tv.p), root.height - (48 * Tv.p));
         gap: (8 * Tv.p);
         collision-padding: (24 * Tv.p);
