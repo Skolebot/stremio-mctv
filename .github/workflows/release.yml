@@ -142,9 +142,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      - name: Restore the kept mpv
+        id: mpv-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: mpv-sdk
+          key: mpv-sdk-v1
+      - name: Fetch mpv and pin it
+        shell: bash
+        run: python scripts/pin_mpv.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - name: Keep mpv for later builds
+        if: steps.mpv-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: mpv-sdk
+          key: mpv-sdk-v1
       - name: Build release
         run: cargo build --locked --release --package stremio-native
         env:
+          STREMIO_MPV_DIR: ${{ github.workspace }}/mpv-sdk
           VCPKG_ROOT: ${{ github.workspace }}/vcpkg
           VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
           VCPKGRS_TRIPLET: x64-windows-v3-static-md-release
