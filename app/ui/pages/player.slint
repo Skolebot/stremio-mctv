@@ -2803,13 +2803,25 @@ export component PlayerPage inherits Rectangle {
             background: #ffffff40;
             clip: true;
             swell: 0.02;
+            // It moves a few pixels a second: a hard edge would be seen jumping from
+            // one to the next, a soft one glides. (Each second's way takes a little
+            // longer than the second, so it never stands still in between.)
+            fill := Rectangle {
+                private property <float> far: clamp(1 - (root.next-video-countdown - 1) / max(1, root.next-popup-duration-seconds), 0, 1);
+                animate far { duration: 1250ms; easing: linear; }
+                out property <float> edge: self.far * 1.08;
+                private property <float> full: max(0, self.edge - 0.08);
+                border-radius: 17 * p;
+                background: @linear-gradient(90deg, white 0%, white self.full * 100%, #ffffff00 self.edge * 100%, #ffffff00 100%);
+            }
+            // White, and black as far as the white has come.
+            say := Text { text: @tr("Play") + "  ·  " + root.next-video-countdown; color: white; font-family: Tv.text-font; font-size: 13 * p; font-weight: 600; }
             Rectangle {
                 x: 0;
-                width: parent.width * clamp(1 - root.next-video-countdown / max(1, root.next-popup-duration-seconds), 0, 1);
-                background: white;
-                animate width { duration: 1s; easing: linear; }
+                width: parent.width * clamp(fill.edge - 0.04, 0, 1);
+                clip: true;
+                Text { x: say.x; width: say.width; text: say.text; color: black; font-family: Tv.text-font; font-size: 13 * p; font-weight: 600; }
             }
-            Text { text: @tr("Play") + "  ·  " + root.next-video-countdown; color: root.next-video-countdown < root.next-popup-duration-seconds * 0.45 ? black : white; animate color { duration: 400ms; } font-family: Tv.text-font; font-size: 13 * p; font-weight: 600; }
             clicked => { show-next-video-popup = false; play-next-episode(); }
         }
     }
