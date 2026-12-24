@@ -401,6 +401,9 @@ struct PlayingSource {
     rotation: u16,
     next_frame_due: Instant,
     capture_failures: u8,
+    /// Black rows that are part of the film itself, above and below, as a share
+    /// of its height; none until a picture was bright enough to tell.
+    bars: Option<f32>,
 }
 
 fn worker_main(
@@ -633,6 +636,7 @@ fn load_source(
         rotation,
         next_frame_due: Instant::now(),
         capture_failures: 0,
+        bars: None,
     }))
 }
 
@@ -654,9 +658,55 @@ fn apply_scale_filter(
         .map_err(|error| PreviewUnavailableReason::LoadFailed(error.to_string()))
 }
 
+/// Many trailers are wide films inside a 16:9 video. The black above and below
+/// is cut off, so the card is filled with the film.
+///
+/// It's what every picture so far had in common: a dark scene mustn't cut into
+/// the next one. Never more than the widest films need.
+fn without_bars(
+    width: u32,
+    height: u32,
+    mut rgba: Vec<u8>,
+    bars: &mut Option<f32>,
+) -> (u32, Vec<u8>) {
+    const MOST: f32 = 0.15;
+    const BLACK: u8 = 26;
+    let row = width as usize * 4;
+    let rows = height as usize;
+    if row == 0 || rows < 16 || rgba.len() != row * rows {
+        return (height, rgba);
+    }
+    let lit = |line: usize| {
+        let pixels = &rgba[line * row..(line + 1) * row];
+        // (A few stray pixels at the edge of the film don't count.)
+        let bright = pixels
+            .chunks_exact(16)
+            .filter(|p| p[0].max(p[1]).max(p[2]) > BLACK)
+            .count();
+        bright * 50 > pixels.len() / 16
+    };
+    let first = (0..rows).find(|&line| lit(line));
+    let last = (0..rows).rev().find(|&line| lit(line));
+    if let (Some(first), Some(last)) = (first, last) {
+        // Something lit across at least half of it: enough to tell by.
+        if (last - first) * 2 >= rows {
+            let here = first.min(rows - 1 - last) as f32 / rows as f32;
+            *bars = Some(bars.map_or(here, |before| before.min(here)));
+        }
+    }
+    let share = bars.unwrap_or(0.0).min(MOST);
+    let cut = (share * rows as f32).ceil() as usize;
+    if share < 0.02 {
+        return (height, rgba);
+    }
+    rgba.truncate((rows - cut) * row);
+    rgba.drain(..cut * row);
+    ((rows - 2 * cut) as u32, rgba)
+}
+
 fn capture_frame(
     client: &MpvClient,
-    playing: &PlayingSource,
+    playing: &mut PlayingSource,
 ) -> Result<PreviewFrame, PreviewUnavailableReason> {
     let result = client
         .command_result(&["screenshot-raw", "video", "rgba"])
@@ -664,6 +714,7 @@ fn capture_frame(
     let raw = parse_screenshot(result.as_node()).map_err(PreviewUnavailableReason::InvalidFrame)?;
     let (width, height, rgba) = rotate_rgba(raw.width, raw.height, raw.rgba, playing.rotation)
         .map_err(PreviewUnavailableReason::InvalidFrame)?;
+    let (height, rgba) = without_bars(width, height, rgba, &mut playing.bars);
     let position = client
         .get_double("time-pos")
         .ok()
@@ -798,6 +849,31 @@ fn drain_unhandled_events(client: &MpvClient) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 160 × 90 picture that is lit from `top` up to `bottom`.
+    fn picture(top: usize, bottom: usize) -> Vec<u8> {
+        (0..90)
+            .flat_map(|y| {
+                let v = if (top..bottom).contains(&y) { 180 } else { 4 };
+                [v, v, v, 255].repeat(160)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn black_bars_are_cut_off() {
+        let mut bars = None;
+        // Nothing to tell by yet: a black picture stays as it is.
+        assert_eq!(without_bars(160, 90, picture(0, 0), &mut bars).0, 90);
+        let (height, rgba) = without_bars(160, 90, picture(11, 79), &mut bars);
+        assert_eq!(height, 68);
+        assert_eq!(rgba.len(), 160 * 68 * 4);
+        assert!(rgba.chunks_exact(4).all(|p| p[0] == 180));
+        // Dark ones after it keep the same cut, and a full one ends it.
+        assert_eq!(without_bars(160, 90, picture(0, 0), &mut bars).0, 68);
+        assert_eq!(without_bars(160, 90, picture(0, 90), &mut bars).0, 90);
+        assert_eq!(without_bars(160, 90, picture(11, 79), &mut bars).0, 90);
+    }
 
     #[test]
     fn zero_frame_interval_is_rejected() {
