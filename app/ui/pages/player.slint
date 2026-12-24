@@ -48,11 +48,13 @@ component Capsule inherits Rectangle {
 
 component JumpButton inherits RoundButton {
     in property <float> seconds: 10;
+    in property <length> label-y: (24.5 * Tv.p);
+    in property <length> label-size: (10.5 * Tv.p);
     width: (60 * Tv.p);
     height: (60 * Tv.p);
     icon-size: (31 * Tv.p);
     background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-    Text { y: (24.5 * Tv.p); text: round(root.seconds); color: white; font-family: Tv.text-font; font-size: (10.5 * Tv.p); font-weight: 700; horizontal-alignment: center; }
+    Text { y: root.label-y; text: round(root.seconds); color: white; font-family: Tv.text-font; font-size: root.label-size; font-weight: 700; horizontal-alignment: center; }
 }
 
 component TrackItem inherits ButtonSurface {
@@ -448,6 +450,9 @@ export component PlayerPage inherits Rectangle {
     callback reveal-last-capture();
     callback cycle-hdr-mode();
     callback toggle-pip();
+    callback pip-size();
+    // Windows takes over while the window is pulled along: once for each press.
+    private property <bool> pulled: false;
     callback retry-playback();
     callback choose-another-stream();
     callback return-to-details();
@@ -752,7 +757,20 @@ export component PlayerPage inherits Rectangle {
         width: 100%;
         height: 100%;
         mouse-cursor: controls-visible ? default : none;
+        // The small window goes where it's pulled, and a double click makes it larger or smaller.
+        moved => {
+            if (root.pip-active && self.pressed && !root.pulled && (abs(self.mouse-x - self.pressed-x) > 4px || abs(self.mouse-y - self.pressed-y) > 4px)) {
+                root.pulled = true;
+                root.drag-window();
+            }
+        }
+        double-clicked => { if (root.pip-active) { root.pip-size(); } }
         clicked => {
+            if (root.pip-active) {
+                controls-visible = true;
+                root.activity();
+                return;
+            }
             if (show-context-menu) {
                 show-context-menu = false;
                 controls-visible = true;
@@ -780,6 +798,7 @@ export component PlayerPage inherits Rectangle {
             root.activity();
         }
         pointer-event(event) => {
+            if (event.kind == PointerEventKind.down) { root.pulled = false; }
             if (event.kind == PointerEventKind.move) {
                 controls-visible = true;
                 root.activity();
@@ -1218,8 +1237,8 @@ export component PlayerPage inherits Rectangle {
 
     // Apple's: a pill of glass with only the words.
     if (show-skip-button) : TvPill {
-        x: parent.width - self.width - (39 * Tv.p);
-        y: parent.height - self.height - (controls-visible ? (124 * Tv.p) : (56 * Tv.p));
+        x: parent.width - self.width - (root.pip-active ? 14px : 39 * Tv.p);
+        y: parent.height - self.height - (root.pip-active ? 26px : controls-visible ? (124 * Tv.p) : (56 * Tv.p));
         z: 160;
         u: Tv.p;
         // (The menus' dark glass: an intro can be all white.)
@@ -1495,51 +1514,51 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
+    // ---- the small window: a Mac's picture in picture
     if (controls-visible && pip-active) : Rectangle {
-        x: (12 * Tv.p);
-        y: parent.height - self.height - (12 * Tv.p);
-        width: parent.width - (24 * Tv.p);
-        height: (68 * Tv.p);
-        border-radius: (18 * Tv.p);
-        background: Theme.scrim.with-alpha(0.86);
-        border-width: 1px;
-        border-color: Theme.divider;
+        background: #00000052;
         z: 190;
-
+        RoundButton {
+            x: 10px; y: 10px; width: 30px; height: 30px; icon-size: 15px;
+            background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
+            icon: @image-url("../assets/images/icons/close.svg");
+            accessible-name: @tr("Close player");
+            clicked => { root.close(); }
+        }
+        RoundButton {
+            x: parent.width - 40px; y: 10px; width: 30px; height: 30px; icon-size: 15px;
+            background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
+            icon: @image-url("../assets/images/icons/tv/maximize-2.svg");
+            accessible-name: @tr("Restore window");
+            clicked => { root.toggle-pip(); }
+        }
         HorizontalLayout {
-            padding-left: (12 * Tv.p);
-            padding-right: (12 * Tv.p);
-            spacing: (4 * Tv.p);
-            alignment: center;
-
-            PlayerIconButton {
-                icon-source: paused
-                    ? @image-url("../assets/images/icons/play.svg")
-                    : @image-url("../assets/images/icons/pause.svg");
-                tooltip: paused ? @tr("Play") : @tr("Pause");
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: self.preferred-width;
+            height: 54px;
+            spacing: 26px;
+            VerticalLayout {
+                alignment: center;
+                JumpButton { width: 40px; height: 40px; icon-size: 22px; label-y: 15.5px; label-size: 8px; icon: @image-url("../assets/images/icons/tv/rotate-ccw.svg"); seconds: root.seek-step-seconds; accessible-name: @tr("Back {} seconds", root.seek-step-seconds); clicked => { root.jump(-1); } }
+            }
+            RoundButton {
+                width: 54px; height: 54px; icon-size: 24px;
+                background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
+                icon: paused ? @image-url("../assets/images/icons/tv/play.svg") : @image-url("../assets/images/icons/tv/pause.svg");
+                accessible-name: paused ? @tr("PLAYER_PLAY" => "Play") : @tr("PLAYER_PAUSE" => "Pause");
                 clicked => { root.toggle-pause(); }
             }
-            PlayerIconButton {
-                icon-source: @image-url("../assets/images/icons/replay.svg");
-                tooltip: @tr("Seek backward");
-                clicked => { root.seek-relative(-root.seek-step-seconds); }
+            VerticalLayout {
+                alignment: center;
+                JumpButton { width: 40px; height: 40px; icon-size: 22px; label-y: 15.5px; label-size: 8px; icon: @image-url("../assets/images/icons/tv/rotate-cw.svg"); seconds: root.seek-step-seconds; accessible-name: @tr("Forward {} seconds", root.seek-step-seconds); clicked => { root.jump(1); } }
             }
-            if (is-series && has-next-episode) : PlayerIconButton {
-                icon-source: @image-url("../assets/images/icons/next.svg");
-                tooltip: @tr("Next episode");
-                clicked => { root.play-next-episode(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-            PlayerIconButton {
-                icon-source: @image-url("../assets/images/icons/maximize.svg");
-                tooltip: @tr("Restore window");
-                clicked => { root.toggle-pip(); }
-            }
-            PlayerIconButton {
-                icon-source: @image-url("../assets/images/icons/close.svg");
-                tooltip: @tr("Close player");
-                clicked => { root.close(); }
-            }
+        }
+        Rectangle {
+            x: 14px; y: parent.height - 15px; width: parent.width - 28px; height: 4px; border-radius: 2px;
+            background: #ffffff40;
+            clip: true;
+            Rectangle { x: 0; width: parent.width * clamp(root.progress, 0, 1); background: white; }
         }
     }
 

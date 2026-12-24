@@ -11,8 +11,6 @@ use slint::winit_030::winit::{
 };
 use tokio_util::sync::CancellationToken;
 
-const PIP_WIDTH: u32 = 480;
-const PIP_HEIGHT: u32 = 320;
 const PIP_INSET: i32 = 16;
 const RECOVERY_STABLE_WINDOW: Duration = Duration::from_secs(60);
 
@@ -129,6 +127,9 @@ pub struct PipSnapshot {
 #[derive(Debug, Default)]
 pub struct PipController {
     snapshot: Option<PipSnapshot>,
+    /// Its shape, and whether it's at its larger size. That lasts.
+    aspect: f64,
+    large: bool,
 }
 
 impl PipController {
@@ -136,7 +137,35 @@ impl PipController {
         self.snapshot.is_some()
     }
 
-    pub fn toggle(&mut self, window: &Window) -> bool {
+    /// Between its two sizes, from the corner of the screen it's nearest to.
+    pub fn next_size(&mut self, window: &Window) {
+        if !self.is_active() {
+            return;
+        }
+        self.large = !self.large;
+        let (Some(monitor), Ok(position)) = (window.current_monitor(), window.outer_position())
+        else {
+            return;
+        };
+        let old = window.outer_size();
+        let new = pip_size(monitor.size(), self.aspect, self.large);
+        let along = |at: i32, old: u32, new: u32, from: i32, room: u32| {
+            let middle = i64::from(at) + i64::from(old) / 2;
+            if middle > i64::from(from) + i64::from(room) / 2 {
+                clamp_i64_to_i32(i64::from(at) + i64::from(old) - i64::from(new))
+            } else {
+                at
+            }
+        };
+        let (from, room) = (monitor.position(), monitor.size());
+        let x = along(position.x, old.width, new.width, from.x, room.width);
+        let y = along(position.y, old.height, new.height, from.y, room.height);
+        let _ = window.request_inner_size(new);
+        window.set_outer_position(PhysicalPosition::new(x, y));
+    }
+
+    pub fn toggle(&mut self, window: &Window, aspect: f64) -> bool {
+        self.aspect = aspect;
         if self.is_active() {
             self.exit(window);
         } else {
@@ -178,9 +207,9 @@ impl PipController {
         window.set_resizable(false);
         window.set_window_level(WindowLevel::AlwaysOnTop);
 
-        let size = PhysicalSize::new(PIP_WIDTH, PIP_HEIGHT);
-        let _ = window.request_inner_size(size);
         if let Some(monitor) = window.current_monitor() {
+            let size = pip_size(monitor.size(), self.aspect, self.large);
+            let _ = window.request_inner_size(size);
             window.set_outer_position(pip_position(
                 monitor.position(),
                 monitor.size(),
@@ -189,6 +218,17 @@ impl PipController {
             ));
         }
     }
+}
+
+/// The video's own shape, so there's nothing black around it: a quarter of the
+/// screen's width, or two fifths, and never more than half its height.
+fn pip_size(screen: PhysicalSize<u32>, aspect: f64, large: bool) -> PhysicalSize<u32> {
+    let aspect = if (0.4..=3.0).contains(&aspect) { aspect } else { 16.0 / 9.0 };
+    let share = if large { 0.4 } else { 0.25 };
+    let width = (f64::from(screen.width) * share)
+        .max(360.0)
+        .min(f64::from(screen.height) * 0.5 * aspect);
+    PhysicalSize::new(width.round() as u32, (width / aspect).round() as u32)
 }
 
 fn pip_position(
@@ -298,6 +338,17 @@ mod tests {
         state.observe_playback(true, false, false, start + RECOVERY_STABLE_WINDOW);
 
         assert!(state.claim_automatic_retry());
+    }
+
+    #[test]
+    fn pip_has_the_shape_of_the_video() {
+        let screen = PhysicalSize::new(2560, 1600);
+        assert_eq!(pip_size(screen, 16.0 / 9.0, false), PhysicalSize::new(640, 360));
+        assert_eq!(pip_size(screen, 16.0 / 9.0, true), PhysicalSize::new(1024, 576));
+        assert_eq!(pip_size(screen, 0.0, false), PhysicalSize::new(640, 360));
+        let film = pip_size(screen, 2.39, false);
+        assert_eq!((film.width, film.height), (640, 268));
+        assert!(pip_size(screen, 0.5, true).height <= 800);
     }
 
     #[test]

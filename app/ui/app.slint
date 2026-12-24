@@ -1118,6 +1118,9 @@ export component MainWindow inherits Window {
     callback player-reveal-last-capture();
     callback player-cycle-hdr-mode();
     callback player-toggle-pip();
+    callback player-pip-size();
+    // Width to height of what's playing, for the small window's shape.
+    in-out property <float> player-video-aspect: 0;
     callback player-retry-playback();
     callback player-choose-another-stream();
     callback player-return-to-details();
@@ -2482,6 +2485,7 @@ export component MainWindow inherits Window {
             reveal-last-capture => { player-reveal-last-capture(); }
             cycle-hdr-mode => { player-cycle-hdr-mode(); }
             toggle-pip => { player-toggle-pip(); }
+            pip-size => { root.player-pip-size(); }
             retry-playback => { player-retry-playback(); }
             choose-another-stream => { player-choose-another-stream(); }
             return-to-details => { player-return-to-details(); }
@@ -2710,7 +2714,7 @@ export component MainWindow inherits Window {
         }
 
         // The window's edges, clockwise from the top.
-        if (!root.is-fullscreen) : TvEdges {
+        if (!root.is-fullscreen && !root.player-pip-active) : TvEdges {
             z: 2001;
             resize(edge) => { root.window-resize(edge); }
         }

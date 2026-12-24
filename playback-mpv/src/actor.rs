@@ -254,6 +254,8 @@ pub struct PlaybackState {
     pub hdr_passthrough_available: bool,
     pub spatial_audio_requested: SpatialAudioMode,
     pub spatial_audio_applied: SpatialAudioMode,
+    /// Width to height, as it's shown; 0 until there's a picture.
+    pub video_aspect: f64,
     pub video_primaries: Option<String>,
     pub video_transfer: Option<String>,
     pub filename: Option<String>,
@@ -292,6 +294,7 @@ impl Default for PlaybackState {
             hdr_passthrough_available: true,
             spatial_audio_requested: SpatialAudioMode::Disabled,
             spatial_audio_applied: SpatialAudioMode::Disabled,
+            video_aspect: 0.0,
             video_primaries: None,
             video_transfer: None,
             filename: None,
@@ -1212,6 +1215,7 @@ fn observe_properties(client: &MpvClient) -> Result<(), MpvError> {
         (21, "chapter-list", FORMAT_NODE),
         (22, "video-params/primaries", FORMAT_STRING),
         (23, "video-params/gamma", FORMAT_STRING),
+        (24, "video-params/aspect", FORMAT_DOUBLE),
     ];
     for (id, name, format) in properties {
         client.observe(id, name, format)?;
@@ -1759,6 +1763,7 @@ fn update_property(event: &MpvEvent, state: &mut PlaybackState) -> PropertyUpdat
                 (property_double(property).unwrap_or(state.volume * 100.0) / 100.0).clamp(0.0, 2.0)
         }
         "mute" => state.muted = property_flag(property).unwrap_or(state.muted),
+        "video-params/aspect" => state.video_aspect = property_double(property).unwrap_or(0.0),
         "speed" => state.speed = property_double(property).unwrap_or(state.speed),
         "aid" => state.active_audio_track = property_track_id(property),
         "sid" => state.active_subtitle_track = property_track_id(property),

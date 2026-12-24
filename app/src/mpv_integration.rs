@@ -2051,13 +2051,28 @@ impl NativePlaybackBridge {
                 let Some(ui) = weak.upgrade() else {
                     return;
                 };
+                let aspect = f64::from(ui.get_player_video_aspect());
                 let active = ui
                     .window()
-                    .with_winit_window(|window| pip_controller.borrow_mut().toggle(window))
+                    .with_winit_window(|window| {
+                        pip_controller.borrow_mut().toggle(window, aspect)
+                    })
                     .unwrap_or(false);
                 ui.set_player_pip_active(active);
                 ui.set_is_fullscreen(false);
                 ui.invoke_close_player_menus();
+            }
+        });
+
+        ui.on_player_pip_size({
+            let weak = ui.as_weak();
+            let pip_controller = pip_controller.clone();
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    let _ = ui.window().with_winit_window(|window| {
+                        pip_controller.borrow_mut().next_size(window);
+                    });
+                }
             }
         });
 
@@ -4227,6 +4242,9 @@ fn apply_state_to_ui(
     }
     if previous.is_none_or(|previous| previous.hdr_mode != state.hdr_mode) {
         ui.set_player_hdr_mode(hdr_mode_index(state.hdr_mode));
+    }
+    if previous.is_none_or(|previous| previous.video_aspect != state.video_aspect) {
+        ui.set_player_video_aspect(state.video_aspect as f32);
     }
     if previous.is_none_or(|previous| previous.hdr_content != state.hdr_content) {
         ui.set_player_hdr_content(state.hdr_content);
