@@ -13,7 +13,7 @@ use playback_mpv::{
 };
 use slint::ComponentHandle;
 
-use crate::{MainWindow, playback::TrailerPreview};
+use crate::{MainWindow, playback::TrailerPreview, trailer_links};
 
 /// Trailers open a few seconds in: the first frames are usually a distributor
 /// bumper or black, which reads as a broken preview in a card this small.
@@ -81,9 +81,11 @@ impl PreviewPlayer {
             } else {
                 String::new()
             };
+            state.second_try = None;
             let source = playable.then(|| PreviewSource {
                 generation: state.generation,
                 url: trailer.stream_url.clone().unwrap_or_default(),
+                audio_url: None,
                 start_seconds: TRAILER_START_SECONDS,
                 muted: state.muted,
             });
@@ -95,12 +97,42 @@ impl PreviewPlayer {
         ui.set_hover_preview_frame(slint::Image::default());
 
         if let Some(controller) = self.controller() {
-            let result = match source {
-                Some(source) => controller.play(source),
-                None => controller.stop(),
+            let Some(source) = source else {
+                log_worker_command(controller.stop());
+                return;
             };
-            log_worker_command(result);
+            if let Some(direct) = trailer_links::known(&source.url) {
+                self.play_direct(&controller, source, direct);
+                return;
+            }
+            // The last trailer mustn't go on while this one is looked up.
+            log_worker_command(controller.stop());
+            let player = self.clone();
+            tokio::spawn(async move {
+                let direct = trailer_links::find(&source.url).await;
+                if lock_state(&player.state).generation != source.generation {
+                    return;
+                }
+                match direct {
+                    Some(direct) => player.play_direct(&controller, source, direct),
+                    None => log_worker_command(controller.play(source)),
+                }
+            });
         }
+    }
+
+    fn play_direct(
+        &self,
+        controller: &PreviewController,
+        source: PreviewSource,
+        direct: trailer_links::Direct,
+    ) {
+        lock_state(&self.state).second_try = Some(source.clone());
+        log_worker_command(controller.play(PreviewSource {
+            url: direct.video,
+            audio_url: direct.audio,
+            ..source
+        }));
     }
 
     /// Ends the session and releases the decoder.
@@ -156,6 +188,19 @@ impl PreviewPlayer {
             }
             PreviewEvent::Frame(frame) => self.handle_frame(frame),
             PreviewEvent::Unavailable { generation, reason } => {
+                // A looked-up link can have gone stale: let mpv ask YouTube itself.
+                let again = {
+                    let mut state = lock_state(&self.state);
+                    (state.generation == generation)
+                        .then(|| state.second_try.take())
+                        .flatten()
+                };
+                if let (Some(source), Some(controller)) = (again, self.controller()) {
+                    tracing::debug!(reason = reason.summary(), "trailer link didn't open");
+                    trailer_links::forget(&source.url);
+                    log_worker_command(controller.play(source));
+                    return;
+                }
                 let Some(projection) = self.update_if_current(generation, |state| {
                     state.loading = false;
                     state.has_frame = false;
@@ -258,6 +303,8 @@ struct PreviewState {
     loading: bool,
     has_frame: bool,
     status: String,
+    /// The trailer's own address, while a looked-up link is being opened.
+    second_try: Option<PreviewSource>,
 }
 
 impl PreviewState {
@@ -271,6 +318,7 @@ impl PreviewState {
             loading: false,
             has_frame: false,
             status: String::new(),
+            second_try: None,
         }
     }
 

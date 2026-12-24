@@ -12,10 +12,10 @@ export component MediaCatalogRow inherits MetaRow {
     in property <string> poster-shape: "poster";
     in property <length> card-width: 12 * root.unit;
     in property <length> card-height: root.poster-shape == "landscape"
-        ? (root.card-width - 2 * root.unit) * Theme.landscape-shape-ratio + 6 * root.unit
+        ? (root.card-width - 2 * root.unit) * Theme.landscape-shape-ratio + 4.6 * root.unit
         : (root.poster-shape == "square"
-            ? (root.card-width - 2 * root.unit) + 6 * root.unit
-            : (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 6 * root.unit);
+            ? (root.card-width - 2 * root.unit) + 4.6 * root.unit
+            : (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 4.6 * root.unit);
     in property <bool> show-close-button: false;
     in property <bool> show-play-button: false;
     in property <bool> show-menu-button: false;
@@ -34,6 +34,7 @@ export component MediaCatalogRow inherits MetaRow {
     callback poster-requested(string);
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
+    callback hover-preview-soon(string);
 
     content-width: max(root.width, (root.loading ? 8 : root.items.length) * root.card-width);
     content-height: root.card-height;
@@ -104,6 +105,7 @@ export component MediaCatalogRow inherits MetaRow {
             root.hover-preview-requested(id, media-type, x, y, width, height);
         }
         hover-preview-dismissed => { root.hover-preview-dismissed(); }
+        hover-preview-soon(id) => { root.hover-preview-soon(id); }
     }
 }
 
@@ -114,7 +116,7 @@ export component MediaCardGridRow inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
     in property <length> card-width: 12 * root.unit;
     in property <length> card-height:
-        (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 6 * root.unit;
+        (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 4.6 * root.unit;
     in property <length> spacing: 0.5 * root.unit;
     in property <bool> enable-lazy-loading: false;
     in property <bool> library-context-menu: false;
@@ -132,6 +134,7 @@ export component MediaCardGridRow inherits Rectangle {
     callback dismiss-requested(string);
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
+    callback hover-preview-soon(string);
 
     height: root.card-height;
     background: transparent;
@@ -172,6 +175,7 @@ export component MediaCardGridRow inherits Rectangle {
             root.hover-preview-requested(id, media-type, x, y, width, height);
         }
         hover-preview-dismissed => { root.hover-preview-dismissed(); }
+        hover-preview-soon(id) => { root.hover-preview-soon(id); }
     }
 }
 
@@ -180,7 +184,7 @@ export component MediaGridPlaceholder inherits Rectangle {
     in property <[int]> columns: [0, 1, 2, 3, 4, 5];
     in property <length> card-width: 12 * root.unit;
     in property <length> card-height:
-        (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 6 * root.unit;
+        (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 4.6 * root.unit;
     in property <length> spacing: 0.5 * root.unit;
 
     height: root.card-height;

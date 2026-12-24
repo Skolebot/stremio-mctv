@@ -1,4 +1,5 @@
 import { Theme, IconData } from "../theme.slint";
+import { Motion } from "motion.slint";
 
 // Behavior-equivalent port of stremio-web/Button. It owns interaction only;
 // consumers provide the visual treatment through normal Rectangle properties.
@@ -14,6 +15,15 @@ export component ButtonSurface inherits Rectangle {
     out property <bool> has-hover: pointer-area.has-hover;
     out property <bool> pressed: pointer-area.pressed;
     out property <bool> has-focus: keyboard-focus.has-focus;
+    out property <length> pointer-x: pointer-area.mouse-x;
+    out property <length> pointer-y: pointer-area.mouse-y;
+    // Every button gives way under the pointer, by the same few points whatever
+    // its size, and springs back.
+    in property <float> give: min(0.08, 5 * Theme.root-font-size / 16 / max(1px, root.width));
+    // How much it grows while pointed at.
+    in property <float> swell: 0;
+    transform-scale: root.pressed ? 1 - root.give : (root.has-hover ? 1 + root.swell : 1);
+    animate transform-scale { duration: 260ms; easing: Motion.spring; }
     private property <bool> long-press-active: false;
 
     callback clicked;

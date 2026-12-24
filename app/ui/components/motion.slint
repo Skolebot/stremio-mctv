@@ -1,0 +1,81 @@
+// How things move here: what lifts, what presses in, how pages arrive.
+import { Theme } from "../theme.slint";
+
+export global Motion {
+    // A list is moving under the pointer. Hover previews wait for it to rest.
+    in-out property <int> moves;
+    in-out property <bool> scrolling;
+    public function moved() { self.moves += 1; }
+    // Goes a little past and settles, as a Mac's springs do.
+    out property <easing> spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+    out property <easing> glide: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+// A picture that rises to meet the pointer, tips its light towards it and
+// moves a little less than its frame does.
+export component Lift inherits Rectangle {
+    in property <length> u: 1px;
+    in property <image> picture;
+    in property <length> radius: 12 * u;
+    in property <bool> hovered;
+    in property <bool> pressed;
+    in property <float> grow: 0.05;
+    in property <brush> under: #2c2c2e;
+    // Where the pointer is, 0 to 1.
+    in property <float> px: 0.5;
+    in property <float> py: 0.5;
+    private property <float> rise: root.pressed ? 0.15 : (root.hovered ? 1 : 0);
+    animate rise { duration: 320ms; easing: Motion.spring; }
+    private property <float> sx: root.hovered ? clamp(root.px, 0, 1) : 0.5;
+    private property <float> sy: root.hovered ? clamp(root.py, 0, 1) : 0.5;
+    animate sx, sy { duration: 160ms; easing: ease-out; }
+
+    if (root.rise > 0.02) : Rectangle {
+        x: 6 * u;
+        y: 8 * u;
+        width: parent.width - 12 * u;
+        height: parent.height - 12 * u;
+        border-radius: root.radius;
+        background: black;
+        opacity: clamp(root.rise, 0, 1);
+        drop-shadow-blur: 22 * u;
+        drop-shadow-offset-y: 10 * u;
+        drop-shadow-color: #000000a6;
+    }
+
+    face := Rectangle {
+        border-radius: root.radius;
+        clip: true;
+        background: root.under;
+        transform-scale: 1 + root.grow * root.rise - (root.pressed ? 0.02 : 0);
+
+        if (root.picture.width > 0) : Image {
+            width: parent.width * (1 + 0.07 * max(0, root.rise));
+            height: parent.height * (1 + 0.07 * max(0, root.rise));
+            x: (parent.width - self.width) * (0.5 + (root.sx - 0.5) * 0.9);
+            y: (parent.height - self.height) * (0.5 + (root.sy - 0.5) * 0.9);
+            source: root.picture;
+            image-fit: cover;
+        }
+        @children
+        if (root.rise > 0.02) : Rectangle {
+            width: max(root.width, root.height) * 1.5;
+            height: self.width;
+            x: root.sx * root.width - self.width / 2;
+            y: root.sy * root.height - self.height / 2;
+            background: @radial-gradient(circle, #ffffff38 0%, #ffffff12 45%, #ffffff00 70%);
+            opacity: clamp(root.rise, 0, 1);
+        }
+        Rectangle { border-radius: root.radius; border-width: 1px; border-color: #ffffff.with-alpha(0.10 + 0.14 * clamp(root.rise, 0, 1)); }
+    }
+}
+
+// A page that fades and settles in instead of blinking into place.
+export component Page inherits Rectangle {
+    private property <bool> here;
+    opacity: root.here ? 1 : 0;
+    transform-scale: root.here ? 1 : 0.985;
+    animate opacity { duration: 220ms; easing: ease-out; }
+    animate transform-scale { duration: 420ms; easing: Motion.glide; }
+    Timer { interval: 10ms; running: !root.here; triggered => { root.here = true; } }
+}

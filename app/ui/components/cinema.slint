@@ -4,6 +4,7 @@ import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { MediaCardItem } from "media_card.slint";
 import { SearchSuggestion } from "search.slint";
+import { Motion, Lift } from "motion.slint";
 
 export struct FeaturedItem {
     id: string,
@@ -117,7 +118,10 @@ component SideRow inherits Rectangle {
     callback double-clicked;
     height: 30 * u;
     border-radius: 7 * u;
-    background: root.chosen ? Tv.accent : (touch.pressed ? #ffffff14 : transparent);
+    background: touch.has-hover && !root.chosen ? #ffffff0f : transparent;
+    animate background { duration: 140ms; }
+    transform-scale: touch.pressed ? 0.97 : 1;
+    animate transform-scale { duration: 240ms; easing: Motion.spring; }
     accessible-role: tab;
     accessible-label: root.label;
     accessible-action-default => { root.clicked(); }
@@ -127,6 +131,7 @@ component SideRow inherits Rectangle {
         height: 17 * u;
         source: root.icon;
         colorize: root.chosen ? white : Tv.accent;
+        animate colorize { duration: 180ms; }
     }
     Text {
         x: 35 * u;
@@ -205,27 +210,41 @@ export component TvSidebar inherits Rectangle {
         close => { root.close-window(); }
     }
 
+    // A Mac's search field.
     Rectangle {
         x: 10 * u;
         y: 50 * u;
         width: parent.width - 20 * u;
         height: 30 * u;
-        border-radius: 7 * u;
-        background: field.has-focus ? #ffffff1f : (root.active-tab == 6 ? Tv.accent : transparent);
-        Image { x: 9 * u; width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/search.svg"); colorize: root.active-tab == 6 && !field.has-focus ? white : Tv.accent; }
+        border-radius: 15 * u;
+        background: field.has-focus || finder.has-hover ? #ffffff24 : #ffffff17;
+        animate background { duration: 140ms; }
+        Rectangle {
+            x: -3 * u;
+            y: -3 * u;
+            width: parent.width + 6 * u;
+            height: parent.height + 6 * u;
+            border-radius: self.height / 2;
+            border-width: 3 * u;
+            border-color: Tv.accent.with-alpha(0.55);
+            opacity: field.has-focus ? 1 : 0;
+            transform-scale: field.has-focus ? 1 : 1.06;
+            animate opacity, transform-scale { duration: 220ms; easing: ease-out; }
+        }
+        Image { x: 10 * u; width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/search.svg"); colorize: Tv.second; }
         if (root.query == "") : Text {
-            x: 35 * u;
+            x: 31 * u;
             height: parent.height;
             text: @tr("STREMIO_TV_NAV_SEARCH" => "Search");
-            color: field.has-focus ? Tv.second : Tv.label;
+            color: Tv.second;
             font-family: Tv.text-font;
             font-size: 13 * u;
-            font-weight: 500;
             vertical-alignment: center;
         }
+        finder := TouchArea { mouse-cursor: text; clicked => { field.focus(); } }
         field := TextInput {
-            x: 35 * u;
-            width: parent.width - 44 * u;
+            x: 31 * u;
+            width: parent.width - (root.query == "" ? 42 * u : 60 * u);
             height: parent.height;
             text <=> root.query;
             color: Tv.label;
@@ -234,14 +253,41 @@ export component TvSidebar inherits Rectangle {
             single-line: true;
             vertical-alignment: center;
             selection-background-color: Tv.accent.with-alpha(0.6);
+            changed has-focus => { if (self.has-focus && root.active-tab != 6) { root.change-tab(6); } }
             edited => { root.search-edited(root.query); }
             accepted => { root.search-accepted(root.query); }
         }
+        if (root.query != "") : Rectangle {
+            x: parent.width - 24 * u;
+            width: 15 * u;
+            height: 15 * u;
+            border-radius: 7.5 * u;
+            background: wipe.has-hover ? #ffffffb3 : #ffffff80;
+            transform-scale: wipe.pressed ? 0.85 : 1;
+            animate transform-scale { duration: 220ms; easing: Motion.spring; }
+            Image { width: 9 * u; height: 9 * u; source: @image-url("../assets/images/icons/close.svg"); colorize: #1e1e1e; }
+            wipe := TouchArea { clicked => { root.query = ""; root.search-edited(""); field.focus(); } }
+        }
+    }
+
+    // One highlight that glides from row to row.
+    Rectangle {
+        private property <int> tab: root.active-tab;
+        private property <bool> any: tab == 0 || tab == 1 || tab == 5 || tab == 2 || tab == 7 || tab == 3;
+        x: 10 * u;
+        y: 92 * u + (tab == 1 ? 30 : tab == 5 ? 60 : tab == 2 ? 129 : tab == 7 ? 159 : tab == 3 ? 228 : 0) * u;
+        width: parent.width - 20 * u;
+        height: 30 * u;
+        border-radius: 8 * u;
+        background: Tv.accent;
+        opacity: any ? 1 : 0;
+        animate y { duration: 380ms; easing: cubic-bezier(0.3, 1.2, 0.4, 1); }
+        animate opacity { duration: 160ms; }
     }
 
     VerticalLayout {
         x: 10 * u;
-        y: 80 * u;
+        y: 92 * u;
         width: parent.width - 20 * u;
         alignment: start;
         spacing: 0px;
@@ -325,6 +371,8 @@ export component TvSidebar inherits Rectangle {
 }
 
 export component RoundButton inherits ButtonSurface {
+    swell: 0.07;
+    give: 0.1;
     in property <length> u: 1px;
     in property <image> icon;
     in property <length> icon-size: 18 * u;
@@ -334,6 +382,9 @@ export component RoundButton inherits ButtonSurface {
 }
 
 export component TvPlay inherits ButtonSurface {
+    swell: 0.035;
+    give: 0.05;
+    animate background { duration: 140ms; }
     in property <length> u: 1px;
     in property <string> label: @tr("PLAYER_PLAY" => "Play");
     in property <bool> small;
@@ -351,6 +402,8 @@ export component TvPlay inherits ButtonSurface {
 }
 
 export component TvPill inherits ButtonSurface {
+    swell: 0.035;
+    give: 0.05;
     in property <length> u: 1px;
     in property <string> label;
     width: words.preferred-width + 36 * u;
@@ -542,16 +595,14 @@ export component TvCard inherits Rectangle {
     changed near => { root.ask(); }
     changed item => { root.ask(); }
 
-    face := Rectangle {
-        border-radius: 12 * u;
-        clip: true;
-        background: #2c2c2e;
-        if (root.near) : Image {
-            width: 100%;
-            height: 100%;
-            source: root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster;
-            image-fit: cover;
-        }
+    face := Lift {
+        u: root.u;
+        picture: !root.near ? @image-url("") : (root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster);
+        hovered: hit.has-hover || bin.has-hover;
+        pressed: hit.pressed;
+        grow: root.wide ? 0.035 : 0.055;
+        px: hit.mouse-x / max(1px, hit.width);
+        py: hit.mouse-y / max(1px, hit.height);
         if (!root.wide && root.item.poster.width == 0) : Text {
             width: parent.width - 20 * u;
             text: root.item.title; color: Tv.second; font-family: Tv.font; font-size: 15 * u; font-weight: 600; wrap: word-wrap; horizontal-alignment: center;
@@ -581,17 +632,42 @@ export component TvCard inherits Rectangle {
                     Rectangle { x: 0; width: parent.width * clamp(root.item.progress-value, 0, 1); background: white; }
                 }
             }
-            Text { horizontal-stretch: 1; text: root.item.description; color: #ffffffd9; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; vertical-alignment: center; overflow: elide; }
+            Text { horizontal-stretch: 1; text: root.item.description == "" ? @tr("PLAYER_PLAY" => "Play") : root.item.description; color: #ffffffd9; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; vertical-alignment: center; overflow: elide; }
         }
-        // Apple's hover: the picture lights up a little; nothing grows.
-        Rectangle { background: hit.pressed ? #00000040 : (hit.has-hover ? #ffffff1a : transparent); animate background { duration: 150ms; } }
-        Rectangle { border-radius: parent.border-radius; border-width: 1px; border-color: #ffffff1a; }
-        hit := TouchArea { clicked => { if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); } } }
-        if (root.wide && (hit.has-hover || bin.has-hover)) : Rectangle {
-            x: parent.width - 34 * u; y: 10 * u; width: 24 * u; height: 24 * u; border-radius: 12 * u; background: #00000080;
+        if (root.wide) : Rectangle {
+            x: parent.width - 34 * u; y: 10 * u; width: 24 * u; height: 24 * u; border-radius: 12 * u;
+            background: bin.has-hover ? #000000b3 : #00000080;
+            opacity: hit.has-hover || bin.has-hover ? 1 : 0;
+            transform-scale: bin.pressed ? 0.88 : (self.opacity > 0.5 ? 1 : 0.7);
+            animate opacity { duration: 160ms; }
+            animate transform-scale { duration: 260ms; easing: Motion.spring; }
             Image { width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/close.svg"); colorize: white; }
         }
-        bin := TouchArea { enabled: root.wide; x: parent.width - 34 * u; y: 10 * u; width: root.wide ? 24 * u : 0px; height: 24 * u; clicked => { root.remove(); } }
+    }
+    // Over the picture and not inside it, so that it stays put while that moves.
+    hit := TouchArea { mouse-cursor: pointer; clicked => { if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); } } }
+    bin := TouchArea { enabled: root.wide; x: parent.width - 34 * u; y: 10 * u; width: root.wide ? 24 * u : 0px; height: 24 * u; clicked => { root.remove(); } }
+
+    in property <bool> previews;
+    in property <duration> preview-delay: 700ms;
+    callback preview-soon(string);
+    callback preview(string, string, length, length, length, length);
+    callback preview-over;
+    private property <bool> previewed;
+    private property <bool> waiting: root.previews && !root.wide && hit.has-hover && root.item.id != "";
+    wait := Timer {
+        interval: root.preview-delay;
+        running: false;
+        triggered => {
+            if (Motion.scrolling) { self.restart(); return; }
+            self.stop();
+            root.previewed = true;
+            root.preview(root.item.id, root.item.media-type, root.absolute-position.x, root.absolute-position.y, root.width, root.height);
+        }
+    }
+    changed waiting => {
+        if (root.waiting) { root.preview-soon(root.item.id); wait.start(); wait.restart(); }
+        else { wait.stop(); if (root.previewed) { root.previewed = false; root.preview-over(); } }
     }
 }
 
@@ -636,24 +712,38 @@ export component TvRow inherits Rectangle {
         x: root.edge; y: 34 * u; width: parent.width - root.edge - root.right-edge; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap;
     }
 
+    in property <bool> previews;
+    in property <duration> preview-delay: 700ms;
+    callback preview-soon(string);
+    callback preview(string, string, length, length, length, length);
+    callback preview-over;
+
+    // Room for a card to rise in without being cut off.
+    private property <length> air: 14 * u;
     // Glass arrows, only while the pointer is over the row.
     over := TouchArea {
-        y: 34 * u;
-        height: root.card-h;
+        y: 34 * u - root.air;
+        height: root.card-h + 2.6 * root.air;
         mouse-cursor: default;
         scroll-event(e) => {
             if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
             root.to = clamp(root.to - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, strip.viewport-width - strip.width);
+            Motion.moved();
             return accept;
         }
         strip := Flickable {
-            height: root.card-h;
             interactive: false;
             viewport-width: max(self.width, root.edge + root.right-edge + root.items.length * (root.card-w + root.gap) - root.gap);
             viewport-height: self.height;
             viewport-x: -root.to;
             animate viewport-x { duration: 520ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
             for card[i] in root.items : TvCard {
+                y: root.air;
+                previews: root.previews;
+                preview-delay: root.preview-delay;
+                preview-soon(id) => { root.preview-soon(id); }
+                preview(id, kind, x, y, w, h) => { root.preview(id, kind, x, y, w, h); }
+                preview-over => { root.preview-over(); }
                 x: root.edge + i * (root.card-w + root.gap);
                 width: root.card-w;
                 height: root.card-h;
@@ -667,22 +757,81 @@ export component TvRow inherits Rectangle {
                 picture-requested(url) => { root.picture-requested(url); }
             }
             if (root.loading && root.items.length == 0) : Rectangle {
-                for i in 10 : Rectangle { x: root.edge + i * (root.card-w + root.gap); width: root.card-w; border-radius: 12 * u; background: #ffffff0f; }
+                for i in 10 : Rectangle { x: root.edge + i * (root.card-w + root.gap); y: root.air; width: root.card-w; height: root.card-h; border-radius: 12 * u; background: #ffffff0f; }
             }
         }
         left := RoundButton {
-            x: root.lead + 12 * u; y: root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+            x: root.lead + 12 * u; y: root.air + root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
             background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
             visible: root.to > 0px && over.has-hover;
             clicked => { root.to = max(0px, root.to - root.step); }
         }
         right := RoundButton {
-            x: parent.width - 48 * u; y: root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+            x: parent.width - 48 * u; y: root.air + root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
             background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
             visible: root.to + strip.width < strip.viewport-width - 1px && over.has-hover;
             clicked => { root.to = min(strip.viewport-width - strip.width, root.to + root.step); }
         }
     }
+}
+
+// A Mac's segmented control: the chosen part is a pill that slides.
+export component TvSegments inherits Rectangle {
+    in property <length> u: 1px;
+    in property <[string]> labels;
+    in property <[string]> values;
+    in property <string> value;
+    in property <length> part: 86 * u;
+    callback chosen(string);
+    private property <int> at: 0;
+    width: root.values.length * root.part + 4 * u;
+    height: 30 * u;
+    border-radius: 15 * u;
+    background: #ffffff14;
+    Rectangle {
+        x: 2 * u + root.at * root.part;
+        y: 2 * u;
+        width: root.part;
+        height: 26 * u;
+        border-radius: 13 * u;
+        background: #ffffff33;
+        animate x { duration: 340ms; easing: cubic-bezier(0.3, 1.2, 0.4, 1); }
+    }
+    for name[i] in root.values : Rectangle {
+        x: 2 * u + i * root.part;
+        width: root.part;
+        private property <bool> on: name == root.value;
+        init => { if (self.on) { root.at = i; } }
+        changed on => { if (self.on) { root.at = i; } }
+        accessible-role: button;
+        accessible-label: root.labels[i];
+        accessible-action-default => { root.chosen(name); }
+        Text {
+            width: 100%;
+            height: 100%;
+            text: root.labels[i];
+            color: on || part-touch.has-hover ? white : #ffffffb3;
+            animate color { duration: 140ms; }
+            font-family: Tv.text-font;
+            font-size: 13 * u;
+            font-weight: 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            transform-scale: part-touch.pressed ? 0.93 : 1;
+            animate transform-scale { duration: 240ms; easing: Motion.spring; }
+        }
+        part-touch := TouchArea { clicked => { root.chosen(name); } }
+    }
+}
+
+export component TvHeading inherits Text {
+    in property <length> u: 1px;
+    color: white;
+    font-family: Tv.font;
+    font-size: 26 * u;
+    font-weight: 700;
+    letter-spacing: -0.2 * u;
+    vertical-alignment: center;
 }

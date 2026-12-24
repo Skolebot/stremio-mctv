@@ -187,6 +187,20 @@ pub fn install_hover_preview_callbacks(
         }
     });
 
+    ui.on_hover_preview_soon({
+        let runtime = runtime.clone();
+        let playback_selections = playback_selections.clone();
+        let preview = preview.clone();
+        move |meta_id| {
+            if preview.is_enabled()
+                && let Some(url) = resolve_trailer(&runtime, &playback_selections, &meta_id)
+                    .and_then(|trailer| trailer.stream_url)
+            {
+                crate::trailer_links::warm(url);
+            }
+        }
+    });
+
     ui.on_hover_preview_dismissed({
         let preview = preview.clone();
         move || preview.dismiss()

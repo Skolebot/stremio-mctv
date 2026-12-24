@@ -1,4 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
+import { Motion } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, TvEdges, FeaturedItem, Tv } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
@@ -523,6 +524,7 @@ export component MainWindow inherits Window {
 
     callback hover-preview-requested(string, string);
     callback hover-preview-dismissed();
+    callback hover-preview-soon(string);
     callback hover-preview-toggle-muted();
     callback hover-preview-play();
     callback hover-preview-toggle-library();
@@ -566,6 +568,35 @@ export component MainWindow inherits Window {
         if (root.hover-preview-active) {
             root.hover-preview-active = false;
             root.hover-preview-dismissed();
+        }
+    }
+
+    // Nothing hangs over a list that moves, and nothing opens over one either.
+    private property <int> list-moves: Motion.moves;
+    changed list-moves => {
+        Motion.scrolling = true;
+        rest.restart();
+        root.hover-preview-close();
+    }
+    rest := Timer {
+        interval: 260ms;
+        running: Motion.scrolling;
+        triggered => { Motion.scrolling = false; }
+    }
+
+    // A genre picked on the Search page opens in Discover, once that is ready.
+    private property <string> wanted-genre: "";
+    private property <int> genre-tries: 0;
+    Timer {
+        interval: 200ms;
+        running: root.wanted-genre != "";
+        triggered => {
+            root.genre-tries += 1;
+            if (root.discover-active-genre == root.wanted-genre || root.genre-tries > 40) {
+                root.wanted-genre = "";
+            } else if (root.discover-genres.length > 0 && mod(root.genre-tries, 5) == 1) {
+                root.discover-genre-changed(root.wanted-genre);
+            }
         }
     }
 
@@ -1563,11 +1594,13 @@ export component MainWindow inherits Window {
                         open-server-settings => { board-open-server-settings(); }
                         poster-requested(url) => { request-poster(url); }
                         enable-hover-preview: root.hover-preview-enabled;
-                        hover-preview-delay: root.hover-preview-delay-ms * 1ms;
+                        // The setting's own default is slower than a Mac would be.
+                        hover-preview-delay: (root.hover-preview-delay-ms == 1200 ? 650 : root.hover-preview-delay-ms) * 1ms;
                         hover-preview-requested(id, media-type, x, y, w, h) => {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
+                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
                     }
 
                     if (root.effective-active-tab == 1
@@ -1655,11 +1688,13 @@ export component MainWindow inherits Window {
                         toggle-watched-preview => { details-toggle-watched(); }
                         play-trailer-preview(selection-id) => { play-stream(selection-id); }
                         enable-hover-preview: root.hover-preview-enabled;
-                        hover-preview-delay: root.hover-preview-delay-ms * 1ms;
+                        // The setting's own default is slower than a Mac would be.
+                        hover-preview-delay: (root.hover-preview-delay-ms == 1200 ? 650 : root.hover-preview-delay-ms) * 1ms;
                         hover-preview-requested(id, media-type, x, y, w, h) => {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
+                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
                         scroll-y <=> discover-scroll-y;
                     }
 
@@ -1699,11 +1734,13 @@ export component MainWindow inherits Window {
                         play-item(id) => { library-play-item(id); }
                         dismiss-item(id) => { library-dismiss-item(id); }
                         enable-hover-preview: root.hover-preview-enabled;
-                        hover-preview-delay: root.hover-preview-delay-ms * 1ms;
+                        // The setting's own default is slower than a Mac would be.
+                        hover-preview-delay: (root.hover-preview-delay-ms == 1200 ? 650 : root.hover-preview-delay-ms) * 1ms;
                         hover-preview-requested(id, media-type, x, y, w, h) => {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
+                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
                         local-add-root(path) => { library-local-add-root(path); }
                         local-rescan => { library-local-rescan(); }
                         local-play(id) => { library-local-play(id); }
@@ -2003,6 +2040,11 @@ export component MainWindow inherits Window {
                     }
 
                     if (root.effective-active-tab == 6) : SearchPage {
+                        genre-selected(genre) => {
+                            root.genre-tries = 0;
+                            root.wanted-genre = genre;
+                            root.tab-changed(1);
+                        }
                         width: parent.width;
                         height: parent.height;
                         unit: root.ui-unit;
@@ -2025,11 +2067,13 @@ export component MainWindow inherits Window {
                         catalog-visible(index) => { search-catalog-visible(index); }
                         poster-requested(url) => { request-poster(url); }
                         enable-hover-preview: root.hover-preview-enabled;
-                        hover-preview-delay: root.hover-preview-delay-ms * 1ms;
+                        // The setting's own default is slower than a Mac would be.
+                        hover-preview-delay: (root.hover-preview-delay-ms == 1200 ? 650 : root.hover-preview-delay-ms) * 1ms;
                         hover-preview-requested(id, media-type, x, y, w, h) => {
                             root.hover-preview-open(id, media-type, x, y, w, h);
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
+                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
                     }
 
                     if (root.effective-active-tab == 7) : DownloadsPage {
@@ -2083,6 +2127,7 @@ export component MainWindow inherits Window {
                 root.hover-preview-play();
                 root.hover-preview-close();
             }
+            scrolled => { root.hover-preview-close(); }
             pointer-entered => { root.hover-preview-keep(); }
             pointer-left => {
                 root.hover-preview-popup-hovered = false;

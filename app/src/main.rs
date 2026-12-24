@@ -77,6 +77,7 @@ mod single_instance;
 mod taskbar_media;
 mod theme_studio;
 mod thumbnail_preview;
+mod trailer_links;
 mod tray;
 mod window_events;
 mod window_controls;

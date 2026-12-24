@@ -1,5 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Motion, Page, Lift } from "../components/motion.slint";
+import { Tv, TvHeading } from "../components/cinema.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { MediaCardGridRow, MediaGridPlaceholder } from "../components/media_carousel.slint";
 import { ButtonSurface, IconAction, PillButton } from "../components/button.slint";
@@ -20,7 +22,7 @@ export struct DiscoverFilterOption {
     selected: bool,
 }
 
-export component DiscoverPage inherits Rectangle {
+export component DiscoverPage inherits Page {
     in property <[DiscoverRow]> rows: [];
     in property <int> column-count: 6;
     in property <bool> loading: false;
@@ -58,6 +60,7 @@ export component DiscoverPage inherits Rectangle {
 
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
+    callback hover-preview-soon(string);
     callback type-changed(string);
     callback catalog-changed(string);
     callback genre-changed(string);
@@ -106,7 +109,7 @@ export component DiscoverPage inherits Rectangle {
     property <length> card-width: root.column-count > 0
         ? (root.grid-width - (root.column-count - 1) * 0.5 * root.unit) / root.column-count
         : root.grid-width;
-    property <length> card-height: (root.card-width - 2 * root.unit) * 1.464 + 6 * root.unit;
+    property <length> card-height: (root.card-width - 2 * root.unit) * 1.464 + 4.6 * root.unit;
 
     background: transparent;
 
@@ -118,16 +121,23 @@ export component DiscoverPage inherits Rectangle {
             spacing: 0px;
 
             Rectangle {
-                height: root.selected-addon-installed ? 5.75 * root.unit : 10 * root.unit;
+                height: root.selected-addon-installed ? 88 / 14 * root.unit : 11 * root.unit;
 
                 HorizontalLayout {
-                    padding: 1.5 * root.unit;
-                    spacing: 1.5 * root.unit;
-                    alignment: start;
+                    height: 88 / 14 * root.unit;
+                    y: 0;
+                    padding-left: 2.5 * root.unit;
+                    padding-right: 2.5 * root.unit;
+                    padding-top: 29 / 14 * root.unit;
+                    padding-bottom: 29 / 14 * root.unit;
+                    spacing: 10 / 14 * root.unit;
+
+                    TvHeading { u: root.unit / 14; text: @tr("Discover" => "Discover"); }
+                    Rectangle { horizontal-stretch: 1; }
 
                     SelectField {
                         unit: root.unit;
-                        field-width: 15 * root.unit;
+                        field-width: 11 * root.unit;
                         value: root.active-type;
                         placeholder: @tr("Type");
                         options: root.available-types;
@@ -145,7 +155,7 @@ export component DiscoverPage inherits Rectangle {
 
                     SelectField {
                         unit: root.unit;
-                        field-width: 15 * root.unit;
+                        field-width: 11 * root.unit;
                         value: root.active-catalog;
                         placeholder: @tr("Catalog");
                         options: root.available-catalogs;
@@ -163,7 +173,7 @@ export component DiscoverPage inherits Rectangle {
 
                     SelectField {
                         unit: root.unit;
-                        field-width: 15 * root.unit;
+                        field-width: 11 * root.unit;
                         value: root.active-genre;
                         placeholder: @tr("Genre");
                         options: root.available-genres;
@@ -181,8 +191,10 @@ export component DiscoverPage inherits Rectangle {
 
                     if (root.available-extra-options.length > 0) : PillButton {
                         width: 10 * root.unit;
-                        height: 3.25 * root.unit;
+                        height: 30 / 14 * root.unit;
                         unit: root.unit;
+                        label-font-size: 13 / 14 * root.unit;
+                        icon-size: root.unit;
                         label: @tr("All filters");
                         show-icon: true;
                         use-svg-icon: true;
@@ -198,7 +210,7 @@ export component DiscoverPage inherits Rectangle {
 
                 if (!root.selected-addon-installed) : Rectangle {
                     x: 1.5 * root.unit;
-                    y: 5.5 * root.unit;
+                    y: 6 * root.unit;
                     width: parent.width - 3 * root.unit;
                     height: 3.5 * root.unit;
                     border-radius: Theme.border-radius;
@@ -261,6 +273,7 @@ export component DiscoverPage inherits Rectangle {
                 viewport-y <=> root.scroll-y;
                 horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
                 changed viewport-y => {
+                Motion.moved();
                     root.check-pagination(self.viewport-height + self.viewport-y - self.height);
                 }
                 changed viewport-height => {
@@ -300,6 +313,7 @@ export component DiscoverPage inherits Rectangle {
                             root.hover-preview-requested(id, media-type, x, y, width, height);
                         }
                         hover-preview-dismissed => { root.hover-preview-dismissed(); }
+                        hover-preview-soon(id) => { root.hover-preview-soon(id); }
                     }
                 }
             }

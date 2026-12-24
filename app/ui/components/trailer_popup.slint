@@ -1,10 +1,9 @@
 import { Theme } from "../theme.slint";
-import { ButtonSurface, PillButton, IconAction } from "button.slint";
-import { Chip } from "chip.slint";
+import { Tv, TvPlay, RoundButton } from "cinema.slint";
+import { Motion } from "motion.slint";
 
-// Floating hover card shown above a catalog poster once the hover threshold in
-// MediaCard elapses. The video frame is pushed in from the preview MPV worker;
-// everything else is projected metadata for the hovered item.
+// The card that grows out of a poster the pointer rests on: a trailer, what it
+// is, and two buttons, on Liquid Glass. As tall as what it has to say.
 export component TrailerHoverPopup inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
     in property <bool> active: false;
@@ -37,279 +36,150 @@ export component TrailerHoverPopup inherits Rectangle {
     callback toggle-library-requested();
     callback pointer-entered();
     callback pointer-left();
+    callback scrolled();
 
-    private property <int> pulse-tick: 0;
-    property <length> popup-width: min(26 * root.unit, max(18 * root.unit, root.width - 4 * root.unit));
-    property <length> video-height: root.popup-width * Theme.landscape-shape-ratio;
-    property <length> info-height: 12.5 * root.unit;
-    property <length> popup-height: root.video-height + root.info-height;
-    // Centre on the card, then keep the whole card inside the viewport so the
-    // first and last column of a grid stay fully readable.
-    property <length> desired-x: root.anchor-x + (root.anchor-width - root.popup-width) / 2;
-    property <length> desired-y: root.anchor-y + (root.anchor-height - root.popup-height) / 2;
-    property <length> popup-x: max(root.unit,
-        min(root.width - root.popup-width - root.unit, root.desired-x));
-    property <length> popup-y: max(root.unit,
-        min(root.height - root.popup-height - root.unit, root.desired-y));
+    private property <length> u: root.unit / 14;
+    private property <length> wide: min(348 * u, root.width - 32 * u);
+    private property <length> film: root.wide * 9 / 16;
+    private property <length> tall: root.film + words.preferred-height;
+    // Over the card, but never off the window.
+    private property <length> left: clamp(root.anchor-x + (root.anchor-width - root.wide) / 2, 16 * u, max(16 * u, root.width - root.wide - 16 * u));
+    private property <length> top: clamp(root.anchor-y + (root.anchor-height - root.tall) / 2, 16 * u, max(16 * u, root.height - root.tall - 16 * u));
+    // 0 while it is a poster, 1 when it is out.
+    private property <float> out: root.active ? 1 : 0;
+    animate out { duration: root.active ? 340ms : 160ms; easing: root.active ? Motion.spring : ease-out; }
 
     background: transparent;
-    // Kept mounted through the fade-out so dismissal does not pop.
-    visible: root.active || card.opacity > 0.01;
+    visible: root.active || root.out > 0.01;
 
     card := Rectangle {
-        x: root.popup-x;
-        y: root.popup-y;
-        width: root.popup-width;
-        height: root.popup-height;
-        background: Theme.modal-background;
-        border-radius: Theme.border-radius;
-        border-width: 1px;
-        border-color: Theme.card-border;
-        drop-shadow-blur: 2 * root.unit;
-        drop-shadow-color: Theme.background-dark-40;
-        opacity: root.active ? 1 : 0;
-        clip: true;
-
-        animate opacity { duration: Theme.motion-control; easing: ease-out; }
+        x: root.left;
+        y: root.top;
+        width: root.wide;
+        height: root.tall;
+        border-radius: 16 * u;
+        background: @linear-gradient(1234deg, #1c1c1e80 0%, #040000 100%);
+        drop-shadow-blur: 44 * u;
+        drop-shadow-offset-y: 16 * u;
+        drop-shadow-color: #000000a6;
+        opacity: clamp(root.out * 1.6, 0, 1);
+        transform-origin: { x: root.anchor-x + root.anchor-width / 2 - root.left, y: root.anchor-y + root.anchor-height / 2 - root.top };
+        transform-scale: 0.8 + 0.2 * root.out;
 
         hover-area := TouchArea {
-            width: parent.width;
-            height: parent.height;
+            mouse-cursor: pointer;
             clicked => { root.play-requested(); }
+            scroll-event(e) => { root.scrolled(); return reject; }
         }
 
-        // The popup covers the card that opened it, so it has to take over the
-        // hover contract or the preview would tear down on entry. Nested
-        // controls own the pointer while hovered, so the contract is derived
-        // from all of them at once: reacting to the individual `has-hover`
-        // edges would depend on the order Slint delivers enter and leave in.
-        private property <bool> pointer-inside: hover-area.has-hover
-            || mute-button.has-hover
-            || play-button.has-hover
-            || library-button.has-hover;
-        changed pointer-inside => {
-            if (self.pointer-inside) {
-                root.pointer-entered();
-            } else {
-                root.pointer-left();
+        // Nested buttons own the pointer while it is over them, so "inside" is
+        // all of them at once.
+        private property <bool> inside: hover-area.has-hover || sound.has-hover || play.has-hover || keep.has-hover;
+        changed inside => {
+            if (self.inside) { root.pointer-entered(); } else { root.pointer-left(); }
+        }
+
+        Rectangle {
+            x: 0;
+            y: 0;
+            width: root.wide;
+            height: root.film;
+            border-top-left-radius: 16 * u;
+            border-top-right-radius: 16 * u;
+            clip: true;
+            background: #1c1c1e;
+
+            // The picture stands in for the trailer until its first frame, so
+            // that nothing seems to be missing.
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.poster;
+                image-fit: cover;
+                transform-scale: root.active ? 1.06 : 1;
+                animate transform-scale { duration: 6s; easing: ease-out; }
+            }
+            Image {
+                width: 100%;
+                height: 100%;
+                source: root.frame;
+                image-fit: cover;
+                opacity: root.has-frame ? 1 : 0;
+                animate opacity { duration: 500ms; easing: ease-in-out; }
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: 60 * u;
+                background: @linear-gradient(180deg, #00000000 0%, #00000080 100%);
+            }
+            // A thin light that runs along the bottom while the trailer loads.
+            if (root.loading && !root.has-frame) : Rectangle {
+                y: parent.height - 2 * u;
+                height: 2 * u;
+                clip: true;
+                background: #ffffff26;
+                Rectangle {
+                    width: parent.width * 0.35;
+                    x: -self.width + mod(animation-tick() / 1ms, 1300) / 1300 * (parent.width + self.width);
+                    border-radius: 1 * u;
+                    background: #ffffffcc;
+                }
             }
         }
 
-        VerticalLayout {
-            spacing: 0px;
-            padding: 0px;
+        words := VerticalLayout {
+            x: 0;
+            y: root.film;
+            width: root.wide;
+            height: self.preferred-height;
+            padding: 16 * u;
+            padding-top: 13 * u;
+            spacing: 5 * u;
 
-            video := Rectangle {
-                height: root.video-height;
-                background: Theme.background;
-                clip: true;
-
-                if (root.poster.width > 0) : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.poster;
-                    image-fit: cover;
-                    opacity: root.has-frame ? 0 : 0.45;
-                    animate opacity { duration: Theme.motion-control; }
+            Text { text: root.title; color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; overflow: elide; }
+            Text {
+                text: (root.year)
+                    + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
+                    + (root.runtime != "" ? "  ·  " + root.runtime : "")
+                    + (root.rating != "" ? "  ·  IMDb " + root.rating : "");
+                color: #ffffffb3;
+                font-family: Tv.text-font;
+                font-size: 12.5 * u;
+                font-weight: 500;
+                overflow: elide;
+            }
+            if (root.description != "") : Text {
+                height: min(self.preferred-height, 49 * u);
+                text: root.description;
+                color: #ffffff99;
+                font-family: Tv.text-font;
+                font-size: 12.5 * u;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                padding-top: 9 * u;
+                spacing: 9 * u;
+                play := TvPlay { u: root.u; small: true; clicked => { root.play-requested(); } }
+                keep := RoundButton {
+                    u: root.u;
+                    width: 34 * u;
+                    height: 34 * u;
+                    icon: root.in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
+                    accessible-name: root.in-library ? @tr("TRAILER_PREVIEW_IN_LIBRARY" => "In Library") : @tr("TRAILER_PREVIEW_ADD_LIBRARY" => "Add to Library");
+                    clicked => { root.toggle-library-requested(); }
                 }
-
-                if (root.has-frame) : Image {
-                    width: parent.width;
-                    height: parent.height;
-                    source: root.frame;
-                    image-fit: contain;
-                }
-
-                // Buffering / unavailable indicator.
-                if (!root.has-frame) : Rectangle {
-                    width: parent.width;
-                    height: parent.height;
-                    background: Theme.background-dark-40;
-
-                    VerticalLayout {
-                        alignment: center;
-                        spacing: 0.75 * root.unit;
-
-                        Rectangle {
-                            height: 2 * root.unit;
-                            background: transparent;
-
-                            HorizontalLayout {
-                                alignment: center;
-                                spacing: 0.5 * root.unit;
-
-                                for index in 3 : Rectangle {
-                                    width: 0.6 * root.unit;
-                                    height: 0.6 * root.unit;
-                                    y: (parent.height - self.height) / 2;
-                                    border-radius: self.width / 2;
-                                    background: Theme.primary-foreground;
-                                    opacity: root.loading
-                                        ? (root.pulse-tick == index ? 0.95 : 0.25)
-                                        : 0;
-                                    animate opacity { duration: Theme.motion-control; }
-                                }
-                            }
-                        }
-
-                        Text {
-                            text: root.loading
-                                ? @tr("TRAILER_PREVIEW_LOADING" => "Loading preview…")
-                                : root.status;
-                            color: Theme.text-secondary;
-                            font-size: 0.9 * root.unit;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
-                            overflow: elide;
-                        }
-                    }
-                }
-
-                // Bottom scrim keeps the mute control legible over bright frames.
-                Rectangle {
-                    y: parent.height - 3 * root.unit;
-                    width: parent.width;
-                    height: 3 * root.unit;
-                    background: @linear-gradient(180deg,
-                        Theme.background.with-alpha(0) 0%,
-                        Theme.background.with-alpha(0.75) 100%);
-                }
-
-                mute-button := IconAction {
-                    x: parent.width - self.width - 0.75 * root.unit;
-                    y: parent.height - self.height - 0.75 * root.unit;
-                    width: 2.75 * root.unit;
-                    height: 2.75 * root.unit;
-                    unit: root.unit;
-                    icon-size: 1.25 * root.unit;
-                    icon-source: root.muted
-                        ? @image-url("../assets/images/icons/volume-off.svg")
-                        : @image-url("../assets/images/icons/volume-high.svg");
-                    label: root.muted
-                        ? @tr("TRAILER_PREVIEW_UNMUTE" => "Unmute preview")
-                        : @tr("TRAILER_PREVIEW_MUTE" => "Mute preview");
+                Rectangle { horizontal-stretch: 1; }
+                sound := RoundButton {
+                    u: root.u;
+                    width: 34 * u;
+                    height: 34 * u;
+                    icon-size: 17 * u;
+                    icon: root.muted ? @image-url("../assets/images/icons/tv/volume-x.svg") : @image-url("../assets/images/icons/tv/volume-2.svg");
+                    accessible-name: root.muted ? @tr("TRAILER_PREVIEW_UNMUTE" => "Unmute preview") : @tr("TRAILER_PREVIEW_MUTE" => "Mute preview");
                     clicked => { root.toggle-muted(); }
                 }
             }
-
-            Rectangle {
-                height: root.info-height;
-                background: transparent;
-
-                VerticalLayout {
-                    padding-left: 1.25 * root.unit;
-                    padding-right: 1.25 * root.unit;
-                    padding-top: 0.9 * root.unit;
-                    padding-bottom: 0.9 * root.unit;
-                    spacing: 0.5 * root.unit;
-
-                    Text {
-                        text: root.title;
-                        color: Theme.primary-foreground;
-                        font-size: 1.15 * root.unit;
-                        font-weight: 700;
-                        overflow: elide;
-                    }
-
-                    HorizontalLayout {
-                        spacing: 0.75 * root.unit;
-                        alignment: start;
-
-                        if (root.year != "") : Text {
-                            text: root.year;
-                            color: Theme.text-secondary;
-                            font-size: 0.9 * root.unit;
-                            vertical-alignment: center;
-                        }
-                        if (root.runtime != "") : Text {
-                            text: root.runtime;
-                            color: Theme.text-secondary;
-                            font-size: 0.9 * root.unit;
-                            vertical-alignment: center;
-                        }
-                        if (root.rating != "") : HorizontalLayout {
-                            spacing: 0.25 * root.unit;
-
-                            Image {
-                                width: 0.9 * root.unit;
-                                height: 0.9 * root.unit;
-                                y: (parent.height - self.height) / 2;
-                                source: @image-url("../assets/images/icons/imdb.svg");
-                                colorize: Theme.imdb;
-                                image-fit: contain;
-                            }
-                            Text {
-                                text: root.rating;
-                                color: Theme.text-secondary;
-                                font-size: 0.9 * root.unit;
-                                vertical-alignment: center;
-                            }
-                        }
-                    }
-
-                    if (root.genres.length > 0) : HorizontalLayout {
-                        height: 1.75 * root.unit;
-                        spacing: 0.4 * root.unit;
-                        alignment: start;
-
-                        for genre in root.genres : Chip {
-                            unit: 0.75 * root.unit;
-                            height: parent.height;
-                            label: genre;
-                        }
-                    }
-
-                    Text {
-                        vertical-stretch: 1;
-                        text: root.description;
-                        color: Theme.text-muted;
-                        font-size: 0.9 * root.unit;
-                        wrap: word-wrap;
-                        overflow: elide;
-                    }
-
-                    HorizontalLayout {
-                        height: 2.75 * root.unit;
-                        spacing: 0.5 * root.unit;
-                        alignment: start;
-
-                        play-button := PillButton {
-                            unit: root.unit;
-                            height: parent.height;
-                            width: 9 * root.unit;
-                            primary: true;
-                            show-icon: true;
-                            icon-source: @image-url("../assets/images/icons/play.svg");
-                            icon-size: 1.1 * root.unit;
-                            label-font-size: 0.95 * root.unit;
-                            label: @tr("TRAILER_PREVIEW_PLAY_FULL" => "Play Full");
-                            clicked => { root.play-requested(); }
-                        }
-
-                        library-button := PillButton {
-                            unit: root.unit;
-                            height: parent.height;
-                            width: 10.5 * root.unit;
-                            show-icon: true;
-                            icon-size: 1.1 * root.unit;
-                            label-font-size: 0.95 * root.unit;
-                            icon-source: root.in-library
-                                ? @image-url("../assets/images/icons/checkmark.svg")
-                                : @image-url("../assets/images/icons/add-to-library.svg");
-                            label: root.in-library
-                                ? @tr("TRAILER_PREVIEW_IN_LIBRARY" => "In Library")
-                                : @tr("TRAILER_PREVIEW_ADD_LIBRARY" => "Add to Library");
-                            clicked => { root.toggle-library-requested(); }
-                        }
-                    }
-                }
-            }
         }
-    }
-
-    pulse := Timer {
-        interval: 350ms;
-        running: root.active && root.loading && !root.has-frame;
-        triggered => { root.pulse-tick = Math.mod(root.pulse-tick + 1, 3); }
     }
 }

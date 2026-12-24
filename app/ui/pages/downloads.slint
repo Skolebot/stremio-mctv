@@ -1,5 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Page } from "../components/motion.slint";
 import { PillButton } from "../components/button.slint";
 import { EmptyState } from "../components/feedback.slint";
 
@@ -17,7 +18,7 @@ export struct DownloadItem {
     can-delete: bool,
 }
 
-export component DownloadsPage inherits Rectangle {
+export component DownloadsPage inherits Page {
     in property <length> unit: Theme.root-font-size;
     in property <[DownloadItem]> items: [];
     in property <bool> loading: false;

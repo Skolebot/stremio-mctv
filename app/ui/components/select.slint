@@ -1,6 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
+import { Motion } from "motion.slint";
 
 // Shared popup select. Its label and option geometry follow the official
 // Multiselect, while the string model preserves the native page API.
@@ -21,10 +22,11 @@ export component SelectField inherits Rectangle {
     callback selected(string);
 
     width: root.field-width;
-    height: 2.75 * root.unit;
+    // A Mac's pop-up button.
+    height: 30 / 14 * root.unit;
     border-radius: root.height / 2;
-    background: root.surface-color;
-    z: root.open ? 10000 : 0;
+    background: label-button.has-hover ? #ffffff24 : #ffffff14;
+    animate background { duration: 140ms; }
 
     pure function translate-option(val: string) -> string {
         return val == "All" ? @tr("ALL" => "All") :
@@ -35,14 +37,14 @@ export component SelectField inherits Rectangle {
                val == "Channel" ? @tr("TYPE_channel" => "Channel") :
                val == "TV channel" ? @tr("TYPE_tv" => "TV channel") :
                val == "Other" ? @tr("TYPE_other" => "Other") :
-               val == "Last Watched" ? @tr("SORT_LASTWATCHED" => "last watched") :
-               val == "A–Z" ? @tr("SORT_NAME" => "a-z") :
-               val == "A-Z" ? @tr("SORT_NAME" => "a-z") :
-               val == "Z–A" ? @tr("SORT_NAMEREVERSE" => "z-a") :
-               val == "Z-a" ? @tr("SORT_NAMEREVERSE" => "z-a") :
-               val == "Most Watched" ? @tr("SORT_TIMESWATCHED" => "most watched") :
-               val == "Watched" ? @tr("SORT_WATCHED" => "watched") :
-               val == "Not Watched" ? @tr("SORT_NOTWATCHED" => "not watched") :
+               val == "Last Watched" ? @tr("SORT_LASTWATCHED" => "Last watched") :
+               val == "A–Z" ? @tr("SORT_NAME" => "A–Z") :
+               val == "A-Z" ? @tr("SORT_NAME" => "A–Z") :
+               val == "Z–A" ? @tr("SORT_NAMEREVERSE" => "Z–A") :
+               val == "Z-a" ? @tr("SORT_NAMEREVERSE" => "Z–A") :
+               val == "Most Watched" ? @tr("SORT_TIMESWATCHED" => "Most watched") :
+               val == "Watched" ? @tr("SORT_WATCHED" => "Watched") :
+               val == "Not Watched" ? @tr("SORT_NOTWATCHED" => "Not watched") :
                val == "Type" ? @tr("TYPE" => "Type") :
                val == "Catalog" ? @tr("CATALOG" => "Catalog") :
                val == "Genre" ? @tr("GENRE" => "Genre") :
@@ -101,16 +103,16 @@ export component SelectField inherits Rectangle {
         }
 
         HorizontalLayout {
-            padding-left: 1.5 * root.unit;
-            padding-right: 1.5 * root.unit;
-            spacing: root.unit;
+            padding-left: root.unit;
+            padding-right: 0.55 * root.unit;
+            spacing: 0.4 * root.unit;
 
             Text {
                 horizontal-stretch: 1;
                 text: root.value == "" ? translate-option(root.placeholder) : translate-option(root.value);
                 color: Theme.primary-foreground;
                 opacity: root.value == "" ? 0.6 : 1;
-                font-size: root.unit;
+                font-size: 13 / 14 * root.unit;
                 font-weight: 500;
                 vertical-alignment: center;
                 overflow: elide;
@@ -123,35 +125,34 @@ export component SelectField inherits Rectangle {
                 width: 1.5 * root.unit;
                 background: transparent;
 
-                Image {
-                    x: (parent.width - self.width) / 2;
-                    y: (parent.height - self.height) / 2;
-                    width: root.unit;
-                    height: root.unit;
-                    source: root.open
-                        ? @image-url("../assets/images/icons/caret-up.svg")
-                        : @image-url("../assets/images/icons/caret-down.svg");
-                    colorize: Theme.primary-foreground;
-                    opacity: 0.4;
-                    image-fit: contain;
-                }
+                Image { y: parent.height / 2 - 0.72 * root.unit; width: 0.8 * root.unit; height: 0.8 * root.unit; source: @image-url("../assets/images/icons/tv/chevron-up.svg"); colorize: #ffffffb3; }
+                Image { y: parent.height / 2 - 0.08 * root.unit; width: 0.8 * root.unit; height: 0.8 * root.unit; source: @image-url("../assets/images/icons/tv/chevron-down.svg"); colorize: #ffffffb3; }
             }
         }
     }
 
     popup := PopupWindow {
         x: 0px;
-        y: root.height + 2px;
-        width: root.width;
+        y: root.height + 0.4 * root.unit;
+        width: max(root.width, 12 * root.unit);
         height: root.options.length == 0
             ? 3 * root.unit
-            : min(root.options.length, 7) * 2.5 * root.unit;
+            : min(root.options.length, 10) * 2 * root.unit + 0.8 * root.unit;
 
         menu := Rectangle {
             width: 100%;
             height: 100%;
-            border-radius: Theme.border-radius;
-            background: Theme.modal-color;
+            private property <bool> here;
+            Timer { interval: 8ms; running: !menu.here; triggered => { menu.here = true; } }
+            opacity: self.here ? 1 : 0;
+            transform-scale: self.here ? 1 : 0.92;
+            transform-origin: { x: self.width / 2, y: 0px };
+            animate opacity { duration: 120ms; }
+            animate transform-scale { duration: 260ms; easing: Motion.spring; }
+            border-radius: 0.9 * root.unit;
+            background: #2b2b2df5;
+            border-width: 1px;
+            border-color: #ffffff24;
             drop-shadow-blur: Theme.outer-glow-blur;
             drop-shadow-color: Theme.outer-glow-color;
             clip: true;
@@ -161,7 +162,7 @@ export component SelectField inherits Rectangle {
                 height: parent.height;
                 text: @tr("No options");
                 color: Theme.surface-light-90;
-                font-size: 1.2 * root.unit;
+                font-size: 13 / 14 * root.unit;
                 font-weight: 500;
                 horizontal-alignment: center;
                 vertical-alignment: center;
@@ -175,17 +176,20 @@ export component SelectField inherits Rectangle {
                     x: 0px;
                     y: 0px;
                     width: 100%;
+                    padding: 0.4 * root.unit;
                     spacing: 0px;
 
                     for option[index] in root.options : option-button := ButtonSurface {
                         horizontal-stretch: 1;
-                        height: 2.5 * root.unit;
+                        height: 2 * root.unit;
+                        border-radius: 0.55 * root.unit;
+                        give: 0;
                         enabled: root.option-enabled.length == 0
                             ? true
                             : (index < root.option-enabled.length ? root.option-enabled[index] : true);
                         accessible-name: translate-option(option);
                         background: self.has-hover || self.has-focus
-                            ? Theme.overlay-color
+                            ? Theme.primary-accent
                             : transparent;
                         clicked => {
                             root.value = option;
@@ -195,26 +199,21 @@ export component SelectField inherits Rectangle {
                         }
 
                         HorizontalLayout {
-                            padding-left: root.unit;
-                            padding-right: root.unit;
-                            padding-top: 0.5 * root.unit;
-                            padding-bottom: 0.5 * root.unit;
-                            spacing: root.unit;
+                            padding-left: 0.5 * root.unit;
+                            padding-right: 0.7 * root.unit;
+                            spacing: 0.4 * root.unit;
 
+                            Rectangle {
+                                width: 1 * root.unit;
+                                if (option == root.value) : Image { width: 0.95 * root.unit; height: 0.95 * root.unit; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
+                            }
                             Text {
                                 horizontal-stretch: 1;
                                 text: translate-option(option);
-                                color: Theme.primary-foreground;
-                                font-size: root.unit;
+                                color: white;
+                                font-size: 13 / 14 * root.unit;
                                 vertical-alignment: center;
                                 overflow: elide;
-                            }
-
-                            if (option == root.value) : Rectangle {
-                                width: 0.5 * root.unit;
-                                height: 0.5 * root.unit;
-                                border-radius: self.width / 2;
-                                background: Theme.secondary-accent;
                             }
                         }
                     }

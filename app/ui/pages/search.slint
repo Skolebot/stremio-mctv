@@ -1,11 +1,13 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { EmptyState, SearchHint } from "../components/feedback.slint";
+import { Motion, Page, Lift } from "../components/motion.slint";
+import { Tv, TvHeading } from "../components/cinema.slint";
+import { EmptyState } from "../components/feedback.slint";
 import { MediaCatalogRow } from "../components/media_carousel.slint";
 import { MetaRowPlaceholder } from "../components/meta_row.slint";
 import { BoardSection } from "board.slint";
 
-export component SearchPage inherits Rectangle {
+export component SearchPage inherits Page {
     width: 1280px;
     height: 720px;
     in property <string> query: "";
@@ -19,60 +21,56 @@ export component SearchPage inherits Rectangle {
     callback poster-requested(string);
     callback hover-preview-requested(string, string, length, length, length, length);
     callback hover-preview-dismissed();
+    callback hover-preview-soon(string);
 
     in property <length> unit: Theme.root-font-size;
     property <int> visible-count: root.width > 2100px ? 9 :
         (root.width > 1500px ? 8 : (root.width > 1200px ? 7 :
         (root.width > 900px ? 6 : 4)));
     property <length> card-width: (root.width - 2 * root.unit) / root.visible-count;
-    property <length> card-height: (root.card-width - 2 * root.unit) * 1.464 + 6 * root.unit;
+    property <length> card-height: (root.card-width - 2 * root.unit) * 1.464 + 4.6 * root.unit;
 
     background: transparent;
 
-    // This is the exact empty-search composition used by the web route: one
-    // understated title followed by four searchable-domain hints.
-    if (root.query == "") : VerticalLayout {
-        alignment: center;
-        spacing: 2.5 * root.unit;
-        padding-left: 2 * root.unit;
-        padding-right: 2 * root.unit;
+    callback genre-selected(string);
+    private property <length> u: root.unit / 14;
 
-        Text {
-            text: @tr("SEARCH_ANYTHING" => "You Can Search Anything...");
-            color: Theme.text-primary;
-            opacity: 0.4;
-            font-size: 1.6 * root.unit;
-            horizontal-alignment: center;
-        }
-
-        HorizontalLayout {
-            alignment: center;
-            HorizontalLayout {
-                width: min(46 * root.unit, root.width - 4 * root.unit);
-                height: 10 * root.unit;
-                alignment: center;
-                spacing: 2 * root.unit;
-
-                SearchHint {
-                    unit: root.unit;
-                    icon-source: @image-url("../assets/images/icons/trailer.svg");
-                    label: @tr("SEARCH_CATEGORIES" => "Movies, Series, YouTube & TV");
-                }
-                SearchHint {
-                    unit: root.unit;
-                    icon-source: @image-url("../assets/images/icons/actors.svg");
-                    label: @tr("SEARCH_PERSONS" => "Actors, Directors & Writers");
-                }
-                SearchHint {
-                    unit: root.unit;
-                    icon-source: @image-url("../assets/images/icons/link.svg");
-                    label: @tr("SEARCH_PROTOCOLS" => "HTTP & Magnet Links");
-                }
-                SearchHint {
-                    unit: root.unit;
-                    icon-source: @image-url("../assets/images/icons/imdb-outline.svg");
-                    label: @tr("SEARCH_TYPES" => "IMDB / TVDB links");
-                }
+    // What the Apple TV app shows before you type: things to browse.
+    if (root.query == "") : ListView {
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        for _all in 1 : Rectangle {
+            private property <int> across: max(2, floor((root.width - 60 * u) / (236 * u)));
+            private property <length> gap: 16 * u;
+            private property <length> wide: (root.width - 76 * u - (across - 1) * gap) / across;
+            private property <length> tall: wide * 0.5;
+            width: root.width;
+            height: 88 * u + ceil(tiles.length / across) * (tall + gap) + 20 * u;
+            private property <[{name: string, a: color, b: color}]> tiles: [
+                { name: "Action", a: #ff6b3d, b: #b3182b }, { name: "Comedy", a: #ffc53d, b: #e0701a },
+                { name: "Drama", a: #8a6bff, b: #45259c }, { name: "Thriller", a: #4a5a78, b: #171c2b },
+                { name: "Sci-Fi", a: #36c5f0, b: #1a4fb8 }, { name: "Horror", a: #a3162e, b: #2a0610 },
+                { name: "Animation", a: #ff7ac0, b: #b8288f }, { name: "Family", a: #5edb8a, b: #148a5c },
+                { name: "Adventure", a: #d9a24a, b: #7a4a1c }, { name: "Crime", a: #6f7a8c, b: #2c333f },
+                { name: "Documentary", a: #35b8a6, b: #0e5a63 }, { name: "Fantasy", a: #b078ff, b: #4a35c4 },
+                { name: "Mystery", a: #5668c9, b: #1f2560 }, { name: "Romance", a: #ff6f91, b: #b01e4f },
+                { name: "Western", a: #c98a52, b: #6b3b1a }, { name: "History", a: #a89572, b: #55452c },
+            ];
+            TvHeading { x: 38 * u; y: 28 * u; height: 34 * u; u: u; text: @tr("Browse"); }
+            for tile[i] in tiles : Lift {
+                x: 38 * u + mod(i, across) * (wide + gap);
+                y: 84 * u + floor(i / across) * (tall + gap);
+                width: wide;
+                height: tall;
+                u: u;
+                radius: 14 * u;
+                grow: 0.035;
+                under: @linear-gradient(150deg, tile.a 0%, tile.b 100%);
+                hovered: hit.has-hover;
+                pressed: hit.pressed;
+                px: hit.mouse-x / max(1px, hit.width);
+                py: hit.mouse-y / max(1px, hit.height);
+                Text { x: 14 * u; y: parent.height - self.height - 12 * u; text: tile.name; color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; }
+                hit := TouchArea { mouse-cursor: pointer; clicked => { root.genre-selected(tile.name); } }
             }
         }
     }
@@ -110,14 +108,17 @@ export component SearchPage inherits Rectangle {
     if (root.query != "" && root.sections.length > 0) : ListView {
         x: root.unit;
         width: max(0px, root.width - 2 * root.unit);
+        y: 24 * u;
+        height: root.height - 24 * u;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        changed viewport-y => { Motion.moved(); }
 
         for section in root.sections : Rectangle {
             property <string> p-shape: section.poster-shape != "" ? section.poster-shape : "poster";
             property <length> section-card-height: p-shape == "landscape"
-                ? (root.card-width - 2 * root.unit) * Theme.landscape-shape-ratio + 6 * root.unit
+                ? (root.card-width - 2 * root.unit) * Theme.landscape-shape-ratio + 4.6 * root.unit
                 : (p-shape == "square"
-                    ? (root.card-width - 2 * root.unit) + 6 * root.unit
+                    ? (root.card-width - 2 * root.unit) + 4.6 * root.unit
                     : root.card-height);
             width: parent.width;
             height: 3 * root.unit + section-card-height;
@@ -163,6 +164,7 @@ export component SearchPage inherits Rectangle {
                     root.hover-preview-requested(id, media-type, x, y, width, height);
                 }
                 hover-preview-dismissed => { root.hover-preview-dismissed(); }
+                hover-preview-soon(id) => { root.hover-preview-soon(id); }
             }
         }
     }

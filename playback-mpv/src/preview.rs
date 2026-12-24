@@ -48,9 +48,9 @@ impl Default for PreviewConfig {
             // The popup's video area is roughly 420x235 logical pixels, and
             // every frame is copied twice on its way to Slint, so decoding
             // larger than the card can show is pure bandwidth.
-            max_width: 480,
-            max_height: 270,
-            frame_interval: Duration::from_millis(66),
+            max_width: 640,
+            max_height: 360,
+            frame_interval: Duration::from_millis(41),
             load_timeout: Duration::from_secs(20),
             hardware_decoding: false,
             loop_playback: true,
@@ -73,6 +73,8 @@ const PREVIEW_YTDL_FORMAT: &str =
 pub struct PreviewSource {
     pub generation: u64,
     pub url: String,
+    /// Its sound, when that is a file of its own.
+    pub audio_url: Option<String>,
     pub start_seconds: f64,
     pub muted: bool,
 }
@@ -557,7 +559,11 @@ fn load_source(
     } else {
         0.0
     };
-    let load_options = format!("start={start:.6},pause=no");
+    let mut load_options = format!("start={start:.6},pause=no");
+    if let Some(audio) = source.audio_url.as_deref() {
+        // %length% keeps commas and equals signs in the link from ending it.
+        load_options.push_str(&format!(",audio-file=%{}%{audio}", audio.len()));
+    }
     // MPV 0.38 and newer place the playlist index before per-file options:
     // loadfile <url> <flags> <index> <options>.
     client
@@ -825,6 +831,7 @@ mod tests {
         let source = PreviewSource {
             generation: 1,
             url: "https://example.invalid/trailer.mp4".to_owned(),
+            audio_url: None,
             start_seconds: 0.0,
             muted: true,
         };

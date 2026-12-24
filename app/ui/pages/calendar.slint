@@ -1,5 +1,6 @@
 import { Theme } from "../theme.slint";
-import { ButtonSurface } from "../components/button.slint";
+import { Lift, Page } from "../components/motion.slint";
+import { Tv, TvHeading, RoundButton } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { CalendarGridPlaceholder } from "../components/loading_placeholders.slint";
 
@@ -23,111 +24,82 @@ export struct CalendarRow {
     cells: [CalendarCell],
 }
 
-component MonthButton inherits ButtonSurface {
-    in property <length> unit: 16px;
-    in property <string> label;
-    in property <bool> previous: false;
-    width: 6 * root.unit;
-    height: 3 * root.unit;
-    border-radius: 0.5 * root.unit;
-    background: root.has-hover ? Theme.overlay : transparent;
-    accessible-name: (root.previous ? @tr("Previous month") : @tr("Next month")) + " " + root.label;
-
-    HorizontalLayout {
-        padding-left: 0.5 * root.unit;
-        padding-right: 0.5 * root.unit;
-        spacing: 0.5 * root.unit;
-        alignment: center;
-
-        if (root.previous) : Text {
-            text: "‹";
-            color: Theme.text-primary;
-            opacity: root.has-hover ? 1 : 0.5;
-            font-size: 1.5 * root.unit;
-            vertical-alignment: center;
-        }
-        Text {
-            text: root.label;
-            color: Theme.text-primary;
-            opacity: root.has-hover ? 1 : 0.5;
-            font-size: root.unit;
-            font-weight: 500;
-            overflow: elide;
-            vertical-alignment: center;
-        }
-        if (!root.previous) : Text {
-            text: "›";
-            color: Theme.text-primary;
-            opacity: root.has-hover ? 1 : 0.5;
-            font-size: 1.5 * root.unit;
-            vertical-alignment: center;
-        }
-    }
-}
-
 component DayCell inherits Rectangle {
-    in property <length> unit: 16px;
+    in property <length> u: 1px;
     in property <CalendarCell> cell;
+    in property <bool> weekend;
     callback item-selected(string, string, string);
 
-    border-width: 0.15 * root.unit;
-    border-color: transparent;
-    background: root.cell.blank ? transparent : Theme.overlay;
+    background: root.weekend || root.cell.blank ? #ffffff08 : transparent;
     clip: true;
+    Rectangle { x: 0; y: 0; height: 1px; background: #ffffff1a; }
+    Rectangle { x: parent.width - 1px; width: 1px; background: #ffffff1a; }
 
     if (!root.cell.blank) : Rectangle {
-        x: 0.3 * root.unit;
-        y: 0.3 * root.unit;
-        width: root.cell.today ? 1.5 * root.unit : 2 * root.unit;
-        height: root.cell.today ? 1.5 * root.unit : 2 * root.unit;
-        border-radius: self.width / 2;
-        background: root.cell.today ? Theme.accent : transparent;
-
+        x: parent.width - self.width - 6 * u;
+        y: 6 * u;
+        width: 24 * u;
+        height: 24 * u;
+        border-radius: 12 * u;
+        background: root.cell.today ? #ff453a : transparent;
         Text {
             text: root.cell.day;
-            color: Theme.text-primary;
-            font-size: root.unit;
-            font-weight: 500;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+            color: root.cell.today ? white : (root.weekend ? Tv.second : #ffffffe6);
+            font-family: Tv.text-font;
+            font-size: 14 * u;
+            font-weight: root.cell.today ? 600 : 400;
         }
     }
 
-    if (!root.cell.blank && root.cell.items.length > 0) : Rectangle {
-        x: 0.1 * root.unit;
-        y: 2.4 * root.unit;
-        width: parent.width - 0.2 * root.unit;
-        height: parent.height - 2.5 * root.unit;
-        clip: true;
-
-        HorizontalLayout {
-            spacing: 0.2 * root.unit;
-            alignment: start;
-
-            for media in root.cell.items : ButtonSurface {
-                width: self.height * 2 / 3;
-                height: parent.height;
-                border-radius: 0.375 * root.unit;
-                clip: true;
-                background: Theme.overlay;
-                accessible-name: media.title;
-                clicked => {
-                    root.item-selected(media.meta-id, media.media-type, media.video-id);
-                }
-
-                Image {
-                    source: media.poster;
-                    width: parent.width;
-                    height: parent.height;
-                    image-fit: cover;
-                    opacity: media.poster.width > 0 ? 0.9 : 0;
-                }
-            }
+    // An episode, as Calendar shows an event: its picture, a bar and its name.
+    for media[i] in root.cell.blank ? [] : root.cell.items : event := Rectangle {
+        private property <bool> alone: root.cell.items.length == 1;
+        private property <length> tall: min(root.height - 14 * u, 150 * u);
+        private property <length> slip: alone ? 0px : min(self.tall * 2 / 3 + 6 * u, (root.width - 48 * u - self.tall * 2 / 3) / max(1, root.cell.items.length - 1));
+        x: 7 * u + i * self.slip;
+        y: root.height - self.tall - 7 * u;
+        width: alone ? root.width - 14 * u : self.tall * 2 / 3;
+        height: self.tall;
+        art := Lift {
+            x: 0;
+            y: 0;
+            width: event.tall * 2 / 3;
+            height: event.tall;
+            u: root.u;
+            radius: 7 * u;
+            grow: 0.03;
+            picture: media.poster;
+            hovered: over.has-hover;
+            pressed: over.pressed;
+            px: over.mouse-x / max(1px, self.width);
+            py: over.mouse-y / max(1px, self.height);
         }
+        if (alone) : Rectangle {
+            x: art.width + 9 * u;
+            y: 27 * u;
+            width: 3 * u;
+            height: 14 * u;
+            border-radius: 1.5 * u;
+            background: Tv.accent;
+        }
+        if (alone) : name := Text {
+            x: art.width + 17 * u;
+            y: 26 * u;
+            width: max(0px, event.width - self.x);
+            height: min(self.preferred-height, event.tall - 28 * u);
+            text: media.title;
+            color: over.has-hover ? white : #ffffffd9;
+            font-family: Tv.text-font;
+            font-size: 12.5 * u;
+            font-weight: 500;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+        over := TouchArea { mouse-cursor: pointer; clicked => { root.item-selected(media.meta-id, media.media-type, media.video-id); } }
     }
 }
 
-export component CalendarPage inherits Rectangle {
+export component CalendarPage inherits Page {
     width: 1280px;
     height: 720px;
     in property <bool> authenticated: false;
@@ -144,7 +116,8 @@ export component CalendarPage inherits Rectangle {
 
     in property <length> unit: Theme.root-font-size;
 
-    background: Theme.main-gradient;
+    background: Tv.page;
+    private property <length> u: root.unit / 14;
 
     pure function translate-calendar-string(val: string) -> string {
         return val == "Monday" ? @tr("Monday") :
@@ -176,88 +149,53 @@ export component CalendarPage inherits Rectangle {
     }
 
     if (root.authenticated) : VerticalLayout {
-        padding-left: 1.5 * root.unit;
-        padding-right: 0.5 * root.unit;
-        padding-bottom: 1.5 * root.unit;
-        spacing: root.unit;
+        spacing: 0px;
 
         HorizontalLayout {
-            height: 3 * root.unit;
-            padding-left: root.unit;
-            padding-right: root.unit;
-            alignment: center;
-            spacing: root.unit;
-
-            MonthButton {
-                unit: root.unit;
-                label: translate-calendar-string(root.previous-month);
-                previous: true;
-                clicked => { root.previous(); }
-            }
-
-            VerticalLayout {
-                width: 8.5 * root.unit;
-                spacing: 0px;
-                alignment: center;
-                Text {
-                    text: root.selected-year;
-                    color: Theme.text-primary;
-                    opacity: 0.5;
-                    font-size: root.unit;
-                    font-weight: 500;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: translate-calendar-string(root.selected-month);
-                    color: Theme.text-primary;
-                    font-size: 1.5 * root.unit;
-                    font-weight: 500;
-                    horizontal-alignment: center;
-                }
-            }
-
-            MonthButton {
-                unit: root.unit;
-                label: translate-calendar-string(root.next-month);
-                clicked => { root.next(); }
-            }
+            height: 80 * u;
+            padding-left: 26 * u;
+            padding-right: 26 * u;
+            padding-top: 27 * u;
+            padding-bottom: 23 * u;
+            spacing: 8 * u;
+            TvHeading { u: u; text: translate-calendar-string(root.selected-month); }
+            TvHeading { u: u; text: root.selected-year; font-weight: 400; color: #ffffffcc; }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; RoundButton { u: u; width: 30 * u; height: 30 * u; icon: @image-url("../assets/images/icons/tv/chevron-left.svg"); accessible-name: @tr("Previous month") + " " + root.previous-month; clicked => { root.previous(); } } }
+            VerticalLayout { alignment: center; RoundButton { u: u; width: 30 * u; height: 30 * u; icon: @image-url("../assets/images/icons/tv/chevron-right.svg"); accessible-name: @tr("Next month") + " " + root.next-month; clicked => { root.next(); } } }
         }
 
-        HorizontalLayout {
-            height: 3 * root.unit;
-            spacing: 0px;
-            for weekday in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] : Text {
-                horizontal-stretch: 1;
+        Rectangle {
+            height: 24 * u;
+            for weekday[i] in ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] : Text {
+                x: i * root.width / 7;
+                width: root.width / 7 - 10 * u;
+                height: 18 * u;
+                y: 0;
                 text: translate-calendar-string(weekday);
-                color: Theme.text-primary;
-                font-size: root.unit;
-                font-weight: 500;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                color: Tv.second;
+                font-family: Tv.text-font;
+                font-size: 13 * u;
+                horizontal-alignment: right;
                 overflow: elide;
             }
         }
 
-        if (root.loading) : CalendarGridPlaceholder {
+        if (root.loading) : CalendarGridPlaceholder { vertical-stretch: 1; unit: root.unit; }
+
+        if (!root.loading) : Rectangle {
             vertical-stretch: 1;
-            unit: root.unit;
-        }
-
-        if (!root.loading) : VerticalLayout {
-            vertical-stretch: 1;
-            spacing: 1px;
-
-            for row in root.rows : HorizontalLayout {
-                vertical-stretch: 1;
-                spacing: 1px;
-
-                for cell in row.cells : DayCell {
-                    horizontal-stretch: 1;
-                    unit: root.unit;
+            for row[r] in root.rows : Rectangle {
+                y: r * parent.height / root.rows.length;
+                height: parent.height / root.rows.length;
+                for cell[c] in row.cells : DayCell {
+                    x: c * root.width / 7;
+                    width: root.width / 7;
+                    height: parent.height;
+                    u: u;
                     cell: cell;
-                    item-selected(id, media-type, video-id) => {
-                        root.item-selected(id, media-type, video-id);
-                    }
+                    weekend: c > 4;
+                    item-selected(id, media-type, video-id) => { root.item-selected(id, media-type, video-id); }
                 }
             }
         }

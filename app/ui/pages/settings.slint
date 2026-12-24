@@ -1,5 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
+import { Page } from "../components/motion.slint";
 import { IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { SelectField } from "../components/select.slint";
 import { NativeTextField } from "../components/text_input.slint";
@@ -171,7 +172,7 @@ export component SettingsOption inherits Rectangle {
 
 }
 
-export component SettingsPage inherits Rectangle {
+export component SettingsPage inherits Page {
     width: 1280px;
     height: 720px;
     in-out property <string> torrent-cache-size: "2.0 GB";

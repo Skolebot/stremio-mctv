@@ -1,5 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
+import { Page } from "../components/motion.slint";
 import { IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { AddonCardPlaceholder } from "../components/loading_placeholders.slint";
@@ -249,7 +250,7 @@ component AddonCard inherits Rectangle {
     }
 }
 
-export component AddonsPage inherits Rectangle {
+export component AddonsPage inherits Page {
     width: 1280px;
     height: 720px;
     in property <[AddonItem]> addons: [];
