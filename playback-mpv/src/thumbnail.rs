@@ -40,8 +40,8 @@ pub struct ThumbnailConfig {
 impl Default for ThumbnailConfig {
     fn default() -> Self {
         Self {
-            max_width: 320,
-            max_height: 200,
+            max_width: 480,
+            max_height: 300,
             cache_capacity_bytes: 16 * 1024 * 1024,
             fast_seek_interval: Duration::from_millis(50),
             exact_seek_delay: Duration::from_millis(100),

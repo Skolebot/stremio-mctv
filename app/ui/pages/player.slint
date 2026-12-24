@@ -1,6 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { TvPill, Tv, RoundButton, TvTitleBar } from "../components/cinema.slint";
+import { Motion } from "../components/motion.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { Video } from "../components/media_rows.slint";
 import { SeasonSelectField } from "../components/select.slint";
@@ -174,6 +175,110 @@ component PlayerSideDrawerButton inherits ButtonSurface {
     }
 }
 
+// The film's own line in time: it thickens under the pointer, follows the hand
+// while it's pulled, and waits there until the film has caught up. The wheel
+// goes along it too, a few seconds at a time.
+component Scrubber inherits Rectangle {
+    in property <float> progress;
+    in property <float> buffered;
+    in property <float> duration;
+    in property <float> wheel-seconds: 5;
+    // Where it is now: under the hand, or where the film is.
+    out property <float> shown: root.holding ? root.held : root.progress;
+    out property <bool> holding: false;
+    out property <bool> pulled: area.pressed;
+    callback seek(float);
+    callback look(float);
+    callback leave();
+    private property <float> held: 0;
+    private property <int> waited: 0;
+    private property <bool> wheeling: false;
+    private property <bool> near: area.has-hover || area.pressed;
+    private property <length> thick: root.near ? 10 * Tv.p : 6 * Tv.p;
+    animate thick { duration: 220ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+    function at(x: length) -> float { return clamp(x / max(1px, root.width), 0, 1); }
+
+    // Let go once the film is there, or after two seconds in any case.
+    Timer {
+        interval: 100ms;
+        running: root.holding && !area.pressed;
+        triggered => {
+            root.waited += 1;
+            if (root.wheeling && root.waited >= 3) {
+                root.wheeling = false;
+                root.waited = 0;
+                root.seek(root.held);
+            } else if (!root.wheeling && (root.waited > 20 || (root.waited > 2 && abs(root.progress - root.held) * root.duration < 2))) {
+                root.holding = false;
+            }
+        }
+    }
+
+    Rectangle {
+        height: root.thick;
+        border-radius: self.height / 2;
+        background: #ffffff47;
+        clip: true;
+        Rectangle { x: 0; width: parent.width * clamp(root.buffered, 0, 1); background: #ffffff3d; }
+        // Up to the pointer, faintly.
+        Rectangle {
+            x: 0;
+            width: area.has-hover && !area.pressed ? area.mouse-x : 0px;
+            background: #ffffff2e;
+        }
+        Rectangle { x: 0; width: parent.width * root.shown; background: white; }
+    }
+    // Golden Gate's wide knob. It's only there while the pointer is.
+    Rectangle {
+        private property <float> size: area.pressed ? 1.2 : root.near || root.holding ? 1 : 0;
+        animate size { duration: 260ms; easing: cubic-bezier(0.25, 1.2, 0.4, 1); }
+        x: clamp(root.width * root.shown - self.width / 2, -4 * Tv.p, root.width - self.width + 4 * Tv.p);
+        width: 27 * Tv.p * self.size;
+        height: 17 * Tv.p * self.size;
+        border-radius: self.height / 2;
+        background: white;
+        opacity: clamp(self.size * 2, 0, 1);
+        drop-shadow-blur: 8 * Tv.p;
+        drop-shadow-offset-y: 1.5 * Tv.p;
+        drop-shadow-color: #00000073;
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        changed has-hover => { if (!self.has-hover && !self.pressed) { root.leave(); } }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.move && !self.pressed) { root.look(root.at(self.mouse-x)); }
+            if (e.button != PointerEventButton.left) { return; }
+            if (e.kind == PointerEventKind.down) {
+                root.held = root.at(self.mouse-x);
+                root.wheeling = false;
+                root.holding = true;
+                root.look(root.held);
+            } else if (e.kind == PointerEventKind.up) {
+                root.held = root.at(self.mouse-x);
+                root.waited = 0;
+                root.seek(root.held);
+            } else if (e.kind == PointerEventKind.cancel) {
+                root.holding = false;
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.held = root.at(self.mouse-x);
+                root.look(root.held);
+            }
+        }
+        scroll-event(e) => {
+            if (root.duration <= 0) { return reject; }
+            if (!root.holding) { root.held = root.progress; root.holding = true; }
+            root.held = clamp(root.held + (abs(e.delta-y) > abs(e.delta-x) ? e.delta-y / 60px : -e.delta-x / 60px) * root.wheel-seconds / root.duration, 0, 1);
+            root.wheeling = true;
+            root.waited = 0;
+            root.look(root.held);
+            return accept;
+        }
+    }
+}
+
 component SubtitleStepper inherits Rectangle {
     in property <string> label;
     in property <string> unit: "";
@@ -285,6 +390,11 @@ export component PlayerPage inherits Rectangle {
 
     pure function two(n: int) -> string { return n < 10 ? "0" + n : "" + n; }
     // What's left, as "-54:12".
+    pure function clock(seconds: float) -> string {
+        return (seconds >= 3600 ? floor(seconds / 3600) + ":" : "")
+            + (mod(seconds / 60, 60) < 10 ? "0" : "") + floor(mod(seconds / 60, 60)) + ":"
+            + (mod(seconds, 60) < 10 ? "0" : "") + floor(mod(seconds, 60));
+    }
     pure function left-time() -> string {
         let left = max(0, round(root.duration-seconds * (1 - root.progress)));
         let hours = floor(left / 3600);
@@ -518,11 +628,11 @@ export component PlayerPage inherits Rectangle {
         : "";
     private property <float> safe-thumbnail-aspect: max(0.35, min(4.0, thumbnail-aspect-ratio));
     private property <length> thumbnail-card-width: safe-thumbnail-aspect >= 1.6
-        ? (160 * Tv.p)
-        : (100 * Tv.p) * safe-thumbnail-aspect;
+        ? (264 * Tv.p)
+        : (170 * Tv.p) * safe-thumbnail-aspect;
     private property <length> thumbnail-card-height: safe-thumbnail-aspect >= 1.6
-        ? (160 * Tv.p) / safe-thumbnail-aspect
-        : (100 * Tv.p);
+        ? (264 * Tv.p) / safe-thumbnail-aspect
+        : (170 * Tv.p);
 
     function close-options-submenus() {
         submenu-close-grace.stop();
@@ -1263,37 +1373,25 @@ export component PlayerPage inherits Rectangle {
             y: (108 * Tv.p);
             width: (62 * Tv.p);
             height: (24 * Tv.p);
-            text: elapsed-time-str;
-            color: #ffffffb3;
+            text: scrub.holding ? root.clock(scrub.shown * root.duration-seconds) : elapsed-time-str;
+            color: scrub.holding ? white : #ffffffb3;
             font-size: (12.5 * Tv.p);
             font-weight: 600;
             horizontal-alignment: left;
             vertical-alignment: center;
         }
 
-        Slider {
-            x: (90 * Tv.p);
+        scrub := Scrubber {
+            x: (100 * Tv.p);
             y: (106 * Tv.p);
-            width: max((40 * Tv.p), parent.width - (180 * Tv.p));
+            width: max((40 * Tv.p), parent.width - (200 * Tv.p));
             height: (28 * Tv.p);
-            unit: (16 * Tv.p);
-            minimum: 0;
-            maximum: 1;
-            step: 0.001;
-            value: progress;
+            progress: root.progress;
             buffered: buffered-percent / 100;
-            track-inset: (10 * Tv.p);
-            track-size: (6 * Tv.p);
-            thumb-size: (14 * Tv.p);
-            hover-thumb-size: (17 * Tv.p);
-            track-color: white;
-            track-opacity: 0.28;
-            buffered-color: #ffffff4d;
-            progress-color: white;
-            thumb-color: white;
-            completed(value) => { root.seek(value); }
-            hover-position-changed(val) => { root.seek-hover(val); }
-            hover-left => { root.seek-leave(); }
+            duration: root.duration-seconds;
+            seek(value) => { root.seek(value); }
+            look(value) => { root.activity(); root.seek-hover(value); }
+            leave => { root.seek-leave(); }
         }
 
         if (ab-loop-a >= 0 && duration-seconds > 0) : Rectangle {
@@ -1314,61 +1412,65 @@ export component PlayerPage inherits Rectangle {
             background: Theme.secondary-accent;
         }
 
-        if (thumbnail-visible) : Rectangle {
-            x: max((12 * Tv.p), min(parent.width - self.width - (12 * Tv.p),
-                (90 * Tv.p) + (parent.width - (180 * Tv.p)) * thumbnail-hover-x - self.width / 2));
-            y: (62 * Tv.p) - self.height - (6 * Tv.p);
+        // What's there, over the pointer: the picture, and the time under it.
+        if (thumbnail-visible) : look := Rectangle {
+            private property <float> out: 0;
+            init => { self.out = 1; }
+            animate out { duration: 180ms; easing: ease-out; }
+            x: clamp((100 * Tv.p) + (parent.width - (200 * Tv.p)) * thumbnail-hover-x - self.width / 2, 24 * Tv.p, max(24 * Tv.p, parent.width - self.width - (24 * Tv.p)));
+            y: (58 * Tv.p) - self.height + (1 - self.out) * 8 * Tv.p;
             z: 5;
             width: root.thumbnail-card-width;
-            height: root.thumbnail-card-height;
-            border-radius: Theme.compact-radius;
-            border-width: 1px;
-            border-color: Theme.divider;
-            background: Theme.card-background;
-            clip: true;
-            animate opacity { duration: Theme.motion-fast; }
-
-            if (thumbnail-has-frame) : Image {
-                source: thumbnail-preview;
-                width: parent.width;
-                height: parent.height;
-                image-fit: contain;
-            }
-
-            if (thumbnail-loading && !thumbnail-has-frame) : Rectangle {
-                width: parent.width;
-                height: parent.height;
-                background: Theme.skeleton-base;
-
-                Text {
-                    width: parent.width;
-                    height: parent.height;
-                    text: "…";
-                    color: Theme.text-secondary;
-                    font-size: (20 * Tv.p);
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-            }
-
+            height: root.thumbnail-card-height + (28 * Tv.p);
+            opacity: self.out;
             Rectangle {
-                x: (parent.width - self.width) / 2;
-                y: parent.height - self.height - (6 * Tv.p);
-                width: (64 * Tv.p);
-                height: (22 * Tv.p);
-                border-radius: self.height / 2;
-                background: Theme.scrim.with-alpha(0.85);
-
-                time-text := Text {
-                    width: parent.width;
-                    height: parent.height;
-                    text: root.thumbnail-time-label;
-                    color: Theme.text-primary;
-                    font-size: (11 * Tv.p);
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                y: 0;
+                height: root.thumbnail-card-height;
+                border-radius: (12 * Tv.p);
+                background: #1c1c1e;
+                drop-shadow-blur: (24 * Tv.p);
+                drop-shadow-offset-y: (8 * Tv.p);
+                drop-shadow-color: #00000080;
+            }
+            Rectangle {
+                y: 0;
+                height: root.thumbnail-card-height;
+                border-radius: (12 * Tv.p);
+                clip: true;
+                // (The last one stays while the next is fetched, so nothing blinks.)
+                Image {
+                    width: 100%;
+                    height: 100%;
+                    source: thumbnail-preview;
+                    image-fit: cover;
+                    opacity: thumbnail-has-frame ? 1 : 0;
+                    animate opacity { duration: 120ms; }
                 }
+                if (!thumbnail-has-frame) : Image {
+                    width: (22 * Tv.p);
+                    height: (22 * Tv.p);
+                    source: @image-url("../assets/images/icons/tv/loader-circle.svg");
+                    colorize: #ffffff99;
+                    transform-rotation: mod(animation-tick(), 900ms) / 900ms * 360deg;
+                }
+            }
+            Rectangle {
+                y: 0;
+                height: root.thumbnail-card-height;
+                border-radius: (12 * Tv.p);
+                border-width: 1px;
+                border-color: #ffffff33;
+            }
+            Text {
+                y: root.thumbnail-card-height + (7 * Tv.p);
+                height: (20 * Tv.p);
+                text: root.thumbnail-time-label;
+                color: white;
+                font-family: Tv.text-font;
+                font-size: (14 * Tv.p);
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
         }
 
@@ -1377,7 +1479,7 @@ export component PlayerPage inherits Rectangle {
             y: (108 * Tv.p);
             width: (62 * Tv.p);
             height: (24 * Tv.p);
-            text: root.duration-seconds > 0 ? root.left-time() : total-time-str;
+            text: scrub.holding ? "-" + root.clock((1 - scrub.shown) * root.duration-seconds) : root.duration-seconds > 0 ? root.left-time() : total-time-str;
             color: #ffffffb3;
             font-size: (12.5 * Tv.p);
             font-weight: 600;
