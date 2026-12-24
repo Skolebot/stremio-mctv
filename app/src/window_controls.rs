@@ -100,6 +100,8 @@ pub fn set_fullscreen(ui: &MainWindow, on: bool) {
             )));
         } else {
             window.set_fullscreen(None);
+            // (Slint gives the window Windows' frame in fullscreen, and leaves it on.)
+            window.set_decorations(false);
             if WAS_MAXIMIZED.swap(false, Ordering::Relaxed) {
                 window.set_maximized(true);
             }

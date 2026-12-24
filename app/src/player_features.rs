@@ -120,7 +120,6 @@ pub struct PipSnapshot {
     pub size: PhysicalSize<u32>,
     pub maximized: bool,
     pub fullscreen: Option<Fullscreen>,
-    pub decorated: bool,
     pub resizable: bool,
 }
 
@@ -181,7 +180,8 @@ impl PipController {
         };
 
         window.set_window_level(WindowLevel::Normal);
-        window.set_decorations(snapshot.decorated);
+        // (Never Windows' frame: in fullscreen Slint had given the window one.)
+        window.set_decorations(false);
         window.set_resizable(snapshot.resizable);
         window.set_fullscreen(snapshot.fullscreen);
         window.set_maximized(snapshot.maximized);
@@ -197,7 +197,6 @@ impl PipController {
             size: window.inner_size(),
             maximized: window.is_maximized(),
             fullscreen: window.fullscreen(),
-            decorated: window.is_decorated(),
             resizable: window.is_resizable(),
         });
 
