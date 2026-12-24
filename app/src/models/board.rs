@@ -321,6 +321,12 @@ fn metahub_picture(kind: &str, id: &str) -> Option<String> {
         .then(|| format!("https://images.metahub.space/{kind}/medium/{id}/img"))
 }
 
+/// The full-size version of one of Metahub's pictures, for the banner.
+fn sharper(url: &str) -> Option<String> {
+    url.contains("images.metahub.space/background/medium/")
+        .then(|| url.replace("/background/medium/", "/background/large/"))
+}
+
 fn is_kept(items: &std::collections::HashMap<String, LibraryItem>, id: &str) -> bool {
     items.get(id).is_some_and(|item| !item.removed)
 }
@@ -415,6 +421,7 @@ fn featured_items(
                     facts: facts.into(),
                     description: item.description.as_deref().unwrap_or_default().into(),
                     backdrop: crate::image_cache::get_cached_image_url(&backdrop),
+                    sharp_url: sharper(&backdrop).unwrap_or_default().into(),
                     backdrop_url: backdrop.into(),
                     logo: crate::image_cache::get_cached_image_url(&logo),
                     logo_url: logo.into(),

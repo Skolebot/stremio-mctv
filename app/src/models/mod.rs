@@ -433,25 +433,8 @@ pub(crate) struct MediaGridMetrics {
 pub(crate) fn media_grid_metrics(ui: &MainWindow) -> MediaGridMetrics {
     let window = ui.window();
     let logical_width = window.size().width as f32 / window.scale_factor().max(1.0);
-    let provisional_unit = if logical_width > 2800.0 {
-        18.0
-    } else if logical_width > 2200.0 {
-        16.0
-    } else if logical_width > 1600.0 {
-        15.0
-    } else {
-        14.0
-    };
-    let provisional_page_width = logical_width - 6.0 * provisional_unit;
-    let unit = if provisional_page_width > 2700.0 {
-        18.0
-    } else if provisional_page_width > 2100.0 {
-        16.0
-    } else if provisional_page_width > 1500.0 {
-        15.0
-    } else {
-        14.0
-    };
+    // `ui-unit` in app.slint.
+    let unit = ((logical_width / 1728.0).clamp(1.0, 2.2) * 28.0).round() * 0.5;
     let page_width = (logical_width - 6.0 * unit).max(1.0);
     let columns: usize = if page_width > 2100.0 {
         9
@@ -620,7 +603,11 @@ fn patch_featured(
         let Some(mut item) = model.row_data(index) else {
             continue;
         };
-        let backdrop = images.get(item.backdrop_url.as_str());
+        // The small picture comes first; it must not replace the sharp one.
+        let backdrop = images
+            .get(item.sharp_url.as_str())
+            .or_else(|| images.get(item.backdrop_url.as_str()))
+            .filter(|picture| picture.size().width > item.backdrop.size().width);
         let logo = images.get(item.logo_url.as_str());
         if backdrop.is_none() && logo.is_none() {
             continue;

@@ -188,8 +188,13 @@ export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
     default-font-size: Theme.root-font-size;
     forward-focus: app-shortcuts;
-    property <length> ui-unit: root.width >= 2800px ? 18px :
-        (root.width >= 2200px ? 16px : (root.width >= 1600px ? 15px : 14px));
+    // A Mac's big laptop screen is 1728 points wide, whatever its pixels. A
+    // window wider than that draws everything larger, as Retina does.
+    property <length> ui-unit: round(clamp(root.width / 1728px, 1, 2.2) * 28) * 0.5px;
+    changed ui-unit => {
+        Theme.root-font-size = root.ui-unit / 14 * 16;
+        Tv.p = root.ui-unit / 14;
+    }
     in-out property <bool> profile-menu-open: false;
     in-out property <bool> hotkey-editor-open: false;
     in-out property <[HotkeyItem]> hotkey-items: [];

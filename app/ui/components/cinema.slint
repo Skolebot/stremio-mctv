@@ -12,6 +12,8 @@ export struct FeaturedItem {
     facts: string,
     description: string,
     backdrop-url: string,
+    // The same picture in full size, or nothing.
+    sharp-url: string,
     backdrop: image,
     logo-url: string,
     logo: image,
@@ -19,6 +21,8 @@ export struct FeaturedItem {
 }
 
 export global Tv {
+    // One of a Mac's points: a pixel, or more on a big screen (`ui-unit` in app.slint).
+    in-out property <length> p: 1px;
     in-out property <string> font: "SF Pro Display";
     in-out property <string> text-font: "SF Pro Text";
     // Liquid Glass, the dock's own. The renderer knows it by the angle; the
@@ -408,6 +412,9 @@ export component TvBanner inherits Rectangle {
     in property <length> lead: 0px;
     in-out property <int> at: 0;
     private property <length> u: root.unit / 14;
+    // The words grow with the picture, so that they don't get lost on a big screen.
+    private property <float> big: clamp(root.height / (620 * u), 1, 1.8);
+    private property <length> v: u * (1 + (root.big - 1) * 0.45);
     private property <FeaturedItem> now: root.items[root.at];
     callback play(string, string);
     callback open(string, string);
@@ -443,6 +450,7 @@ export component TvBanner inherits Rectangle {
         animate opacity { duration: 900ms; easing: ease-in-out; }
         init => {
             if (item.backdrop.width == 0 && item.backdrop-url != "") { root.picture-requested(item.backdrop-url); }
+            if (item.sharp-url != "") { root.picture-requested(item.sharp-url); }
             if (item.logo.width == 0 && item.logo-url != "") { root.picture-requested(item.logo-url); }
         }
     }
@@ -467,34 +475,34 @@ export component TvBanner inherits Rectangle {
 
     VerticalLayout {
         x: root.lead + 38 * u;
-        y: parent.height - self.height - 38 * u;
-        width: min(330 * u, parent.width - root.lead - 76 * u);
+        y: parent.height - self.height - 38 * v;
+        width: min(380 * v, parent.width - root.lead - 76 * u);
         height: self.preferred-height;
-        spacing: 10 * u;
+        spacing: 10 * v;
         if (root.now.logo.width > 0) : HorizontalLayout {
             alignment: start;
-            Image { width: 260 * u; height: 92 * u; source: root.now.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+            Image { width: 260 * u * root.big; height: 92 * u * root.big; source: root.now.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
         }
         if (root.now.logo.width == 0) : Text {
             text: root.now.title;
             color: white;
             font-family: Tv.font;
-            font-size: 38 * u;
+            font-size: 38 * u * root.big;
             font-weight: 800;
             letter-spacing: -0.5 * u;
             wrap: word-wrap;
         }
-        Text { text: root.now.facts; color: #ffffffe6; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; overflow: elide; }
-        Text { height: min(self.preferred-height, 32 * u); text: root.now.description; color: #ebebf5a6; font-family: Tv.text-font; font-size: 12.5 * u; wrap: word-wrap; overflow: elide; }
+        Text { text: root.now.facts; color: #ffffffe6; font-family: Tv.text-font; font-size: 13 * v; font-weight: 500; overflow: elide; }
+        Text { height: min(self.preferred-height, 50 * v); text: root.now.description; color: #ebebf5cc; font-family: Tv.text-font; font-size: 13 * v; wrap: word-wrap; overflow: elide; }
         HorizontalLayout {
-            padding-top: 8 * u;
+            padding-top: 8 * v;
             alignment: start;
-            spacing: 12 * u;
-            TvPlay { u: root.u; small: true; clicked => { root.play(root.now.id, root.now.media-type); } }
+            spacing: 12 * v;
+            TvPlay { u: root.v; small: true; clicked => { root.play(root.now.id, root.now.media-type); } }
             RoundButton {
-                u: root.u;
-                width: 34 * u;
-                height: 34 * u;
+                u: root.v;
+                width: 34 * v;
+                height: 34 * v;
                 icon: root.now.in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
                 accessible-name: root.now.in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
                 clicked => { root.toggle-library(root.now.id, root.now.media-type); }
