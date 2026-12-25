@@ -77,7 +77,6 @@ mod shortcuts;
 mod shrink;
 mod single_instance;
 mod taskbar_media;
-mod theme_studio;
 mod thumbnail_preview;
 mod stream_badges;
 mod trailer_links;
@@ -202,7 +201,6 @@ async fn run_app(
     // Apply Dynamic Theme to Slint Global Theme Singleton
     apply_theme(&ui, &initial_config);
     color_picker::install(&ui);
-    theme_studio::install(&ui);
 
     // Set initial configuration parameters
     let navigation = NavigationController::new(initial_config.active_tab);

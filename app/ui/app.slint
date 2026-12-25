@@ -402,9 +402,6 @@ export component MainWindow inherits Window {
 
     // Bindings / API exposed to Rust code
     in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads
-    callback apply-theme-preset(color, color, color, color, color, color);
-    callback update-theme-color(string, color);
-    callback reset-theme-defaults();
     in-out property <string> username: "";
     in-out property <string> avatar-letter: "U";
     in-out property <image> avatar-image;

@@ -862,6 +862,7 @@ mod tests {
 
     #[test]
     fn cache_path_is_stable_and_sharded() {
+        crate::paths::initialize().expect("the folders");
         let first = cache_path("https://example.com/poster.jpg");
         let second = cache_path("https://example.com/poster.jpg");
         assert_eq!(first, second);

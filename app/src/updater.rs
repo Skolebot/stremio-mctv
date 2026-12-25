@@ -614,8 +614,8 @@ mod tests {
 
     #[test]
     fn updater_targets_the_published_repository() {
-        assert_eq!(REPOSITORY_OWNER, "perpetus");
-        assert_eq!(REPOSITORY_NAME, "stremio-native");
+        assert_eq!(REPOSITORY_OWNER, "Skolebot");
+        assert_eq!(REPOSITORY_NAME, "stremio-mctv");
     }
 
     #[test]
