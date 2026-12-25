@@ -19,6 +19,8 @@ slint = { workspace = true, features = [
     "system-tray",
     "unstable-winit-030",
 ] }
+# For what a `Window` doesn't offer itself, see src/rest.rs. (The one in vendor, like slint's own.)
+i-slint-core = { version = "1.17.1", default-features = false }
 tokio = { workspace = true, features = ["full"] }
 tokio-util = { workspace = true, features = ["rt"] }
 serde = { workspace = true, features = ["derive"] }

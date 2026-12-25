@@ -4,7 +4,7 @@ import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { MediaCardItem } from "media_card.slint";
 import { Menus } from "menu_state.slint";
-import { Motion, Lift } from "motion.slint";
+import { Motion, Shown, Lift } from "motion.slint";
 
 export struct FeaturedItem {
     id: string,
@@ -570,7 +570,7 @@ export component TvBanner inherits Rectangle {
 
     timer := Timer {
         interval: 9s;
-        running: root.items.length > 1 && !area.has-hover && root.scrolled < root.height / 2;
+        running: root.items.length > 1 && !area.has-hover && root.scrolled < root.height / 2 && !Shown.away;
         triggered => { root.at = mod(root.at + 1, root.items.length); }
     }
 

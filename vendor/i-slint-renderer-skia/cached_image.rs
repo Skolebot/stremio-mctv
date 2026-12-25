@@ -143,6 +143,10 @@ thread_local! {
     static LATELY: std::cell::RefCell<Lately> = Default::default();
 }
 
+pub(crate) fn forget_lately() {
+    LATELY.with_borrow_mut(|lately| *lately = Default::default());
+}
+
 fn lately(pixels: &SharedPixelBuffer<Rgba8Pixel>) -> Option<skia_safe::Image> {
     let bytes = pixels.as_bytes().len();
     if bytes == 0 {

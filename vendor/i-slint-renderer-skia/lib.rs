@@ -1005,6 +1005,17 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         Ok(())
     }
 
+    // STREMIO TV PATCH: pictures, texts and shapes are made again when the window is back.
+    fn let_go(&self) {
+        self.image_cache.clear_all();
+        self.path_cache.clear_all();
+        self.text_layout_cache.clear_all();
+        cached_image::forget_lately();
+        if let Some(surface) = self.surface.borrow().as_ref() {
+            surface.let_go();
+        }
+    }
+
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
         *self.maybe_window_adapter.borrow_mut() = Some(Rc::downgrade(window_adapter));
         self.image_cache.clear_all();
@@ -1105,6 +1116,9 @@ pub trait Surface {
         Self: Sized;
     /// Returns the name of the surface, for diagnostic purposes.
     fn name(&self) -> &'static str;
+
+    /// STREMIO TV PATCH: gives the graphics card's memory back that nothing holds right now.
+    fn let_go(&self) {}
 
     /// If supported, this invokes the specified callback with access to the platform graphics API.
     fn with_graphics_api(&self, _callback: &mut dyn FnMut(GraphicsAPI<'_>)) {}

@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Motion } from "components/motion.slint";
+import { Motion, Shown } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
@@ -90,7 +90,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry }
+export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -1170,6 +1170,8 @@ export component MainWindow inherits Window {
     in-out property <float> player-video-aspect: 0;
     callback player-retry-playback();
     callback player-choose-another-stream();
+    // A source that never came, with the reason in words.
+    callback player-source-failed(string);
     callback player-return-to-details();
     callback player-seek-hover(float);
     callback player-seek-leave();

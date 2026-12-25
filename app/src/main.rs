@@ -68,6 +68,7 @@ mod position;
 #[cfg(feature = "plugins")]
 mod plugins;
 mod preview_player;
+mod rest;
 pub mod profiles;
 pub mod ratings;
 pub mod runtime_host;
@@ -228,6 +229,7 @@ async fn run_app(
     );
     opening::prepare(&ui);
     window_place::restore(&ui);
+    rest::setup(&ui);
     if !start_hidden {
         ui.show()?;
     }

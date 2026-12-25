@@ -11,6 +11,11 @@ export global Motion {
     out property <easing> glide: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
+// Whether there's nobody to see it: the window is small, or beside the clock. (src/rest.rs)
+export global Shown {
+    in property <bool> away;
+}
+
 // A picture that rises to meet the pointer, tips its light towards it and
 // moves a little less than its frame does.
 export component Lift inherits Rectangle {

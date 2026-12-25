@@ -10160,6 +10160,7 @@ dependencies = [
  "hex",
  "hotpath",
  "http",
+ "i-slint-core",
  "image",
  "keepawake",
  "libloading 0.8.9",

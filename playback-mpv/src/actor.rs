@@ -433,16 +433,47 @@ pub struct PlayerConfig {
 /// which is why the demuxer cache has to be forced on for them even though
 /// local streams are better off without it.
 fn needs_ytdl(url: &str) -> bool {
-    const HOSTS: [&str; 4] = [
-        "youtube.com/",
-        "youtu.be/",
-        "www.youtube.com/",
-        "m.youtube.com/",
-    ];
     let trimmed = url
         .trim_start_matches("https://")
         .trim_start_matches("http://");
-    HOSTS.iter().any(|host| trimmed.starts_with(host))
+    YTDL_HOSTS.iter().any(|host| trimmed.starts_with(host))
+}
+
+const YTDL_HOSTS: [&str; 4] = [
+    "youtube.com/",
+    "youtu.be/",
+    "www.youtube.com/",
+    "m.youtube.com/",
+];
+
+/// Lua patterns that fit every address but those of [`YTDL_HOSTS`].
+///
+/// Left alone, `ytdl_hook` asks `yt-dlp` about every link that doesn't open: a second for its
+/// start, and as long as the link takes once more, for a film that isn't there.
+fn every_other_host() -> String {
+    let quoted = |text: &str| {
+        text.chars()
+            .flat_map(|letter| (!letter.is_ascii_alphanumeric()).then_some('%').into_iter().chain([letter]))
+            .collect::<String>()
+    };
+    let starts = YTDL_HOSTS
+        .iter()
+        .flat_map(|host| (0..host.len()).map(|end| &host[..end]))
+        .collect::<std::collections::BTreeSet<_>>();
+    starts
+        .into_iter()
+        .map(|start| {
+            // After what they have in common: anything but what one of them goes on with.
+            let next = YTDL_HOSTS
+                .iter()
+                .filter_map(|host| host.strip_prefix(start)?.get(..1))
+                .map(quoted)
+                .collect::<std::collections::BTreeSet<_>>();
+            let next = next.into_iter().collect::<String>();
+            format!("^{}[^{next}]", quoted(start))
+        })
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 /// Whether a link leads out to the internet instead of to this computer.
@@ -485,13 +516,18 @@ fn load_file_options(url: &str, start_at: Option<f64>) -> Option<String> {
     (!options.is_empty()).then(|| options.join(","))
 }
 
-/// Formats an explicit extractor path as an MPV `script-opts` entry.
+/// What `ytdl_hook` has to know, as an MPV `script-opts` value: which links aren't its
+/// business, and where the extractor is.
 ///
 /// The `%len%` prefix is MPV's escaping for key/value list entries; without it a
 /// comma anywhere in the path would be read as the start of another option.
-pub(crate) fn ytdl_script_opt(path: &std::path::Path) -> String {
-    let path = path.to_string_lossy();
-    format!("ytdl_hook-ytdl_path=%{}%{}", path.len(), path)
+pub(crate) fn ytdl_script_opts(path: Option<&std::path::Path>) -> String {
+    let entry = |name: &str, value: &str| format!("ytdl_hook-{name}=%{}%{value}", value.len());
+    let mut options = vec![entry("exclude", &every_other_host())];
+    if let Some(path) = path {
+        options.push(entry("ytdl_path", &path.to_string_lossy()));
+    }
+    options.join(",")
 }
 
 #[derive(Clone)]
@@ -550,10 +586,10 @@ impl PlaybackRuntime {
         // `ytdl_hook` takes the extractor path as a script option; there is no
         // top-level MPV option for it. A failure here is not fatal, it just
         // leaves the hook searching `PATH`.
-        if let Some(ytdl_path) = ytdl_path.as_deref()
-            && let Err(error) = client.set_option("script-opts", &ytdl_script_opt(ytdl_path))
+        if let Err(error) =
+            client.set_option("script-opts", &ytdl_script_opts(ytdl_path.as_deref()))
         {
-            tracing::warn!(%error, path = %ytdl_path.display(), "could not point ytdl_hook at yt-dlp");
+            tracing::warn!(%error, "could not point ytdl_hook at yt-dlp");
         }
         client.set_option("ytdl", "yes")?;
         client.set_option("ytdl-format", "bestvideo+bestaudio/best")?;
@@ -2127,9 +2163,41 @@ fn node_flag(node: &MpvNode) -> Option<bool> {
 #[cfg(test)]
 mod logic_tests {
     use super::{
-        Chapter, HdrMode, append_filter, escape_lavfi_value, hdr_properties,
-        normalize_chapter_ends, prepend_decoder, validate_ab_loop,
+        Chapter, HdrMode, YTDL_HOSTS, append_filter, escape_lavfi_value, every_other_host,
+        hdr_properties, normalize_chapter_ends, prepend_decoder, validate_ab_loop,
+        ytdl_script_opts,
     };
+
+    #[test]
+    fn yt_dlp_is_only_asked_about_youtube() {
+        // As Lua's `match` reads these: a literal start with `%` before signs, then one
+        // letter that isn't in the brackets.
+        let fits = |pattern: &str, address: &str| {
+            let plain = |text: &str| text.replace('%', "");
+            let (start, next) = pattern[1..].split_once("[^").unwrap();
+            address
+                .strip_prefix(plain(start).as_str())
+                .and_then(|rest| rest.chars().next())
+                .is_some_and(|letter| !plain(next.trim_end_matches(']')).contains(letter))
+        };
+        let patterns = every_other_host();
+        let left_out = |address: &str| patterns.split('|').any(|pattern| fits(pattern, address));
+        for host in YTDL_HOSTS {
+            assert!(!left_out(&format!("{host}watch?v=x")), "{host}");
+        }
+        for other in [
+            "store-1.example.com/film.mkv",
+            "www.yourfiles.example/a",
+            "m.example.com/",
+            "youtube.example.com/a",
+            "127.0.0.1:11470/a",
+        ] {
+            assert!(left_out(other), "{other}");
+        }
+        let options = ytdl_script_opts(Some(std::path::Path::new("C:\\a, b\\yt-dlp.exe")));
+        assert!(options.starts_with(&format!("ytdl_hook-exclude=%{}%^", patterns.len())));
+        assert!(options.ends_with(",ytdl_hook-ytdl_path=%18%C:\\a, b\\yt-dlp.exe"));
+    }
 
     #[test]
     fn prepend_decoder_should_preserve_existing_preferences() {

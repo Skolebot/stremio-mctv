@@ -32,7 +32,7 @@ use stremio_core::{
     },
     types::{
         addon::ResourcePath,
-        resource::{StreamSource, Subtitles},
+        resource::{Stream, StreamSource, Subtitles},
         streaming_server::StatisticsRequest,
         streams::{AudioTrack, StreamItemState, StreamsBucket, StreamsItemKey, SubtitleTrack},
     },
@@ -116,7 +116,7 @@ struct PlaybackEventInbox {
 mod tests {
     use super::{
         ExternalSubtitle, PlaybackEvent, PlaybackEventInbox, PlaybackState, SessionState,
-        UNKNOWN_SUBTITLE_ORIGIN, addon_origin, subtitle_track_label,
+        UNKNOWN_SUBTITLE_ORIGIN, addon_origin, goes_on_at, subtitle_track_label, why_not,
     };
     use std::sync::Arc;
 
@@ -181,6 +181,23 @@ mod tests {
             selected: false,
             external: true,
             source_url: None,
+        }
+    }
+
+    #[test]
+    fn a_link_opened_again_goes_on_where_it_was() {
+        assert_eq!(goes_on_at(600, true), Some(597.0));
+        assert_eq!(goes_on_at(2, true), None);
+        // It never came: not from the start of the film, but where that was left.
+        assert_eq!(goes_on_at(600, false), Some(600.0));
+        assert_eq!(goes_on_at(0, false), None);
+    }
+
+    #[test]
+    fn a_failure_is_told_in_words() {
+        for error in ["libmpv operation failed (-13): loading failed", "libmpv operation failed (-17): unrecognized file format", "libmpv operation failed (-14): audio output initialization failed", "MPV command queue is full", ""] {
+            let words = why_not(error);
+            assert!(!words.contains("mpv") && !words.contains("(-"), "{words}");
         }
     }
 
@@ -429,6 +446,13 @@ struct SessionState {
     last_capture_path: Option<PathBuf>,
     stream_switch_position: Option<f64>,
     pending_pause_restore: Option<bool>,
+    /// Whether this source has come at all, since it was chosen.
+    came: bool,
+    /// Nobody picked it: it's the next one, because the one before it didn't come.
+    by_itself: bool,
+    /// The source that was chosen last, and whether by itself, until the core has it. Then
+    /// it's opened, even when its link is the one that's open already.
+    chosen: Option<(Stream, bool)>,
 }
 
 impl SessionState {
@@ -460,6 +484,7 @@ impl SessionState {
 
     fn on_file_loaded(&mut self) -> Vec<ExternalSubtitle> {
         self.media_loaded = true;
+        self.came = true;
         self.take_pending_subtitles()
     }
 
@@ -1396,6 +1421,9 @@ impl NativePlaybackBridge {
             session.url = Some(url.clone());
             session.video_id.clear();
             session.begin_subtitle_source();
+            session.came = false;
+            session.by_itself = false;
+            session.chosen = None;
             session.last_time = 0;
             session.last_paused = None;
             session.load_requested_at = Some(Instant::now());
@@ -1411,6 +1439,7 @@ impl NativePlaybackBridge {
         ui.set_player_of_title(false);
         ui.set_player_poster_image(slint::Image::default());
         ui.set_player_stream_name("Local media".into());
+        ui.set_player_source_id("".into());
         ui.set_player_is_series(false);
         ui.set_player_loading(true);
         ui.set_player_error("".into());
@@ -1643,7 +1672,13 @@ impl NativePlaybackBridge {
             if navigation.snapshot().revision != route_revision || !navigation.is_player_visible() {
                 return;
             }
-            if session.url.as_deref() == Some(url.as_str()) && session.video_id == video_id {
+            let chosen = session.chosen.take_if(|(stream, _)| {
+                player.selected.as_ref().is_some_and(|now| now.stream == *stream)
+            });
+            if chosen.is_none()
+                && session.url.as_deref() == Some(url.as_str())
+                && session.video_id == video_id
+            {
                 None
             } else {
                 if let Some(task) = session.tidb_task.take() {
@@ -1670,6 +1705,8 @@ impl NativePlaybackBridge {
                 session.url = Some(url.clone());
                 session.video_id = video_id;
                 session.begin_subtitle_source();
+                session.came = false;
+                session.by_itself = chosen.is_some_and(|(_, by_itself)| by_itself);
                 let start_at = session.stream_switch_position.take().or(resume_at);
                 session.last_time = start_at.unwrap_or_default().round().max(0.0) as u64;
                 session.last_time_dispatch = None;
@@ -2204,8 +2241,7 @@ impl NativePlaybackBridge {
                 let Some(url) = url else {
                     return;
                 };
-                let start_at =
-                    (snapshot.duration > 0.0).then_some(last_time.saturating_sub(3) as f64);
+                let start_at = goes_on_at(last_time, snapshot.duration > 0.0);
                 if let Some(ui) = weak.upgrade() {
                     ui.set_player_error("".into());
                     ui.set_player_loading(true);
@@ -2953,10 +2989,22 @@ impl NativePlaybackBridge {
     pub fn prepare_stream_switch(&self) {
         let state = read_state(&self.state).clone();
         let mut session = lock_session(&self.session);
-        session.stream_switch_position = Some(state.time.max(0.0));
-        session.pending_pause_restore = Some(state.paused);
-        session.last_time = state.time.round().max(0.0) as u64;
+        // One that never came has no time of its own: then where it was to start.
+        let at = if session.came {
+            Some(state.time.max(0.0))
+        } else {
+            goes_on_at(session.last_time, false)
+        };
+        session.stream_switch_position = at;
+        session.pending_pause_restore = session.came.then_some(state.paused);
+        session.last_time = at.unwrap_or_default().round() as u64;
         session.recovery.reset_for_source();
+    }
+
+    /// Tells the player which source is about to come from the core, and whether it's the
+    /// app's own choice, because the last one didn't come.
+    pub fn chosen(&self, stream: &Stream, by_itself: bool) {
+        lock_session(&self.session).chosen = Some((stream.clone(), by_itself));
     }
 
     fn cancel_background_tasks(&self) {
@@ -3003,13 +3051,17 @@ fn schedule_automatic_recovery(
             return RecoveryDisposition::InFlight;
         }
         current.recovery_task = None;
-        if !current.recovery.claim_automatic_retry() {
+        // One that didn't answer for so long, or that nobody picked: no second time.
+        let hopeless = !current.came
+            && (current.by_itself
+                || current.load_requested_at.is_some_and(|asked| asked.elapsed() > LONG_WAIT));
+        if hopeless || !current.recovery.claim_automatic_retry() {
             return RecoveryDisposition::Exhausted;
         }
         let Some(url) = current.url.clone() else {
             return RecoveryDisposition::Unavailable;
         };
-        let start_at = (state.duration > 0.0).then_some(current.last_time.saturating_sub(3) as f64);
+        let start_at = goes_on_at(current.last_time, state.duration > 0.0);
         (current.playback_generation, url, start_at)
     };
 
@@ -3045,6 +3097,29 @@ fn schedule_automatic_recovery(
     });
     lock_session(session).recovery_task = Some(task);
     RecoveryDisposition::Scheduled
+}
+
+/// A source that took this long to say no would only take as long again.
+const LONG_WAIT: Duration = Duration::from_secs(12);
+
+/// Where a link that's opened once more goes on: a little before it broke off, or, when
+/// nothing of it ever came, where it was to start.
+fn goes_on_at(last_time: u64, was_on: bool) -> Option<f64> {
+    let at = if was_on { last_time.saturating_sub(3) } else { last_time };
+    (at > 0).then_some(at as f64)
+}
+
+/// The player's own reasons, in words.
+fn why_not(error: &str) -> &'static str {
+    if error.contains("(-13)") {
+        "The source can’t be reached right now.\nAnother one may work."
+    } else if error.contains("(-14)") {
+        "The sound couldn’t be started.\nCheck your speakers or headphones."
+    } else if error.contains("(-16)") || error.contains("(-17)") {
+        "This isn’t a file that can be played.\nAnother source may work."
+    } else {
+        "The source stopped working.\nAnother one may work."
+    }
 }
 
 /// Why a file came to its end.
@@ -3328,12 +3403,15 @@ fn handle_event(
                 ) {
                     RecoveryDisposition::Scheduled | RecoveryDisposition::InFlight => {}
                     RecoveryDisposition::Exhausted | RecoveryDisposition::Unavailable => {
-                        show_player_error(
-                            ui,
-                            error.unwrap_or_else(|| {
-                                "Playback failed after retrying this source".to_owned()
-                            }),
-                        );
+                        let words = why_not(error.as_deref().unwrap_or_default()).to_owned();
+                        if lock_session(session).came {
+                            show_player_error(ui, words);
+                        } else {
+                            // The next one of the list, or the words when there's none.
+                            let _ = ui.upgrade_in_event_loop(move |ui| {
+                                ui.invoke_player_source_failed(words.into());
+                            });
+                        }
                     }
                 }
             }
@@ -3450,7 +3528,7 @@ fn handle_event(
             ) {
                 RecoveryDisposition::Scheduled | RecoveryDisposition::InFlight => {}
                 RecoveryDisposition::Exhausted | RecoveryDisposition::Unavailable => {
-                    show_player_error(ui, error);
+                    show_player_error(ui, why_not(&error).to_owned());
                 }
             }
         }

@@ -385,11 +385,9 @@ fn configure_client(client: &MpvClient, config: &PreviewConfig) -> Result<(), Mp
         client.set_option(name, value)?;
     }
     // Not fatal: without it the hook falls back to searching `PATH`.
-    if let Some(ytdl_path) = config.ytdl_path.as_deref()
-        && let Err(error) =
-            client.set_option("script-opts", &crate::actor::ytdl_script_opt(ytdl_path))
-    {
-        tracing::warn!(%error, path = %ytdl_path.display(), "could not point ytdl_hook at yt-dlp");
+    let script_opts = crate::actor::ytdl_script_opts(config.ytdl_path.as_deref());
+    if let Err(error) = client.set_option("script-opts", &script_opts) {
+        tracing::warn!(%error, "could not point ytdl_hook at yt-dlp");
     }
     Ok(())
 }

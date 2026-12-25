@@ -88,6 +88,9 @@ pub trait RendererSealed {
         Ok(())
     }
 
+    /// STREMIO TV PATCH: gives back everything that can be made again, while the window is away.
+    fn let_go(&self) {}
+
     /// Mark a given region as dirty regardless whether the items actually are dirty.
     ///
     /// Example: when a PopupWindow disappears, the region under the popup needs to be redrawn

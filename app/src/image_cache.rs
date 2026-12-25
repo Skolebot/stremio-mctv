@@ -225,6 +225,15 @@ fn image_cache() -> &'static Cache<String, ImageEntry> {
     })
 }
 
+/// Drops the pictures nobody asked for lately. The caches only do it when they're used.
+pub fn sweep() {
+    for cache in [&IMAGE_CACHE, &REQUIRED_IMAGE_CACHE] {
+        if let Some(cache) = cache.get() {
+            cache.run_pending_tasks();
+        }
+    }
+}
+
 fn download_state() -> &'static Cache<String, DownloadState> {
     DOWNLOAD_STATE.get_or_init(|| {
         Cache::builder()

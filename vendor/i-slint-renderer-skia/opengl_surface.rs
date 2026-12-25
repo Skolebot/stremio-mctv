@@ -92,6 +92,13 @@ impl super::Surface for OpenGLSurface {
         callback(api)
     }
 
+    // STREMIO TV PATCH
+    fn let_go(&self) {
+        if self.ensure_context_current().is_ok() {
+            self.gr_context.borrow_mut().free_gpu_resources();
+        }
+    }
+
     fn with_active_surface(&self, callback: &mut dyn FnMut()) -> Result<(), PlatformError> {
         self.ensure_context_current()?;
         callback();
