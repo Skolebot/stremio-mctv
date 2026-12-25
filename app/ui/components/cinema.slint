@@ -261,6 +261,9 @@ export component TvSidebar inherits Rectangle {
     // (Any radius keeps it a shape of its own for the renderer.)
     border-radius: 0.01px;
 
+    // The banner lies under it: what's meant for the sidebar isn't meant for the film.
+    TouchArea { }
+
     // The hairline Golden Gate's edge-to-edge sidebars end in.
     Rectangle { x: parent.width - 1px; width: 1px; background: #ffffff17; }
 
