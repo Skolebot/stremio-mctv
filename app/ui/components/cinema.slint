@@ -430,6 +430,8 @@ export component TvPlay inherits ButtonSurface {
     in property <bool> small;
     // Room at the end for something more, like an arrow for a menu.
     in property <length> tail: 0px;
+    // It was pressed, and what it plays isn't there yet.
+    in property <bool> busy;
     width: max(root.small ? 122 * u : 148 * u, words.preferred-width + 44 * u) + root.tail;
     height: root.small ? 34 * u : 40 * u;
     border-radius: self.height / 2;
@@ -440,7 +442,15 @@ export component TvPlay inherits ButtonSurface {
         width: root.width - root.tail;
         alignment: center;
         spacing: 7 * u;
-        VerticalLayout { alignment: center; Image { width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; } }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 15 * u;
+                height: 15 * u;
+                if (!root.busy) : Image { width: 100%; height: 100%; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; }
+                if (root.busy) : Image { width: 100%; height: 100%; source: @image-url("../assets/images/icons/tv/loader-circle.svg"); colorize: black; transform-rotation: mod(animation-tick(), 900ms) / 900ms * 360deg; }
+            }
+        }
         Text { text: root.label; color: black; font-family: Tv.text-font; font-size: 15 * u; font-weight: 600; vertical-alignment: center; }
     }
 }

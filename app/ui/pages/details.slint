@@ -347,6 +347,9 @@ export component DetailsPage inherits Rectangle {
     private property <length> edge: 44 * u;
     private property <bool> sources-open: false;
     private property <bool> panel-shown: root.is-series ? root.in-stream-view : root.sources-open;
+    // The first two seconds after Play only its button shows that something is
+    // coming; the list comes out when it takes longer.
+    private property <bool> panel-out: root.panel-shown && !(root.eager && root.waited < 10 && !root.from-card);
     private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : 0px) + root.peek;
     in property <string> title-id;
     changed title-id => { root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; }
@@ -561,6 +564,7 @@ export component DetailsPage inherits Rectangle {
                             : root.resumed ? @tr("Resume")
                             : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
                         tail: 38 * u;
+                        busy: root.eager || root.play-soon;
                         clicked => {
                             root.from-card = false;
                             if (self.pointer-x < self.width - 38 * u) {
@@ -779,7 +783,7 @@ export component DetailsPage inherits Rectangle {
         clicked => { if (root.sources-open) { root.sources-open = false; } else { root.close(); } }
     }
     HorizontalLayout {
-        visible: !root.panel-shown;
+        visible: !root.panel-out;
         x: parent.width - self.width - 104 * u; y: 13 * u; z: 40;
         width: self.preferred-width; height: 36 * u;
         spacing: 10 * u;
@@ -788,8 +792,8 @@ export component DetailsPage inherits Rectangle {
     }
 
     // ---- the sources, in a panel that slides in from the right
-    if (root.panel-shown) : TouchArea { z: 70; clicked => { root.close-panel(); } scroll-event => { return accept; } }
-    if (root.panel-shown) : menu := Rectangle {
+    if (root.panel-out) : TouchArea { z: 70; clicked => { root.close-panel(); } scroll-event => { return accept; } }
+    if (root.panel-out) : menu := Rectangle {
         private property <length> from-top: root.from-card ? root.card-top : root.play-top;
         private property <length> from-bottom: root.from-card ? root.card-bottom : root.play-top + 40 * u;
         private property <length> above: self.from-top - 50 * u;
