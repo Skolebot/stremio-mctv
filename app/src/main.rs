@@ -42,7 +42,6 @@ mod color_picker;
 pub mod community_addons;
 mod config;
 pub mod crash_handler;
-pub mod customization;
 pub mod db;
 mod deep_link;
 pub mod diagnostics;
@@ -439,38 +438,6 @@ async fn finish_startup(
     ui.set_settings_tidb_show_recap(config.tidb_show_recap);
     ui.set_settings_tidb_show_credits(config.tidb_show_credits);
     ui.set_settings_tidb_show_preview(config.tidb_show_preview);
-    ui.set_operations_region(config.region.clone().into());
-    ui.set_operations_bandwidth_mbps(
-        if config.download_bandwidth_limit_bps == 0 {
-            "0".to_owned()
-        } else {
-            format!(
-                "{:.1}",
-                config.download_bandwidth_limit_bps as f64 * 8.0 / 1_000_000.0
-            )
-        }
-        .into(),
-    );
-    let timestamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
-    ui.set_operations_backup_path(
-        paths::get()
-            .root()
-            .join("backups")
-            .join(format!("stremio-native-{timestamp}.zip"))
-            .to_string_lossy()
-            .into_owned()
-            .into(),
-    );
-    ui.set_operations_diagnostic_path(
-        paths::get()
-            .root()
-            .join("diagnostics")
-            .join(format!("diagnostics-{timestamp}.zip"))
-            .to_string_lossy()
-            .into_owned()
-            .into(),
-    );
-    load_profile_customization(&ui, &active_profile_id).await;
     if let Ok(active_tab) = Tab::try_from(config.active_tab) {
         navigation.dispatch_and_project(&ui, NavigationIntent::SelectTab(active_tab));
     }
@@ -759,7 +726,7 @@ async fn finish_startup(
     );
     setup_profile_management(&ui);
     setup_integration_management(&ui);
-    setup_operations(&ui, download_manager.clone());
+    setup_operations(&ui);
     let mut download_progress = download_manager.subscribe();
     let download_ui_weak = ui.as_weak();
     let download_ui_task = tokio::spawn(async move {
@@ -902,7 +869,6 @@ fn setup_live_profile_switch(
                             ui.set_show_profile_picker(false);
                             ui.set_show_profile_manager(false);
                             ui.set_show_integrations_manager(false);
-                            ui.set_show_operations_manager(false);
                             ui.set_profile_manager_owner_pin("".into());
                             ui.set_profile_picker_error("".into());
                         }
@@ -961,14 +927,9 @@ fn setup_live_profile_switch(
                                     .await;
                                 downloads::project_active_profile(download_ui_weak).await;
                                 refresh_integration_projection(
-                                    integration_ui_weak.clone(),
-                                    &target_id_for_ui,
-                                    None,
-                                )
-                                .await;
-                                load_profile_customization_weak(
                                     integration_ui_weak,
                                     &target_id_for_ui,
+                                    None,
                                 )
                                 .await;
                             });
@@ -1326,161 +1287,109 @@ fn set_integrations_status(ui_weak: slint::Weak<MainWindow>, message: String) {
     });
 }
 
-fn setup_operations(ui: &MainWindow, downloads: Arc<downloads::DownloadManager>) {
-    let restore_confirmation = Arc::new(std::sync::Mutex::new(None::<(PathBuf, String)>));
+fn setup_operations(ui: &MainWindow) {
+    // The backup that the sheet asks about, and what says that it's still the same one.
+    let chosen = Arc::new(std::sync::Mutex::new(None::<(PathBuf, String)>));
     let ui_weak = ui.as_weak();
     ui.on_operations_create_backup({
         let ui_weak = ui_weak.clone();
-        move |path, include_secrets, passphrase| {
+        move || {
             let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
-            let passphrase = passphrase.to_string();
             tokio::spawn(async move {
-                let result: anyhow::Result<backup::BackupManifestV1> = async {
-                    let secrets = if include_secrets {
-                        let entries = integrations::exportable_secrets()
-                            .await?
-                            .into_iter()
-                            .map(|(credential_ref, kind, value)| backup::SecretExportEntry {
-                                credential_ref,
-                                kind,
-                                value,
-                            })
-                            .collect();
-                        Some(backup::SecretExport {
-                            passphrase,
-                            entries,
-                        })
-                    } else {
-                        None
-                    };
-                    Ok(backup::create_backup(&path, secrets).await?)
-                }
-                .await;
-                match result {
-                    Ok(manifest) => set_operations_status(
-                        ui_weak,
-                        format!(
-                            "Backup created · {} tables · secrets: {}",
-                            manifest.table_rows.len(),
-                            manifest.includes_secrets
-                        ),
-                        false,
-                    ),
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
+                let name = format!("Stremio TV {}.zip", chrono::Local::now().format("%Y-%m-%d"));
+                let asked =
+                    tokio::task::spawn_blocking(move || file_dialog::file(Some(name.as_str())));
+                let Ok(Some(path)) = asked.await else {
+                    return;
+                };
+                let words = match backup::create_backup(&path, None).await {
+                    Ok(_) => format!("The backup is in {}.", path.display()),
+                    Err(error) => error.to_string(),
+                };
+                set_operations_status(ui_weak, words);
             });
         }
     });
-    ui.on_operations_preview_restore({
-        let confirmation = restore_confirmation.clone();
+    ui.on_operations_choose_backup({
+        let chosen = chosen.clone();
         let ui_weak = ui_weak.clone();
-        move |path, passphrase| {
-            let path = PathBuf::from(path.as_str());
-            let passphrase = passphrase.to_string();
-            let confirmation = confirmation.clone();
+        move || {
+            let chosen = chosen.clone();
             let ui_weak = ui_weak.clone();
             tokio::spawn(async move {
-                let result = async {
-                    let preview = backup::preview_restore(&path).await?;
-                    if preview.manifest.includes_secrets {
-                        backup::read_secret_export(&path, &passphrase).await?;
-                    }
-                    Ok::<_, backup::BackupError>(preview)
-                }
-                .await;
-                match result {
-                    Ok(preview) => {
-                        *confirmation
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((
-                            path,
-                            preview.manifest.payload_checksum.clone(),
-                        ));
-                        set_operations_status(
-                            ui_weak,
-                            format!(
-                                "Validated restore preview · {} profiles · {} downloads · {} local items",
-                                preview.profile_count, preview.download_count, preview.local_media_count
-                            ),
-                            true,
-                        );
-                    }
+                let asked = tokio::task::spawn_blocking(|| file_dialog::file(None));
+                let Ok(Some(path)) = asked.await else {
+                    return;
+                };
+                let found = match backup::preview_restore(&path).await {
+                    Ok(found) => found,
                     Err(error) => {
-                        *confirmation
-                            .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-                        set_operations_status(ui_weak, error.to_string(), false);
+                        set_operations_status(ui_weak, error.to_string());
+                        return;
                     }
-                }
+                };
+                let day = chrono::DateTime::from_timestamp(found.manifest.created_at, 0)
+                    .map(|at| at.with_timezone(&chrono::Local).format("%-d %B %Y").to_string())
+                    .unwrap_or_default();
+                *chosen
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                    Some((path, found.manifest.payload_checksum));
+                let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                    ui.set_operations_backup_day(day.into());
+                    ui.set_operations_restore_ask(true);
+                });
             });
         }
     });
-    ui.on_operations_apply_restore({
-        let confirmation = restore_confirmation;
+    ui.on_operations_restore({
         let ui_weak = ui_weak.clone();
-        move |path, passphrase| {
-            let path = PathBuf::from(path.as_str());
-            let passphrase = passphrase.to_string();
-            let expected = confirmation
+        move || {
+            let chosen = chosen
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take();
+            let Some((path, checksum)) = chosen else {
+                return;
+            };
             let ui_weak = ui_weak.clone();
             tokio::spawn(async move {
                 let result = async {
-                    let Some((confirmed_path, expected_checksum)) = expected else {
-                        return Err(anyhow::anyhow!("restore confirmation expired; preview the archive again"));
-                    };
-                    if confirmed_path != path {
-                        return Err(anyhow::anyhow!("restore confirmation expired; preview the archive again"));
-                    }
-                    let preview = backup::preview_restore(&path).await?;
-                    let secrets = if preview.manifest.includes_secrets {
-                        Some(backup::read_secret_export(&path, &passphrase).await?)
-                    } else {
-                        None
-                    };
-                    let safety = paths::get()
-                        .root()
-                        .join("backups")
-                        .join(format!("pre-restore-{}.zip", chrono::Utc::now().format("%Y%m%d-%H%M%S")));
+                    let safety = paths::get().root().join("backups").join(format!(
+                        "before-{}.zip",
+                        chrono::Local::now().format("%Y%m%d-%H%M%S")
+                    ));
                     backup::create_backup(&safety, None).await?;
-                    let restored = backup::restore(&path, &expected_checksum).await?;
-                    if let Some(secrets) = secrets {
-                        integrations::restore_secrets(secrets).await?;
-                    }
-                    Ok::<_, anyhow::Error>(restored)
+                    backup::restore(&path, &checksum).await
                 }
                 .await;
                 match result {
-                    Ok(preview) => {
-                        refresh_profile_projection(ui_weak.clone(), None).await;
-                        set_operations_status(
-                            ui_weak,
-                            format!("Restore applied for {} profiles. Restart the app to rebuild every runtime.", preview.profile_count),
-                            false,
-                        );
+                    // Everything reads what it knows when the app starts.
+                    Ok(_) => {
+                        if let Err(error) = single_instance::start_again() {
+                            tracing::warn!(%error, "the app couldn't start itself again");
+                        }
+                        let _ = slint::quit_event_loop();
                     }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
+                    Err(error) => set_operations_status(ui_weak, error.to_string()),
                 }
             });
         }
     });
     ui.on_operations_create_diagnostics({
         let ui_weak = ui_weak.clone();
-        move |path| {
+        move || {
             let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
             tokio::spawn(async move {
-                match diagnostics::create_redacted_zip(&path).await {
-                    Ok(path) => set_operations_status(
-                        ui_weak,
-                        format!("Redacted diagnostics created at {}", path.display()),
-                        false,
-                    ),
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
+                let path = paths::get().root().join("diagnostics").join(format!(
+                    "diagnostics-{}.zip",
+                    chrono::Local::now().format("%Y%m%d-%H%M%S")
+                ));
+                let words = match diagnostics::create_redacted_zip(&path).await {
+                    Ok(path) => format!("The file is {}.", path.display()),
+                    Err(error) => error.to_string(),
+                };
+                set_operations_status(ui_weak, words);
             });
         }
     });
@@ -1498,330 +1407,19 @@ fn setup_operations(ui: &MainWindow, downloads: Arc<downloads::DownloadManager>)
                     Ok(result) => set_operations_status(
                         ui_weak,
                         format!(
-                            "Speed test: {:.1} Mbps ({} bytes)",
-                            result.bits_per_second / 1_000_000.0,
-                            result.bytes_received
+                            "Films can come in at {:.0} Mbps.",
+                            result.bits_per_second / 1_000_000.0
                         ),
-                        false,
                     ),
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
-            });
-        }
-    });
-    ui.on_operations_save_network({
-        let downloads = downloads.clone();
-        let ui_weak = ui_weak.clone();
-        move |region, bandwidth| {
-            let Ok(mbps) = bandwidth.as_str().trim().parse::<f64>() else {
-                set_operations_status(
-                    ui_weak.clone(),
-                    "Bandwidth must be a non-negative number".to_owned(),
-                    false,
-                );
-                return;
-            };
-            if !mbps.is_finite() || mbps < 0.0 {
-                set_operations_status(
-                    ui_weak.clone(),
-                    "Bandwidth must be a non-negative number".to_owned(),
-                    false,
-                );
-                return;
-            }
-            let mut config = config::load_config();
-            config.region = region.as_str().trim().to_ascii_uppercase();
-            config.download_bandwidth_limit_bps = (mbps * 1_000_000.0 / 8.0) as u64;
-            downloads.set_bandwidth_limit(
-                (config.download_bandwidth_limit_bps > 0)
-                    .then_some(config.download_bandwidth_limit_bps),
-            );
-            config::save_config(&config);
-            set_operations_status(
-                ui_weak.clone(),
-                "Network and region settings saved".to_owned(),
-                false,
-            );
-        }
-    });
-    ui.on_operations_apply_layout({
-        let ui_weak = ui_weak.clone();
-        move |preset| {
-            let ui_weak = ui_weak.clone();
-            let preset = preset.to_string();
-            tokio::spawn(async move {
-                let result = async {
-                    let profile = profiles::active_profile_id().await?;
-                    profiles::set_setting(&profile, "home-layout-preset", &preset).await
-                }
-                .await;
-                match result {
-                    Ok(()) => {
-                        let weak = ui_weak.clone();
-                        let preset_for_ui = preset.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = weak.upgrade() {
-                                ui.set_home_layout_preset(preset_for_ui.into());
-                            }
-                        });
-                        set_operations_status(ui_weak, format!("{preset} layout applied"), false);
-                    }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
-            });
-        }
-    });
-    install_customization_callbacks(ui, ui_weak);
-}
-
-fn set_operations_status(ui_weak: slint::Weak<MainWindow>, message: String, restore_ready: bool) {
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = ui_weak.upgrade() {
-            ui.set_operations_status(message.into());
-            ui.set_operations_restore_ready(restore_ready);
-        }
-    });
-}
-
-fn install_customization_callbacks(ui: &MainWindow, ui_weak: slint::Weak<MainWindow>) {
-    ui.on_operations_import_theme({
-        let ui_weak = ui_weak.clone();
-        move |path| {
-            let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
-            tokio::spawn(async move {
-                let result = async {
-                    let profile = profiles::active_profile_id().await?;
-                    let managed = paths::get().root().join("themes").join(profile.as_str());
-                    let manifest = customization::import_theme_manifest(&path, &managed)?;
-                    profiles::set_setting(
-                        &profile,
-                        "theme-manifest-v1",
-                        &serde_json::to_string(&manifest)?,
-                    )
-                    .await?;
-                    Ok::<_, anyhow::Error>(manifest)
-                }
-                .await;
-                match result {
-                    Ok(manifest) => {
-                        let weak = ui_weak.clone();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = weak.upgrade() {
-                                apply_theme_manifest(&ui, &manifest);
-                            }
-                        });
-                        set_operations_status(
-                            ui_weak,
-                            "Theme imported and applied".to_owned(),
-                            false,
-                        );
-                    }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
-            });
-        }
-    });
-    ui.on_operations_export_theme({
-        let ui_weak = ui_weak.clone();
-        move |path| {
-            let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
-            tokio::spawn(async move {
-                let result = async {
-                    let profile = profiles::active_profile_id().await?;
-                    let preset = profiles::setting(&profile, "home-layout-preset")
-                        .await?
-                        .unwrap_or_else(|| "Side Rail".to_owned());
-                    let manifest = profiles::setting(&profile, "theme-manifest-v1")
-                        .await?
-                        .and_then(|value| serde_json::from_str(&value).ok())
-                        .unwrap_or_else(|| customization::default_theme(layout_preset(&preset)));
-                    customization::export_theme_manifest(&path, &manifest)?;
-                    Ok::<_, anyhow::Error>(())
-                }
-                .await;
-                match result {
-                    Ok(()) => {
-                        set_operations_status(ui_weak, "Theme manifest exported".to_owned(), false)
-                    }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
-            });
-        }
-    });
-    ui.on_operations_import_player_layout({
-        let ui_weak = ui_weak.clone();
-        move |path| {
-            let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
-            tokio::spawn(async move {
-                let result = async {
-                    let profile = profiles::active_profile_id().await?;
-                    let layout = customization::import_player_layout(&path)?;
-                    profiles::set_setting(
-                        &profile,
-                        "player-layout-v1",
-                        &serde_json::to_string(&layout)?,
-                    )
-                    .await?;
-                    Ok::<_, anyhow::Error>(())
-                }
-                .await;
-                match result {
-                    Ok(()) => {
-                        set_operations_status(ui_weak, "Player layout imported".to_owned(), false)
-                    }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
-            });
-        }
-    });
-    ui.on_operations_export_player_layout({
-        let ui_weak = ui_weak.clone();
-        move |path| {
-            let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
-            tokio::spawn(async move {
-                let result = async {
-                    let profile = profiles::active_profile_id().await?;
-                    let layout = profiles::setting(&profile, "player-layout-v1")
-                        .await?
-                        .and_then(|value| serde_json::from_str(&value).ok())
-                        .unwrap_or_else(customization::default_player_layout);
-                    customization::export_player_layout(&path, &layout)?;
-                    Ok::<_, anyhow::Error>(())
-                }
-                .await;
-                match result {
-                    Ok(()) => {
-                        set_operations_status(ui_weak, "Player layout exported".to_owned(), false)
-                    }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
-                }
-            });
-        }
-    });
-    ui.on_operations_reset_customization({
-        let ui_weak = ui_weak.clone();
-        move || {
-            let ui_weak = ui_weak.clone();
-            tokio::spawn(async move {
-                let result = async {
-                    let profile = profiles::active_profile_id().await?;
-                    profiles::delete_setting(&profile, "theme-manifest-v1").await?;
-                    profiles::delete_setting(&profile, "player-layout-v1").await?;
-                    profiles::delete_setting(&profile, "home-layout-preset").await?;
-                    Ok::<_, profiles::ProfileError>(())
-                }
-                .await;
-                match result {
-                    Ok(()) => {
-                        let weak = ui_weak.clone();
-                        let config = config::load_config();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(ui) = weak.upgrade() {
-                                apply_theme(&ui, &config);
-                                ui.set_home_layout_preset("Side Rail".into());
-                            }
-                        });
-                        set_operations_status(
-                            ui_weak,
-                            "Customization reset safely".to_owned(),
-                            false,
-                        );
-                    }
-                    Err(error) => set_operations_status(ui_weak, error.to_string(), false),
+                    Err(error) => set_operations_status(ui_weak, error.to_string()),
                 }
             });
         }
     });
 }
 
-async fn load_profile_customization(ui: &MainWindow, profile: &profiles::ProfileId) {
-    let preset = profiles::setting(profile, "home-layout-preset")
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "Side Rail".to_owned());
-    ui.set_home_layout_preset(preset.into());
-    if let Ok(Some(value)) = profiles::setting(profile, "theme-manifest-v1").await
-        && let Ok(manifest) = serde_json::from_str::<customization::ThemeManifestV1>(&value)
-        && manifest.validate().is_ok()
-    {
-        apply_theme_manifest(ui, &manifest);
-    }
-}
-
-async fn load_profile_customization_weak(
-    ui_weak: slint::Weak<MainWindow>,
-    profile: &profiles::ProfileId,
-) {
-    let preset = profiles::setting(profile, "home-layout-preset")
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "Side Rail".to_owned());
-    let manifest = profiles::setting(profile, "theme-manifest-v1")
-        .await
-        .ok()
-        .flatten()
-        .and_then(|value| serde_json::from_str::<customization::ThemeManifestV1>(&value).ok())
-        .filter(|manifest| manifest.validate().is_ok());
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = ui_weak.upgrade() {
-            if let Some(manifest) = manifest {
-                apply_theme_manifest(&ui, &manifest);
-            } else {
-                apply_theme(&ui, &config::load_config());
-                ui.set_home_layout_preset(preset.into());
-            }
-        }
-    });
-}
-
-fn layout_preset(value: &str) -> customization::HomeLayoutPreset {
-    match value {
-        "Top Bar" => customization::HomeLayoutPreset::TopBar,
-        "Minimal" => customization::HomeLayoutPreset::Minimal,
-        "Classic Home" => customization::HomeLayoutPreset::Classic,
-        _ => customization::HomeLayoutPreset::SideRail,
-    }
-}
-
-fn apply_theme_manifest(ui: &MainWindow, manifest: &customization::ThemeManifestV1) {
-    if manifest.validate().is_err() {
-        return;
-    }
-    let theme = ui.global::<Theme>();
-    if let Some(color) = config::parse_color(&manifest.colors.background) {
-        theme.set_background(color);
-    }
-    if let Some(color) = config::parse_color(&manifest.colors.surface) {
-        theme.set_card_background(color);
-        theme.set_modal_background(color);
-    }
-    if let Some(color) = config::parse_color(&manifest.colors.text) {
-        theme.set_text_primary(color);
-        theme.set_primary_foreground(color);
-    }
-    if let Some(color) = config::parse_color(&manifest.colors.accent) {
-        theme.set_accent(color);
-        theme.set_primary_accent(color);
-    }
-    if let Some(color) = config::parse_color(&manifest.colors.focus) {
-        theme.set_focus(color);
-    }
-    theme.set_root_font_size(16.0 * manifest.density);
-    ui.set_home_layout_preset(
-        match manifest.layout {
-            customization::HomeLayoutPreset::SideRail => "Side Rail",
-            customization::HomeLayoutPreset::TopBar => "Top Bar",
-            customization::HomeLayoutPreset::Minimal => "Minimal",
-            customization::HomeLayoutPreset::Classic => "Classic Home",
-        }
-        .into(),
-    );
+fn set_operations_status(ui_weak: slint::Weak<MainWindow>, message: String) {
+    let _ = ui_weak.upgrade_in_event_loop(move |ui| ui.set_operations_status(message.into()));
 }
 
 async fn refresh_profile_projection(ui_weak: slint::Weak<MainWindow>, status: Option<String>) {

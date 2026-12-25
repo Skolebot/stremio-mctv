@@ -37,13 +37,35 @@ pub enum InstanceStartup {
 struct StartupArguments {
     command: Option<String>,
     start_hidden: bool,
+    again: bool,
+}
+
+const AGAIN: &str = "--again";
+
+/// Starts the app once more. It waits until this one, which should end now, is gone.
+pub fn start_again() -> std::io::Result<()> {
+    std::process::Command::new(std::env::current_exe()?)
+        .arg(AGAIN)
+        .spawn()
+        .map(|_| ())
 }
 
 pub async fn acquire(args: impl IntoIterator<Item = OsString>) -> anyhow::Result<InstanceStartup> {
     let arguments = parse_arguments(args);
     let initial_command = arguments.command.map(AppCommand::Open);
 
-    let listener = match std::net::TcpListener::bind(INSTANCE_ADDRESS) {
+    // Started by the one before it, which still has to end.
+    let mut patience = if arguments.again { 75 } else { 0 };
+    let bound = loop {
+        match std::net::TcpListener::bind(INSTANCE_ADDRESS) {
+            Err(error) if error.kind() == ErrorKind::AddrInUse && patience > 0 => {
+                patience -= 1;
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            bound => break bound,
+        }
+    };
+    let listener = match bound {
         Ok(listener) => listener,
         Err(error) if error.kind() == ErrorKind::AddrInUse => {
             let command = initial_command.unwrap_or(AppCommand::Activate);
@@ -77,6 +99,8 @@ fn parse_arguments(args: impl IntoIterator<Item = OsString>) -> StartupArguments
         };
         if argument == "--start-hidden" {
             parsed.start_hidden = true;
+        } else if argument == AGAIN {
+            parsed.again = true;
         } else if parsed.command.is_none() && is_open_command(argument) {
             parsed.command = Some(argument.to_owned());
         }

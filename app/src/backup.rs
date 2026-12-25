@@ -63,15 +63,15 @@ pub struct SecretExport {
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum BackupError {
-    #[error("backup database operation failed")]
+    #[error("Stremio TV’s own data can’t be opened right now.")]
     Database,
-    #[error("backup file operation failed")]
+    #[error("The file can’t be read or written there.")]
     Filesystem,
-    #[error("backup archive is invalid")]
+    #[error("This isn’t a backup of Stremio TV.")]
     InvalidArchive,
-    #[error("backup schema version is unsupported")]
+    #[error("This backup was made by a newer version.")]
     UnsupportedVersion,
-    #[error("backup integrity validation failed")]
+    #[error("This backup is damaged.")]
     Integrity,
     #[error("secret export passphrase is too short")]
     WeakPassphrase,

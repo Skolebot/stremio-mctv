@@ -344,18 +344,10 @@ export component SettingsPage inherits Page {
 
     // Operations & Customization
     in-out property <string> operations-status: "";
-    in-out property <bool> operations-restore-ready: false;
-    in-out property <string> operations-backup-path: "";
-    in-out property <string> operations-restore-path: "";
-    in-out property <string> operations-passphrase: "";
-    in-out property <bool> operations-include-secrets: false;
-    in-out property <string> operations-diagnostic-path: "";
-    in-out property <string> operations-speed-endpoint: "https://speed.cloudflare.com/__down?bytes=10000000";
-    in-out property <string> operations-region: "US";
-    in-out property <string> operations-bandwidth-mbps: "0";
-    in-out property <string> operations-layout-preset: "Side Rail";
-    in-out property <string> operations-theme-path: "";
-    in-out property <string> operations-player-layout-path: "";
+    callback operations-create-backup;
+    callback operations-choose-backup;
+    callback operations-create-diagnostics;
+    callback operations-run-speed-test(string);
 
     // Hotkeys
     in-out property <[HotkeyItem]> hotkey-items: [];
@@ -367,18 +359,6 @@ export component SettingsPage inherits Page {
     callback profile-manager-delete(string, string);
     callback integration-configure(string, string, string, string);
     callback integration-disconnect(string);
-    callback operations-create-backup(string, bool, string);
-    callback operations-preview-restore(string, string);
-    callback operations-apply-restore(string, string);
-    callback operations-create-diagnostics(string);
-    callback operations-run-speed-test(string);
-    callback operations-save-network(string, string);
-    callback operations-apply-layout(string);
-    callback operations-import-theme(string);
-    callback operations-export-theme(string);
-    callback operations-import-player-layout(string);
-    callback operations-export-player-layout(string);
-    callback operations-reset-customization();
     callback hotkey-rebind(string, string);
     callback hotkey-reset();
 
@@ -1542,25 +1522,11 @@ export component SettingsPage inherits Page {
                     OperationsManager {
                         width: 100%;
                         unit: root.unit;
-                        backup-path <=> root.operations-backup-path;
-                        diagnostic-path <=> root.operations-diagnostic-path;
-                        region <=> root.operations-region;
-                        bandwidth-mbps <=> root.operations-bandwidth-mbps;
-                        layout-preset <=> root.operations-layout-preset;
                         status: root.operations-status;
-                        restore-ready: root.operations-restore-ready;
-                        create-backup(path, secrets, passphrase) => { root.operations-create-backup(path, secrets, passphrase); }
-                        preview-restore(path, passphrase) => { root.operations-preview-restore(path, passphrase); }
-                        apply-restore(path, passphrase) => { root.operations-apply-restore(path, passphrase); }
-                        create-diagnostics(path) => { root.operations-create-diagnostics(path); }
+                        create-backup => { root.operations-create-backup(); }
+                        choose-backup => { root.operations-choose-backup(); }
+                        create-diagnostics => { root.operations-create-diagnostics(); }
                         run-speed-test(endpoint) => { root.operations-run-speed-test(endpoint); }
-                        save-network(region, bandwidth) => { root.operations-save-network(region, bandwidth); }
-                        apply-layout(preset) => { root.operations-apply-layout(preset); }
-                        import-theme(path) => { root.operations-import-theme(path); }
-                        export-theme(path) => { root.operations-export-theme(path); }
-                        import-player-layout(path) => { root.operations-import-player-layout(path); }
-                        export-player-layout(path) => { root.operations-export-player-layout(path); }
-                        reset-customization => { root.operations-reset-customization(); }
                     }
                 }
 

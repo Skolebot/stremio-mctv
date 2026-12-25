@@ -1,101 +1,67 @@
-import { ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { PillButton } from "button.slint";
-import { SelectField } from "select.slint";
-import { ToggleSwitch } from "toggle.slint";
 import { SettingsOption } from "settings_option.slint";
+
+component Deed inherits SettingsOption {
+    in property <string> deed;
+    callback clicked;
+    PillButton {
+        width: 16 * root.unit;
+        unit: root.unit;
+        label: root.deed;
+        outlined: true;
+        clicked => { root.clicked(); }
+    }
+}
 
 export component OperationsManager inherits VerticalLayout {
     in property <length> unit: 16px;
-    in-out property <string> backup-path: "";
-    in-out property <string> restore-path: "";
-    in-out property <string> passphrase: "";
-    in-out property <bool> include-secrets: false;
-    in property <bool> restore-ready: false;
-    in-out property <string> diagnostic-path: "";
-    in-out property <string> speed-endpoint: "https://speed.cloudflare.com/__down?bytes=10000000";
-    in-out property <string> region: "US";
-    in-out property <string> bandwidth-mbps: "0";
-    in-out property <string> layout-preset: "Side Rail";
-    in-out property <bool> layout-open: false;
-    in-out property <string> theme-path: "";
-    in-out property <string> player-layout-path: "";
     in property <string> status: "";
-    callback create-backup(string, bool, string);
-    callback preview-restore(string, string);
-    callback apply-restore(string, string);
-    callback create-diagnostics(string);
+    callback create-backup;
+    callback choose-backup;
     callback run-speed-test(string);
-    callback save-network(string, string);
-    callback apply-layout(string);
-    callback import-theme(string);
-    callback export-theme(string);
-    callback import-player-layout(string);
-    callback export-player-layout(string);
-    callback reset-customization;
-    callback close;
+    callback create-diagnostics;
 
     spacing: 0;
     width: 100%;
 
-    SettingsOption {
+    Deed {
         unit: root.unit;
         label: @tr("Back up settings and library");
-        description: @tr("Makes one encrypted file of both.");
-        PillButton {
-            width: 16 * root.unit;
-            unit: root.unit;
-            label: @tr("Create Backup");
-            outlined: true;
-            clicked => { root.create-backup(root.backup-path, root.include-secrets, root.passphrase); }
-        }
+        description: @tr("Your addons’ links are in the file, so keep it to yourself.");
+        deed: @tr("Create Backup…");
+        clicked => { root.create-backup(); }
     }
-
-    SettingsOption {
+    Deed {
         unit: root.unit;
         label: @tr("Restore a backup");
         description: @tr("Brings back what was saved in one.");
-        PillButton {
-            width: 16 * root.unit;
-            unit: root.unit;
-            label: @tr("Restore");
-            outlined: true;
-            clicked => { root.apply-restore(root.restore-path, root.passphrase); }
-        }
+        deed: @tr("Restore…");
+        clicked => { root.choose-backup(); }
     }
-
-    SettingsOption {
+    Deed {
         unit: root.unit;
         label: @tr("Connection speed");
         description: @tr("Downloads a test file from Cloudflare.");
-        PillButton {
-            width: 16 * root.unit;
-            unit: root.unit;
-            label: @tr("Test Speed");
-            outlined: true;
-            clicked => { root.run-speed-test(root.speed-endpoint); }
-        }
+        deed: @tr("Test Speed");
+        clicked => { root.run-speed-test("https://speed.cloudflare.com/__down?bytes=10000000"); }
     }
-
-    SettingsOption {
+    Deed {
         unit: root.unit;
         label: @tr("Diagnostics");
         description: @tr("A file about this app for finding faults, without keys.");
-        PillButton {
-            width: 16 * root.unit;
-            unit: root.unit;
-            label: @tr("Create File");
-            outlined: true;
-            clicked => { root.create-diagnostics(root.diagnostic-path); }
-        }
+        deed: @tr("Create File");
+        clicked => { root.create-diagnostics(); }
     }
 
-    if (root.status != "") : Text {
-        height: 3 * root.unit;
-        text: root.status;
-        color: Theme.text-primary;
-        opacity: 0.45;
-        font-size: 0.85 * root.unit;
-        wrap: word-wrap;
+    // What came of it.
+    if (root.status != "") : HorizontalLayout {
+        padding: 0.8 * root.unit;
+        Text {
+            text: root.status;
+            color: Theme.text-secondary;
+            font-size: 0.85 * root.unit;
+            wrap: word-wrap;
+        }
     }
 }
