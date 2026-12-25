@@ -4798,11 +4798,17 @@ fn install_renderer(
                         // stays until that is really out.)
                         if let Some(asked) = awaited
                             && drawn_for == awaited
-                            && read_state(&playback_state)
-                                .started
-                                .is_some_and(|started| asked.is_none_or(|asked| started > asked))
                         {
-                            ui.set_player_has_video_frame(true);
+                            let state = read_state(&playback_state);
+                            let begun = state
+                                .started
+                                .is_some_and(|started| asked.is_none_or(|asked| started > asked));
+                            // (And never in the way of one that plays without having said so.)
+                            let long_ago =
+                                asked.is_some_and(|asked| asked.elapsed() > Duration::from_secs(20));
+                            if begun || (long_ago && state.loaded && !state.buffering) {
+                                ui.set_player_has_video_frame(true);
+                            }
                         }
                     }
                 }

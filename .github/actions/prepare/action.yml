@@ -5,6 +5,9 @@ inputs:
   token:
     description: GitHub's, to look up mpv's newest version
     required: true
+  half:
+    description: Which of the program's two halves this is (app or look)
+    required: true
 
 runs:
   using: composite
@@ -119,8 +122,9 @@ runs:
         key: Windows2022-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
     - uses: Swatinem/rust-cache@v2
       with:
-        # (The same for both halves of the program: they share nearly everything.)
-        shared-key: windows
+        # (One for each half: the window's own parts are built differently for them, and
+        # with one for both, the half that ended later had to build them every time.)
+        shared-key: windows-${{ inputs.half }}
         cache-on-failure: true
     - name: Restore the kept mpv
       id: mpv-cache

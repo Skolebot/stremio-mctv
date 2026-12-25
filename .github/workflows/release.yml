@@ -36,6 +36,7 @@ jobs:
       - uses: ./.github/actions/prepare
         with:
           token: ${{ github.token }}
+          half: app
       - name: Build
         shell: bash
         env:
@@ -86,6 +87,7 @@ jobs:
       - uses: ./.github/actions/prepare
         with:
           token: ${{ github.token }}
+          half: look
       - name: Build
         shell: bash
         env:
