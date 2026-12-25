@@ -16,7 +16,7 @@ use std::mem::size_of;
 use std::sync::OnceLock;
 
 use slint::winit_030::{WinitWindowAccessor, winit};
-use slint::{ComponentHandle, SharedString, Weak};
+use slint::{ComponentHandle, SharedString};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
@@ -54,8 +54,11 @@ const ICON_RESOURCE: &str = "MAINICON";
 const WINDOW_CLASS: &str = "StremioTrayHost";
 
 thread_local! {
-    /// The popup, reachable from the `WNDPROC` that has no user context.
+    /// The popup, reachable from the `WNDPROC` that has no user context. It's made when it's first asked for: with the
+    /// look read from files that takes two seconds, and the window stood still and black for them at each start.
     static PANEL: RefCell<Option<TrayPanel>> = const { RefCell::new(None) };
+    static ACTIONS: RefCell<Option<TrayActions>> = const { RefCell::new(None) };
+    static UPDATE: RefCell<Update> = RefCell::new(Update::default());
     /// Slint's own window procedure, retained while we subclass the popup so it
     /// dismisses itself when it loses focus.
     static PREVIOUS_PANEL_WNDPROC: Cell<WNDPROC> = const { Cell::new(None) };
@@ -64,17 +67,45 @@ thread_local! {
 }
 
 pub(super) struct Tray {
-    panel: TrayPanel,
     host: HWND,
 }
 
+/// What the popup says about updates, also before there is one.
 #[derive(Clone)]
-pub(super) struct TrayView(Weak<TrayPanel>);
+struct Update {
+    state: i32,
+    version: SharedString,
+    can_install: bool,
+    installing: bool,
+}
 
-pub(super) fn create(actions: TrayActions) -> anyhow::Result<Tray> {
+impl Default for Update {
+    fn default() -> Self {
+        Self {
+            state: 0,
+            version: env!("CARGO_PKG_VERSION").into(),
+            can_install: false,
+            installing: false,
+        }
+    }
+}
+
+impl Update {
+    fn show_on(&self, panel: &TrayPanel) {
+        panel.set_update_state(self.state);
+        panel.set_update_version(self.version.clone());
+        panel.set_update_can_install(self.can_install);
+        panel.set_update_installing(self.installing);
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct TrayView(());
+
+fn new_panel(actions: TrayActions) -> Result<TrayPanel, slint::PlatformError> {
     let panel = TrayPanel::new()?;
     panel.set_version(env!("CARGO_PKG_VERSION").into());
-    panel.set_update_version(env!("CARGO_PKG_VERSION").into());
+    UPDATE.with(|update| update.borrow().show_on(&panel));
 
     let TrayActions {
         open_window,
@@ -92,7 +123,28 @@ pub(super) fn create(actions: TrayActions) -> anyhow::Result<Tray> {
     panel.on_install_update(dismissing(install_update));
     panel.on_quit(dismissing(quit));
     panel.on_dismiss(hide_panel);
+    Ok(panel)
+}
 
+/// The popup, made now if there's none yet.
+fn panel() -> Option<TrayPanel> {
+    if let Some(panel) = PANEL.with(|slot| slot.borrow().as_ref().map(ComponentHandle::clone_strong)) {
+        return Some(panel);
+    }
+    let actions = ACTIONS.with(|slot| slot.borrow_mut().take())?;
+    match new_panel(actions) {
+        Ok(panel) => {
+            PANEL.with(|slot| *slot.borrow_mut() = Some(panel.clone_strong()));
+            Some(panel)
+        }
+        Err(error) => {
+            tracing::error!(%error, "failed to make the tray panel");
+            None
+        }
+    }
+}
+
+pub(super) fn create(actions: TrayActions) -> anyhow::Result<Tray> {
     // SAFETY: called on the event-loop thread; the host window outlives the icon
     // because `Tray::drop` removes the icon before destroying the window.
     let host = unsafe { create_host_window() }?;
@@ -103,13 +155,13 @@ pub(super) fn create(actions: TrayActions) -> anyhow::Result<Tray> {
         return Err(error);
     }
 
-    PANEL.with(|slot| *slot.borrow_mut() = Some(panel.clone_strong()));
-    Ok(Tray { panel, host })
+    ACTIONS.with(|slot| *slot.borrow_mut() = Some(actions));
+    Ok(Tray { host })
 }
 
 impl Tray {
     pub(super) fn view(&self) -> TrayView {
-        TrayView(self.panel.as_weak())
+        TrayView(())
     }
 }
 
@@ -121,33 +173,37 @@ impl Drop for Tray {
         }
         TRAY_ICON.with(|slot| slot.set(None));
         PANEL.with(|slot| *slot.borrow_mut() = None);
+        ACTIONS.with(|slot| *slot.borrow_mut() = None);
     }
 }
 
 impl TrayView {
     pub(super) fn set_update_state(&self, state: i32) {
-        if let Some(panel) = self.0.upgrade() {
-            panel.set_update_state(state);
-        }
+        update(|update| update.state = state);
     }
 
     pub(super) fn set_update_version(&self, version: SharedString) {
-        if let Some(panel) = self.0.upgrade() {
-            panel.set_update_version(version);
-        }
+        update(|update| update.version = version);
     }
 
     pub(super) fn set_update_can_install(&self, can_install: bool) {
-        if let Some(panel) = self.0.upgrade() {
-            panel.set_update_can_install(can_install);
-        }
+        update(|update| update.can_install = can_install);
     }
 
     pub(super) fn set_update_installing(&self, installing: bool) {
-        if let Some(panel) = self.0.upgrade() {
-            panel.set_update_installing(installing);
-        }
+        update(|update| update.installing = installing);
     }
+}
+
+fn update(change: impl FnOnce(&mut Update)) {
+    UPDATE.with(|update| {
+        change(&mut update.borrow_mut());
+        PANEL.with(|slot| {
+            if let Some(panel) = slot.borrow().as_ref() {
+                update.borrow().show_on(panel);
+            }
+        });
+    });
 }
 
 fn dismissing(action: Box<dyn Fn()>) -> impl FnMut() + 'static {
@@ -353,10 +409,8 @@ fn panel_hwnd(window: &winit::window::Window) -> Option<usize> {
 }
 
 fn show_panel() {
-    // Cloning out of the thread-local first keeps the borrow from spanning the
-    // Slint calls below, which can re-enter this module.
-    let Some(panel) = PANEL.with(|slot| slot.borrow().as_ref().map(ComponentHandle::clone_strong))
-    else {
+    // (A clone out of the thread-local: the Slint calls below can re-enter this module.)
+    let Some(panel) = panel() else {
         return;
     };
 

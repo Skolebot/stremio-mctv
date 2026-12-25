@@ -45,25 +45,25 @@ export component Opening inherits Rectangle {
             root.calm = animation-tick() - root.last > 170ms ? 0 : root.calm + 1;
             root.last = animation-tick();
             if (root.film) {
-                if (root.calm >= 6) { root.asked = true; root.begin(); }
+                if (root.calm >= 3) { root.asked = true; root.begin(); }
             } else if (root.calm >= 10) { root.t = 1; }
         }
     }
     Timer { interval: 2180ms; running: !root.film && root.t > 0; triggered => { root.finished(); } }
     // The film: until it's over, or if none comes at all.
-    Timer { interval: 520ms; running: root.film && root.over; triggered => { root.finished(); } }
+    Timer { interval: 700ms; running: root.film && root.over; triggered => { root.finished(); } }
     Timer { interval: 12s; running: root.film && root.frame.width == 0; triggered => { root.finished(); } }
 
-    Rectangle { background: root.film ? #000000 : #08080b; opacity: root.film ? (root.over ? 0 : 1) : 1 - root.gone * root.gone; animate opacity { duration: root.film ? 480ms : 0ms; easing: ease-in-out; } }
+    Rectangle { background: root.film ? #000000 : #08080b; opacity: root.film ? (root.over ? 0 : 1) : 1 - root.gone * root.gone; animate opacity { duration: root.film ? 640ms : 0ms; easing: ease-in-out; } }
     if (root.film) : Image {
         width: 100%;
         height: 100%;
         source: root.frame;
         image-fit: contain;
         opacity: root.over ? 0 : 1;
-        transform-scale: root.over ? 1.12 : 1;
-        animate opacity { duration: 380ms; easing: ease-in-out; }
-        animate transform-scale { duration: 480ms; easing: ease-in; }
+        transform-scale: root.over ? 1.18 : 1;
+        animate opacity { duration: 420ms; easing: ease-in-out; }
+        animate transform-scale { duration: 640ms; easing: ease-in; }
     }
     clip: true;
 

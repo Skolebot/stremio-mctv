@@ -1302,9 +1302,9 @@ export component MainWindow inherits Window {
                 height: 100%;
 
         if (root.show-auth-page) : AuthPage {
-            y: root.title-strip;
+            y: 0px;
             width: 100%;
-            height: parent.height - root.title-strip;
+            height: parent.height;
             unit: root.ui-unit;
             error-message: root.debug-preview-enabled && root.debug-preview-page == -1
                 ? (root.debug-preview-state == "auth-error" ? "The email or password is incorrect." : "")
@@ -2725,7 +2725,8 @@ export component MainWindow inherits Window {
             z: 2000;
             height: root.title-strip;
             unit: root.ui-unit;
-            background: root.effective-show-details ? transparent : Tv.page;
+            // (The page goes on behind it. With a colour of its own it was a grey bar over the opening.)
+            background: transparent;
             close-window => { root.window-close(); }
             minimize-window => { root.window-minimize(); }
             zoom-window => { root.window-zoom(); }

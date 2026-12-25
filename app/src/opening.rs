@@ -3,7 +3,10 @@
 
 use std::{
     path::PathBuf,
-    sync::{Mutex, PoisonError},
+    sync::{
+        Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 
@@ -14,6 +17,11 @@ use crate::MainWindow;
 
 static RUNNING: Mutex<Option<PreviewRuntime>> = Mutex::new(None);
 
+/// The end of the film's sound (seconds) that goes on while the app's first page comes in.
+const RINGS_OUT: f64 = 1.6;
+/// The picture has given way, and the sound hasn't ended yet.
+static RINGING: AtomicBool = AtomicBool::new(false);
+
 fn film() -> Option<PathBuf> {
     let beside = std::env::current_exe().ok()?.with_file_name("opening.mp4");
     beside.is_file().then_some(beside)
@@ -22,7 +30,12 @@ fn film() -> Option<PathBuf> {
 /// Before the window shows: which of the two it will be.
 pub fn prepare(ui: &MainWindow) {
     ui.set_opening_film(film().is_some());
-    ui.on_opening_done(stop);
+    ui.on_opening_done(|| {
+        // (Skipped with a click: the sound goes at once.)
+        if !RINGING.load(Ordering::Acquire) {
+            stop();
+        }
+    });
     let film_ui = ui.as_weak();
     ui.on_opening_begin(move || play(&film_ui));
 }
@@ -49,7 +62,17 @@ fn play(ui: &slint::Weak<MainWindow>) {
     };
     let started = PreviewRuntime::start(config, move |event| {
         let over = match event {
+            PreviewEvent::Frame(frame) if RINGING.load(Ordering::Acquire) => {
+                drop(frame);
+                false
+            }
             PreviewEvent::Frame(frame) => {
+                // A short one is shown to its end.
+                let gives_way = frame.duration > 2.0 * RINGS_OUT
+                    && frame.position >= frame.duration - RINGS_OUT;
+                if gives_way {
+                    RINGING.store(true, Ordering::Release);
+                }
                 let _ = screen.upgrade_in_event_loop(move |ui| {
                     let picture = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
                         frame.rgba.as_ref(),
@@ -58,13 +81,18 @@ fn play(ui: &slint::Weak<MainWindow>) {
                     );
                     ui.set_opening_frame(slint::Image::from_rgba8(picture));
                 });
-                false
+                gives_way
             }
             PreviewEvent::Unavailable { reason, .. } => {
                 tracing::warn!(reason = reason.summary(), "the opening film didn't play");
                 true
             }
-            PreviewEvent::Finished { .. } => true,
+            PreviewEvent::Finished { .. } => {
+                if RINGING.swap(false, Ordering::AcqRel) {
+                    stop();
+                }
+                true
+            }
             _ => false,
         };
         if over {
