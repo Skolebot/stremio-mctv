@@ -723,7 +723,8 @@ tooltip > :is(label, description, .tooltip-label) { margin: 0 !important; font: 
 #gg-under::after { content: ""; position: absolute; inset: 0; background: light-dark(rgba(250, 250, 252, 0.45), rgba(28, 28, 31, 0.4)); transition: background-color 0.25s; }
 /* (What Windows blurs behind the window comes a little through it too.) */
 #navigator-toolbox[gg-page] > #gg-under { opacity: 0.64; }
-:root[gg-over="light"] { --chrome-content-separator-color: rgba(0, 0, 0, 0.12) !important; }
+/* (Opaque in a dark Windows: what's under it there is dark, so a see-through one is black.) */
+:root[gg-over="light"] { --chrome-content-separator-color: light-dark(rgba(0, 0, 0, 0.12), #c4c4c8) !important; }
 :root[gg-over="dark"] { --chrome-content-separator-color: rgba(0, 0, 0, 0.32) !important; }
 #navigator-toolbox[gg-over="light"] { color-scheme: light; color: var(--gg-ink); }
 #navigator-toolbox[gg-over="dark"] { color-scheme: dark; color: var(--gg-ink); }
