@@ -17,7 +17,9 @@ jobs:
       - name: Get ready
         shell: pwsh
         run: |
-          python -m pip install -q pillow
+          python -m pip install -q pillow marionette_driver
+          # (This image has a web server running; the invented pages need its place.)
+          Stop-Service W3SVC, WAS -Force -ErrorAction SilentlyContinue
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 harbor.lab`n127.0.0.1 paper.lab`n127.0.0.1 forms.lab"
           $p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
           New-Item -Force $p | Out-Null

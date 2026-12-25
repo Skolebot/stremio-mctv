@@ -36,7 +36,17 @@ try {
 } catch (e) { Components.utils.reportError(e); }
 """
 open(cfg, 'a').write(NOTE)
-start(); time.sleep(6); print(open(r'C:\\fftry\\cfg.txt').read() if os.path.exists(r'C:\\fftry\\cfg.txt') else 'the start script does not run', flush=True); ask('window.gNotificationBox?.removeAllNotifications(true)'); time.sleep(.5); shot('2-start'); say(ask('return [Services.appinfo.version, window.innerWidth, window.devicePixelRatio, document.documentElement.getAttributeNames().join(" ")]')); weigh(); complaints()
-go('harbor.lab'); shot('3-page'); strip('3-bar'); weigh(); complaints()
-print(subprocess.run('curl.exe -s -i http://harbor.lab/ & netstat -ano | findstr :80', shell=True, capture_output=True, text=True).stdout[:1500], flush=True)
-print(open(os.path.join(ROOT, 'server.out')).read()[-1500:], flush=True); close()
+env = {**os.environ, 'MOZ_LOG': 'MCD:5,timestamp', 'MOZ_LOG_FILE': r'C:\\fftry\\moz.log'}
+subprocess.Popen([FOX, '-marionette', '-remote-allow-system-access'], env=env); time.sleep(12); shot('2-start')
+for f in glob.glob(r'C:\\fftry\\*'): print('==', f, os.path.getsize(f)); print(open(f, encoding='utf-8', errors='replace').read()[:1500], flush=True)
+from marionette_driver.marionette import Marionette
+m = Marionette(host='127.0.0.1', port=2828); m.start_session(); m.set_context('chrome')
+print(m.execute_script("""
+const d = Services.prefs.getDefaultBranch(""), out = [];
+for (const k of ["general.config.filename", "general.config.sandbox_enabled", "general.config.obscure_value", "app.update.channel"]) { let v; try { v = d.getPrefType(k) == d.PREF_STRING ? d.getCharPref(k) : d.getPrefType(k) == d.PREF_BOOL ? d.getBoolPref(k) : d.getPrefType(k) == d.PREF_INT ? d.getIntPref(k) : "none"; } catch (e) { v = String(e); } out.push(k + " = " + v); }
+out.push("GreD " + Services.dirsvc.get("GreD", Ci.nsIFile).path, "PrfDef " + (() => { try { return Services.dirsvc.get("PrfDef", Ci.nsIFile).path } catch (e) { return e } })(), "UChrm " + Services.dirsvc.get("UChrm", Ci.nsIFile).path);
+for (const x of Services.console.getMessageArray()) { const t = String(x.message); if (/config|goldengate|cfg|pref/i.test(t)) out.push(t.slice(0, 300)); }
+return out.join("\\n");
+"""), flush=True)
+m.delete_session(); close()
+print(open(os.path.join(ROOT, 'server.out')).read()[-1500:], flush=True)
