@@ -903,6 +903,9 @@ panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !importan
   --gg-bar: rgba(12, 12, 15, 0.62) !important;
   --gg-bar-plain: #17171a !important;
   --gg-glass: rgba(255, 255, 255, 0.085) !important;
+  /* It stays dark over a light page too, as Safari's does. */
+  #navigator-toolbox { color-scheme: dark !important; }
+  #gg-under::after { background: rgba(20, 20, 23, 0.82) !important; }
 }
 /* (Firefox calls each toolbar of a window with a theme light, and a private window has one, until it finds bright letters
    on it. So the signs were black on black. They go by the bar instead, which goes by the page under it.) */
@@ -1037,7 +1040,10 @@ panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !importan
 }
 @media not (-moz-windows-mica) { #gg-side { background: light-dark(#e9e9ee, #1b1b1e); } }
 :root[gg-side] #gg-side { translate: 0; visibility: visible; transition-delay: 0s; }
-#navigator-toolbox { z-index: 1; }
+/* (It lies over the sidebar, and with a row of tabs it reaches down to the sidebar's arrow back: there it mustn't take clicks.) */
+#navigator-toolbox { z-index: 1; pointer-events: none; }
+:where(#navigator-toolbox > :not(#gg-under)) { pointer-events: auto; }
+#gg-side > :is(.gg-head, .gg-list) { -moz-window-dragging: no-drag; }
 #browser { min-width: 0; }
 :root[gg-side-drag] :is(#gg-side, #back-button, #TabsToolbar, #PersonalToolbar, #gg-under) { transition: none !important; }
 
