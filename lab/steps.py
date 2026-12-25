@@ -35,17 +35,15 @@ try {
 } catch (e) { Components.utils.reportError(e); }
 """
 open(cfg, 'a').write(NOTE)
-env = {**os.environ, 'MOZ_REMOTE_ALLOW_SYSTEM_ACCESS': '1', 'MOZ_LOG': 'MCD:5,sync', 'MOZ_LOG_FILE': r'C:\\fftry\\moz.log'}
-subprocess.Popen([FOX, '-marionette', '-remote-allow-system-access'], env=env); time.sleep(12); shot('2-start')
-for f in glob.glob(r'C:\\fftry\\*'): print('==', f, os.path.getsize(f)); print(open(f, encoding='utf-8', errors='replace').read()[:1500], flush=True)
-from marionette_driver.marionette import Marionette
-m = Marionette(host='127.0.0.1', port=2828); m.start_session(); m.set_context('chrome')
-print(m.execute_script("""
-const d = Services.prefs.getDefaultBranch(""), out = [];
-for (const k of ["general.config.filename", "general.config.sandbox_enabled", "general.config.obscure_value", "app.update.channel"]) { let v; try { v = d.getPrefType(k) == d.PREF_STRING ? d.getCharPref(k) : d.getPrefType(k) == d.PREF_BOOL ? d.getBoolPref(k) : d.getPrefType(k) == d.PREF_INT ? d.getIntPref(k) : "none"; } catch (e) { v = String(e); } out.push(k + " = " + v); }
-out.push("GreD " + Services.dirsvc.get("GreD", Ci.nsIFile).path, "PrfDef " + (() => { try { return Services.dirsvc.get("PrfDef", Ci.nsIFile).path } catch (e) { return e } })(), "UChrm " + Services.dirsvc.get("UChrm", Ci.nsIFile).path);
-for (const x of Services.console.getMessageArray()) { const t = String(x.message); if (/config|goldengate|cfg|pref/i.test(t)) out.push(t.slice(0, 300)); }
-return out.join("\\n");
-"""), flush=True)
-m.delete_session(); close()
-print(open(os.path.join(ROOT, 'server.out')).read()[-1500:], flush=True)
+subprocess.run(['icacls', ASK, '/grant', '*S-1-1-0:(OI)(CI)F'], capture_output=True); subprocess.run(['icacls', SKIN, '/grant', '*S-1-1-0:(OI)(CI)F', '/t', '/q'], capture_output=True)
+def variant(name, args=[], env={}, how=None):
+    for f in glob.glob(r'C:\\fftry\\*') + [os.path.join(SKIN, 'log.txt')]:
+        if os.path.exists(f): os.remove(f)
+    say('---', name); subprocess.Popen(how or [FOX, *args], env={**os.environ, **env}); time.sleep(11); strip(name, 80)
+    for f in glob.glob(r'C:\\fftry\\*'):
+        if os.path.getsize(f): print('  ', f, '|', open(f, encoding='utf-8', errors='replace').read()[:600].replace('\n', ' / '), flush=True)
+    l = os.path.join(SKIN, 'log.txt'); print('   its log:', open(l, encoding='utf-8').read().replace('\n', ' / ')[:300] if os.path.exists(l) else 'none', flush=True)
+    print(subprocess.run(['powershell', '-c', "Get-CimInstance Win32_Process -Filter \"name='firefox.exe'\" | Sort-Object CreationDate | Select-Object -First 3 ProcessId,ParentProcessId,CommandLine | Format-Table -Wrap -AutoSize"], capture_output=True, text=True).stdout.strip()[:900], flush=True)
+    close(); time.sleep(1.5)
+variant('a-plain'); variant('b-plain-again'); variant('c-with-log', env={'MOZ_LOG': 'MCD:5,sync', 'MOZ_LOG_FILE': r'C:\\fftry\\moz.log'})
+variant('d-no-deelevate', ['-no-deelevate']); variant('e-explorer', how=['explorer.exe', FOX])
