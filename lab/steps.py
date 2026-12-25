@@ -1,10 +1,14 @@
 W, H = u.GetSystemMetrics(0), u.GetSystemMetrics(1); say('screen', W, H)
-# the first start, as for a new person
-h = start(); time.sleep(6); shot('first'); about(); windows()
-close(); log(70)
-for f in glob.glob(os.path.join(DATA, '**', '*crash*'), recursive=True) + glob.glob(os.path.join(DATA, '**', '*.dmp'), recursive=True): say('CRASH?', f)
-# a made-up account
-print(subprocess.run([sys.executable, os.path.join(HERE, 'seed.py'), os.path.join(DATA, 'stremio.db'), 'films,subs'], capture_output=True, text=True), flush=True)
-h = start(); time.sleep(8); shot('home'); about()
-place(min(W, 1920), min(H, 1080)); time.sleep(1); shot('home2')
-close(); log(60)
+for t in ('stremio-native.exe - System Error',):
+    h = find(t)
+    if h: u.PostMessageW(h, 0x10, 0, 0); say('box closed')
+h = start(); time.sleep(4); close()
+print(subprocess.run([sys.executable, os.path.join(HERE, 'seed.py'), os.path.join(DATA, 'stremio.db'), 'films,subs'], capture_output=True, text=True).stdout, flush=True)
+config(onboarding_completed=True)
+h = start(); time.sleep(1); shot('opening'); time.sleep(4); place(1920, 1080); time.sleep(3); shot('home'); memory()
+click(354, 834); time.sleep(1.5); shot('play1'); time.sleep(5); shot('play2'); move(960, 700); time.sleep(.8); shot('play3'); memory()
+click(900, 1036); time.sleep(2.5); shot('jump'); key(0x46); time.sleep(3); shot('full'); key(0x46); time.sleep(2); key(0x50); time.sleep(3); shot('small'); windows(); key(0x50); time.sleep(2)
+key(0x1B); time.sleep(2); shot('after'); memory()
+click(75, 225); time.sleep(2.5); shot('library'); click(700, 230); time.sleep(3); shot('title'); key(0x1B); time.sleep(1); click(85, 258); time.sleep(1.5); shot('downloads'); click(75, 335); time.sleep(2.5); shot('addons'); click(202, 1043); time.sleep(2); shot('settings')
+t = time.time(); memory(); time.sleep(20); say('twenty seconds of rest'); memory()
+close(); log(140)

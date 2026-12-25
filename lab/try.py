@@ -50,8 +50,14 @@ def close():
 def log(n=60, only=None):
     f = os.path.join(DATA, 'logs', 'stremio.log')
     if not os.path.exists(f): say('no log'); return
-    lines = open(f, encoding='utf-8', errors='replace').read().splitlines()
+    lines = [l for l in open(f, encoding='utf-8', errors='replace').read().splitlines() if 'title-bar color' not in l and 'metahub' not in l]
     for l in [l for l in lines if not only or any(w in l for w in only)][-n:]: print('  |', l[:300], flush=True)
+def fresh_log():
+    f = os.path.join(DATA, 'logs', 'stremio.log'); global LOGGED; LOGGED = os.path.getsize(f) if os.path.exists(f) else 0
+def config(**k):
+    import json; c = sqlite3.connect(os.path.join(DATA, 'stremio.db')); v = json.loads(c.execute("SELECT value FROM settings WHERE key='app_config'").fetchone()[0]); v.update(k); c.execute("UPDATE settings SET value=? WHERE key='app_config'", (json.dumps(v),)); c.commit(); c.close()
+def memory():
+    t = subprocess.run(['powershell', '-c', 'Get-Process stremio-native | ForEach-Object { "{0} MB private, {1} MB working, {2} s of cpu, {3} threads, {4} handles" -f [int]($_.PrivateMemorySize64/1MB), [int]($_.WorkingSet64/1MB), [int]$_.CPU, $_.Threads.Count, $_.HandleCount }'], capture_output=True, text=True).stdout.strip(); say(t)
 def place(w, h):
     x = find(); u.SetWindowPos(x, 0, 0, 0, w, h, 0x14); u.SetForegroundWindow(x); time.sleep(1.5)
 exec(open(os.path.join(HERE, 'steps.py'), encoding='utf-8').read())
