@@ -3,6 +3,8 @@ import { Lift, Page } from "../components/motion.slint";
 import { Tv, TvHeading, RoundButton } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { CalendarGridPlaceholder } from "../components/loading_placeholders.slint";
+import { MenuHead, MenuPanel, MenuRow } from "../components/menu.slint";
+import { Menus } from "../components/menu_state.slint";
 
 export struct CalendarMediaItem {
     meta-id: string,
@@ -52,10 +54,27 @@ component DayCell inherits Rectangle {
     }
 
     // An episode, as Calendar shows an event: its picture, a bar and its name.
+    // As many as can be told apart, one over the other; the rest is a line to open.
+    private property <bool> crowd: root.cell.items.length > root.shown;
+    private property <length> tall: min(root.height - 14 * u, 150 * u);
+    private property <length> poster: root.tall * 2 / 3;
+    private property <int> fit: max(1, 1 + floor((root.width - 14 * u - root.poster) / (root.poster * 0.42)));
+    private property <int> shown: root.cell.items.length > root.fit ? max(1, root.fit - 1) : root.cell.items.length;
+    callback more(length, length);
+    if (!root.cell.blank && root.crowd) : others := TouchArea {
+        x: 8 * u;
+        y: 7 * u;
+        width: count.preferred-width + 14 * u;
+        height: 20 * u;
+        clicked => { root.more(self.absolute-position.x, self.absolute-position.y + self.height); }
+        Rectangle { border-radius: 10 * u; background: others.has-hover ? #ffffff26 : #ffffff12; }
+        count := Text { text: @tr("+{} more", root.cell.items.length - root.shown); color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; font-weight: 600; }
+    }
     for media[i] in root.cell.blank ? [] : root.cell.items : event := Rectangle {
         private property <bool> alone: root.cell.items.length == 1;
-        private property <length> tall: min(root.height - 14 * u, 150 * u);
-        private property <length> slip: alone ? 0px : min(self.tall * 2 / 3 + 6 * u, (root.width - 48 * u - self.tall * 2 / 3) / max(1, root.cell.items.length - 1));
+        visible: i < root.shown;
+        private property <length> tall: root.crowd ? min(root.tall, root.height - 38 * u) : root.tall;
+        private property <length> slip: alone ? 0px : min(self.tall * 2 / 3 + 6 * u, (root.width - 14 * u - self.tall * 2 / 3) / max(1, root.shown - 1));
         x: 7 * u + i * self.slip;
         y: root.height - self.tall - 7 * u;
         width: alone ? root.width - 14 * u : self.tall * 2 / 3;
@@ -118,6 +137,38 @@ export component CalendarPage inherits Page {
 
     background: Tv.page;
     private property <length> u: root.unit / 14;
+
+    // Everything of one day, when its cell hasn't room for it.
+    private property <bool> day-open;
+    private property <CalendarCell> the-day;
+    private property <length> day-x;
+    private property <length> day-y;
+    changed selected-month => { root.day-open = false; }
+    changed day-open => { Menus.aside = root.day-open; }
+    private property <int> dismissed: Menus.dismissed;
+    changed dismissed => { root.day-open = false; }
+    if (root.day-open) : TouchArea { z: 40; clicked => { root.day-open = false; } scroll-event => { return accept; } }
+    if (root.day-open) : list := MenuPanel {
+        private property <length> wanted: root.the-day.items.length * 25 * u;
+        private property <length> room: min(self.wanted, root.height - 90 * u);
+        z: 41;
+        u: root.u;
+        width: 270 * u;
+        x: clamp(root.day-x - 4 * u, 8 * u, root.width - self.width - 12 * u);
+        y: clamp(root.day-y + 4 * u, 8 * u, max(8 * u, root.height - self.height - 12 * u));
+        MenuHead { u: root.u; text: translate-calendar-string(root.selected-month) + " " + root.the-day.day; }
+        Flickable {
+            height: list.room;
+            viewport-height: list.wanted;
+            VerticalLayout {
+                for media in root.the-day.items : MenuRow {
+                    u: root.u;
+                    label: media.title;
+                    clicked => { root.day-open = false; root.item-selected(media.meta-id, media.media-type, media.video-id); }
+                }
+            }
+        }
+    }
 
     pure function translate-calendar-string(val: string) -> string {
         return val == "Monday" ? @tr("Monday") :
@@ -197,6 +248,12 @@ export component CalendarPage inherits Page {
                     cell: cell;
                     weekend: c > 4;
                     item-selected(id, media-type, video-id) => { root.item-selected(id, media-type, video-id); }
+                    more(x, y) => {
+                        root.the-day = cell;
+                        root.day-x = x - root.absolute-position.x;
+                        root.day-y = y - root.absolute-position.y;
+                        root.day-open = true;
+                    }
                 }
             }
         }

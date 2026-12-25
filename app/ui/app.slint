@@ -1283,6 +1283,7 @@ export component MainWindow inherits Window {
     // Escape: what's open on top goes first, then a title's page. False: there is nothing it could do.
     public function escape() -> bool {
         if (Menus.open) { Menus.open = false; return true; }
+        if (Menus.aside) { Menus.aside = false; Menus.dismissed += 1; return true; }
         // (Slint closes an open list itself.)
         if (Tv.lists > 0) { Tv.lists = 0; return false; }
         if (root.profile-menu-open) { root.profile-menu-open = false; return true; }
