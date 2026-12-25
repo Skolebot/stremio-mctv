@@ -12,7 +12,8 @@ Services.console.registerListener({
     if (complaints.length > 3000) complaints.shift();
   },
 });
-const clock = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
+// (Exported, or it is cleared away with the next tidying up: nothing else holds on to it.)
+export const clock = Cc["@mozilla.org/timer;1"].createInstance(Ci.nsITimer);
 let busy = false;
 clock.initWithCallback(async () => {
   if (busy) return;

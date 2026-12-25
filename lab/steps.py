@@ -13,6 +13,7 @@ user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
 user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("app.update.auto", false);
+user_pref("ui.prefersReducedMotion", 0);
 user_pref("browser.fixup.domainsuffixwhitelist.lab", true);
 user_pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.features", false);
 user_pref("browser.newtabpage.activity-stream.asrouter.userprefs.cfr.addons", false);
@@ -38,12 +39,22 @@ ask('document.querySelector("#tab-notification-deck, notification-message, .info
 go('harbor.lab'); shot('3-page'); strip('3-bar'); weigh(); complaints()
 over('.titlebar-close'); strip('4-window-buttons')
 u.SetCursorPos(800, 600); wheel(-3, 3); time.sleep(1.2); shot('5-scrolled'); strip('5-bar')
+say('the site sign:', ask("const t = document.querySelector('#trust-icon-container'); return [t?.outerHTML.slice(0, 900), document.querySelector('#identity-box')?.outerHTML.slice(0, 900)];"))
+say('the line:', ask("""const out = []; for (const q of ['#navigator-toolbox', '#browser', '#tabbrowser-tabbox', '#tabbrowser-tabpanels', '#appcontent', '.browserContainer', '.browserStack', 'browser']) { const e = document.querySelector(q); if (!e) continue; const c = getComputedStyle(e); out.push([q, c.borderTop, c.borderBottom, c.boxShadow, c.outline, c.outlineColor, c.backgroundColor].join(' | ')); } return out;"""))
 combo(CTRL, T); time.sleep(1.2); shot('6-new-tab'); go('paper.lab'); combo(CTRL, T); time.sleep(.6); go('forms.lab'); shot('7-three-tabs'); strip('7-bar'); complaints()
-press('#gg-tabs', wait=1.4); shot('8-overview'); key(ESC); time.sleep(1); shot('8-back'); complaints()
-u.SetCursorPos(900, 500); time.sleep(.2); click(1000, 700, right=True); time.sleep(.9); shot('9-page-menu'); key(ESC); time.sleep(.5)
+say('the tab:', ask("""const t = document.querySelector('.tabbrowser-tab[selected] .tab-label'), out = [getComputedStyle(t).color, getComputedStyle(t.closest('.tabbrowser-tab')).color, getComputedStyle(t.closest('.tab-content')).color, getComputedStyle(t.closest('.tabbrowser-tab')).colorScheme, t.closest('.tabbrowser-tab').getAttributeNames().join(' ')];
+const rules = e => InspectorUtils.getMatchingCSSRules(e).filter(r => r.style && r.style.color).map(r => r.selectorText + ' { color: ' + r.style.color + ' } ' + (r.parentStyleSheet?.href || ''));
+for (let e = t; e && e.id != 'navigator-toolbox'; e = e.parentElement || e.getRootNode().host) { const got = rules(e); if (got.length) out.push('--- ' + e.localName + '.' + e.className, ...got); }
+return out;"""))
+press('#gg-tabs', wait=.18); shot('8-overview-in'); time.sleep(1.4); shot('8-overview'); key(ESC); time.sleep(.15); shot('8-overview-out'); time.sleep(1); shot('8-back'); complaints()
+click(1000, 700, right=True); time.sleep(.9); shot('9-page-menu'); say('back:', ask("return document.querySelector('#context-back').outerHTML")); key(ESC); time.sleep(.5)
 press('.tabbrowser-tab[selected]', right=True, wait=.9); shot('10-tab-menu'); key(ESC); time.sleep(.5)
 press('#PanelUI-menu-button', wait=1.2); shot('11-app-menu'); key(ESC); time.sleep(.6)
 press('#gg-share', wait=.9); shot('12-share'); key(ESC); time.sleep(.6)
-press('#sidebar-button', wait=1.4); shot('13-sidebar'); complaints()
+press('#sidebar-button', wait=1.4); shot('13-sidebar'); complaints(); press('#sidebar-button', wait=1.2)
+combo(CTRL, F); time.sleep(.5); write('letter'); time.sleep(.8); shot('14-find'); key(ESC); time.sleep(.5)
+combo(CTRL, L); time.sleep(.3); write('har'); time.sleep(1.5); shot('15-address'); key(ESC); key(ESC); time.sleep(.5)
+press('#unified-extensions-button', wait=1.2); shot('16-extensions'); key(ESC); time.sleep(.5); complaints()
 log = os.path.join(SKIN, 'log.txt'); print(open(log, encoding='utf-8').read() if os.path.exists(log) else 'no log of the look', flush=True)
-close()
+for h in windows(): u.PostMessageW(h, 0x10, 0, 0)
+time.sleep(2.5); shot('17-closing'); close()
