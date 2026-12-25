@@ -237,15 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rustc-env=STREMIO_BUILD_VERSION={}", build_version());
     embed_windows_resources()?;
 
-    // 1. Generate Slint imports file for imported_fonts.slint
-    let slint_imports =
-        "// Generated automatically by build.rs. DO NOT EDIT.\nexport component Fonts {}\n";
-    write_if_changed(
-        std::path::Path::new("ui/imported_fonts.slint"),
-        slint_imports.as_bytes(),
-    )?;
-
-    // 2. Generate translations PO files from vendor JSONs
+    // (Nothing is made in the ui folder here: it goes along with the program as it is.)
+    // 1. Generate translations PO files from vendor JSONs
     let translations_src_dir = std::path::Path::new("../vendor/stremio-translations");
     let out_dir = std::env::var("OUT_DIR")?;
     let translations_dest_dir = std::path::Path::new(&out_dir).join("translations");
@@ -253,7 +246,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=../vendor/stremio-translations");
     generate_po_files(translations_src_dir, &translations_dest_dir)?;
 
-    // 3. Compile Slint UI with translations in a separate thread with a larger stack size
+    // 2. Compile Slint UI with translations in a separate thread with a larger stack size
     // to prevent stack overflows on Windows (default 1MB stack size).
     let compile_thread = std::thread::Builder::new()
         .stack_size(16 * 1024 * 1024) // 16 MB

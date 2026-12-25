@@ -301,7 +301,11 @@ pub fn setup_ui_callbacks(
             tokio::spawn(async move {
                 match job(&job_id).await {
                     Ok(job) => {
-                        if let Err(error) = show_in_folder(&job.destination) {
+                        // (Windows takes its time opening the folder.)
+                        let shown = tokio::task::spawn_blocking(move || {
+                            crate::file_dialog::show(&job.destination)
+                        });
+                        if let Ok(Err(error)) = shown.await {
                             set_downloads_error(&weak, error.to_string());
                         }
                     }
@@ -558,20 +562,6 @@ fn left(bytes: u64, pace: f64) -> Option<String> {
         120..=2880 => format!("{} hours left", (minutes + 30) / 60),
         _ => return None,
     })
-}
-
-/// Opens the folder with the file picked out in it.
-fn show_in_folder(file: &Path) -> std::io::Result<()> {
-    #[cfg(windows)]
-    if file.exists() {
-        use std::os::windows::process::CommandExt;
-        // (Explorer wants the comma and the quotes just like this.)
-        return std::process::Command::new("explorer.exe")
-            .raw_arg(format!("/select,\"{}\"", file.display()))
-            .spawn()
-            .map(|_| ());
-    }
-    open::that_detached(file.parent().unwrap_or(file))
 }
 
 /// Takes a file away as a person would: it goes to the Recycle Bin, where it can be had back.

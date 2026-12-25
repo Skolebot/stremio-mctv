@@ -1204,7 +1204,16 @@ pub fn start_event_loop(
 /// What went wrong, for people; and whether it answers something they just did.
 fn in_words(error: &CtxError) -> (String, bool) {
     match error {
-        CtxError::API(error) => (error.message.clone(), false),
+        CtxError::API(error) => (
+            match error.message.as_str() {
+                "Session does not exist" => "You’ve been signed out. Please sign in again.",
+                "User not found" => "There’s no Stremio account with that email.",
+                "Wrong passphrase" => "That password isn’t right.",
+                message => message,
+            }
+            .to_owned(),
+            false,
+        ),
         CtxError::Env(EnvError::Fetch(_)) => (
             "Stremio can’t be reached. Check your internet connection.".to_owned(),
             false,

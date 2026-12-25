@@ -131,6 +131,18 @@ jobs:
           find target/release/ui -exec touch -d '2026-01-01T00:00:00Z' {} +
           touch target/release/stremio-native.exe
           ls -la target/release
+      - name: Is the look's folder complete?
+        shell: python
+        run: |
+          # The look library reads it on the person's PC: a file that only a build makes is missing there.
+          import pathlib, re, sys
+          missing = []
+          for file in pathlib.Path("target/release/ui").rglob("*.slint"):
+              text = file.read_text(encoding="utf-8")
+              for name in re.findall(r'from\s+"([^"]+)"', text) + re.findall(r'@image-url\("([^"]+)"\)', text):
+                  if name != "std-widgets.slint" and not (file.parent / name).exists():
+                      missing.append(f"{file}: {name}")
+          sys.exit("missing: " + ", ".join(missing) if missing else 0)
       - name: Stage app-local MSVC runtime
         shell: pwsh
         run: ./scripts/stage_windows_msvc_runtime.ps1 -BuildRoot ./target/release

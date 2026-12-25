@@ -124,7 +124,7 @@ runs:
       with:
         # (One for each half: the window's own parts are built differently for them, and
         # with one for both, the half that ended later had to build them every time.)
-        shared-key: windows-${{ inputs.half }}
+        shared-key: ${{ inputs.half == 'look' && 'windows' || 'windows-app' }}
         cache-on-failure: true
     - name: Restore the kept mpv
       id: mpv-cache

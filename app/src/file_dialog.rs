@@ -1,6 +1,6 @@
-//! The system's own window for choosing a folder.
+//! The system's own windows for choosing a folder or a file, and for showing where one is.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Asks for a folder; nothing if none was chosen. It waits for the person, so not for the event loop.
 #[cfg(windows)]
@@ -114,4 +114,42 @@ pub fn file(new: Option<&str>) -> Option<PathBuf> {
     let path = String::from_utf8(answer.stdout).ok()?;
     let path = path.trim_end_matches('\n');
     (answer.status.success() && !path.is_empty()).then(|| PathBuf::from(path))
+}
+
+/// Opens the folder with the file marked in it, as Windows' own programs do: a window that
+/// shows the folder already comes to the front, instead of a second one.
+pub fn show(file: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    if file.exists() && marked(file) {
+        return Ok(());
+    }
+    open::that_detached(file.parent().unwrap_or(file))
+}
+
+#[cfg(windows)]
+fn marked(file: &Path) -> bool {
+    use windows::{
+        Win32::{
+            System::Com::{
+                COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
+            },
+            UI::Shell::{SHOpenFolderAndSelectItems, SHParseDisplayName},
+        },
+        core::HSTRING,
+    };
+    // SAFETY: as above; the name Windows gives the file is let go here.
+    unsafe {
+        let ready = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let mut item = std::ptr::null_mut();
+        let shown = SHParseDisplayName(&HSTRING::from(file), None, &mut item, 0, None)
+            .and_then(|()| SHOpenFolderAndSelectItems(item, None, 0));
+        if let Err(error) = &shown {
+            tracing::warn!(%error, "the file couldn't be marked in its folder");
+        }
+        CoTaskMemFree(Some(item.cast()));
+        if ready {
+            CoUninitialize();
+        }
+        shown.is_ok()
+    }
 }
