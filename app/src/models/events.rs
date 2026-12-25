@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use core_env::DesktopEnv;
 use slint::ComponentHandle;
@@ -7,7 +7,40 @@ use stremio_core::runtime::{
     msg::{Action, ActionCtx},
 };
 
-use crate::{AppModel, AppModelField, MainWindow};
+use crate::{AppModel, AppModelField, MainWindow, image_cache};
+
+/// How long the sheet waits for its picture.
+const FOR_THE_PICTURE: Duration = Duration::from_secs(5);
+
+/// Opens the sheet, when its picture is there: it would grow under one's eyes otherwise.
+pub fn show(ui: &MainWindow, id: String, picture: &str) {
+    if ui.get_event_modal_id() == id.as_str() {
+        return;
+    }
+    ui.set_event_modal_id(id.as_str().into());
+    ui.set_event_modal_artwork_url(picture.into());
+    let image = image_cache::wanted(image_cache::Size::Full, picture);
+    if image.size().width > 0 || picture.is_empty() {
+        ui.set_event_modal_artwork(image);
+        ui.set_event_modal_open(true);
+        return;
+    }
+    let ui_weak = ui.as_weak();
+    slint::Timer::single_shot(FOR_THE_PICTURE, move || {
+        if let Some(ui) = ui_weak.upgrade()
+            && ui.get_event_modal_id() == id.as_str()
+        {
+            ui.set_event_modal_open(true);
+        }
+    });
+}
+
+pub fn picture_came(ui: &MainWindow, picture: slint::Image) {
+    ui.set_event_modal_artwork(picture);
+    if !ui.get_event_modal_id().is_empty() {
+        ui.set_event_modal_open(true);
+    }
+}
 
 fn dismiss(runtime: &Runtime<DesktopEnv, AppModel>, event_id: &str) {
     if event_id.is_empty() {
@@ -39,7 +72,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
             } else if !url.is_empty()
                 && let Err(error) = open::that(url.as_str())
             {
-                tracing::warn!(%error, %url, "failed to open event URL");
+                tracing::warn!(%error, "failed to open event URL");
             }
         }
     });

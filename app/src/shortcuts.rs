@@ -802,9 +802,10 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
 
     crate::window_hooks::register(ui, move |window, event| {
         if !native_window_style_applied {
+            // (Once: a Windows without these colours refuses them every time, with every event.)
             native_window_style_applied = window
                 .with_winit_window(crate::window_style::apply)
-                .unwrap_or(false);
+                .is_some();
         }
         if !media_controls_attached
             && let Some(hwnd) = window.with_winit_window(crate::window_style::window_hwnd)

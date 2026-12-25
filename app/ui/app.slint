@@ -28,7 +28,7 @@ import { MetaActionButton, MetaLinkChip, MetaLinks, MetaPreview, MetaPreviewPlac
 import { AuthPage } from "pages/auth.slint";
 import { BoardPage, BoardSection } from "pages/board.slint";
 import { DiscoverPage, DiscoverRow, DiscoverFilterOption } from "pages/discover.slint";
-import { LibraryPage, LibraryRow } from "pages/library.slint";
+import { LibraryPage, LibraryRow, LocalFolder } from "pages/library.slint";
 import { AddonsPage, AddonItem } from "pages/addons.slint";
 import { DetailsPage, StreamLink, EpisodeItem } from "pages/details.slint";
 import { SettingsPage, OmniphonyAudioSettings } from "pages/settings.slint";
@@ -92,7 +92,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry }
+export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -212,6 +212,7 @@ export component MainWindow inherits Window {
     in-out property <string> event-modal-title: "";
     in-out property <string> event-modal-message: "";
     in-out property <image> event-modal-artwork;
+    in-out property <string> event-modal-artwork-url: "";
     in-out property <string> event-modal-addon-name: "";
     in-out property <string> event-modal-addon-manifest-url: "";
     in-out property <string> event-modal-external-url: "";
@@ -439,7 +440,7 @@ export component MainWindow inherits Window {
     in-out property <bool> discover-has-next-page: false;
     in-out property <[LibraryRow]> library-rows: [];
     in-out property <[LibraryRow]> local-library-rows: [];
-    in-out property <string> local-library-root-path: "";
+    in-out property <[LocalFolder]> local-library-folders: [];
     in-out property <string> local-library-scan-status: "";
     in-out property <int> library-column-count: 6;
     in-out property <bool> library-has-next-page: false;
@@ -1073,7 +1074,8 @@ export component MainWindow inherits Window {
     callback library-watched-changed(string, bool);
     callback library-play-item(string);
     callback library-dismiss-item(string);
-    callback library-local-add-root(string);
+    callback library-local-add();
+    callback library-local-forget(string);
     callback library-local-rescan();
     callback library-local-play(string);
 
@@ -1258,8 +1260,17 @@ export component MainWindow inherits Window {
             app-shortcuts.focus();
         } else {
             root.close-player-menus();
+            root.player-in = false;
         }
     }
+
+    // The page under a new one stays until that has come in over it: one goes over into the
+    // other, and the window isn't empty in between.
+    private property <bool> player-in: false;
+    private property <bool> details-in: false;
+    Timer { interval: 300ms; running: root.effective-show-player && !root.player-in; triggered => { root.player-in = true; } }
+    Timer { interval: 280ms; running: root.effective-show-details && !root.details-in; triggered => { root.details-in = true; } }
+    changed effective-show-details => { if (!root.effective-show-details) { root.details-in = false; } }
 
     // Closing an overlay menu destroys the focus scope that was holding the
     // keyboard, leaving nothing focused. Park focus back on the global shortcut
@@ -1346,7 +1357,7 @@ export component MainWindow inherits Window {
             y: 0px;
             width: 100%;
             height: 100%;
-            visible: !root.effective-show-player;
+            visible: !(root.effective-show-player && root.player-in);
             background: root.show-auth-page ? Theme.background : Tv.page;
 
             Rectangle {
@@ -1380,7 +1391,7 @@ export component MainWindow inherits Window {
         if (root.show-main-shell) : VerticalLayout {
             width: 100%;
             height: 100%;
-            visible: !root.effective-show-details;
+            visible: !(root.effective-show-details && root.details-in);
             spacing: 0;
             padding: 0;
 
@@ -1632,7 +1643,7 @@ export component MainWindow inherits Window {
                             && (root.debug-preview-state == "empty" || root.debug-preview-state == "loading")
                             ? [] : library-rows;
                         local-rows: local-library-rows;
-                        local-root-path <=> local-library-root-path;
+                        local-folders: root.local-library-folders;
                         local-scan-status: local-library-scan-status;
                         column-count: library-column-count;
                         has-next-page: library-has-next-page;
@@ -1667,7 +1678,8 @@ export component MainWindow inherits Window {
                         }
                         hover-preview-dismissed => { root.hover-preview-schedule-dismiss(); }
                         hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
-                        local-add-root(path) => { library-local-add-root(path); }
+                        local-add => { library-local-add(); }
+                        local-forget(id) => { library-local-forget(id); }
                         local-rescan => { library-local-rescan(); }
                         local-play(id) => { library-local-play(id); }
                         poster-requested(url) => { request-poster(url); }
@@ -2040,6 +2052,8 @@ export component MainWindow inherits Window {
             }
         }
 
+        // (While it comes in, a second click isn't for what's under it.)
+        if (root.effective-show-details && !root.details-in) : TouchArea { z: 499; scroll-event => { return accept; } }
         if (root.effective-show-details) : DetailsPage {
             x: 0px;
             y: 0px;

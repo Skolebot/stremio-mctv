@@ -4266,6 +4266,10 @@ fn apply_state_to_ui(
     if previous.is_none_or(|previous| previous.paused != is_paused) {
         ui.set_player_paused(is_paused);
     }
+    if previous.is_none_or(|previous| previous.started != state.started) {
+        // (Its first picture may lie there already.)
+        ui.window().request_redraw();
+    }
     if previous.is_none_or(|previous| previous.volume != state.volume) {
         ui.set_player_volume(state.volume as f32);
     }
@@ -4517,6 +4521,8 @@ fn install_renderer(
     let mut render_target_ready = false;
     let mut initial_surface_logged = false;
     let mut last_reported_load = None;
+    // The film that a picture was drawn for already, by when it was asked for.
+    let mut drawn_for: Option<Option<Instant>> = None;
     let mut last_player_visible = None;
     let mut context_initialization_attempted = false;
     let mut missing_context_logged = false;
@@ -4699,6 +4705,9 @@ fn install_renderer(
                             },
                             aspect: if whole { ui.get_player_video_aspect() } else { 0.0 },
                         });
+                        // Until its picture is there: which film is waited for.
+                        let awaited = (!ui.get_player_has_video_frame())
+                            .then(|| lock_session(&session).load_requested_at);
                         let render_result = context.render();
                         if context.ambient_moves() {
                             ui.window().request_redraw();
@@ -4725,12 +4734,11 @@ fn install_renderer(
                                 ui.set_player_video_frame(image);
                                 crate::performance::counters().record_mpv_frame_published();
 
-                                if frame_ready {
-                                    ui.set_player_has_video_frame(true);
-                                }
-
                                 let playable_frame =
                                     frame_ready && read_state(&playback_state).loaded;
+                                if playable_frame && awaited.is_some() {
+                                    drawn_for = awaited;
+                                }
 
                                 if !initial_surface_logged {
                                     initial_surface_logged = true;
@@ -4769,6 +4777,16 @@ fn install_renderer(
                                     "MPV frame rendering failed"
                                 );
                             }
+                        }
+                        // (mpv draws black before a film's first picture: the title's own one
+                        // stays until that is really out.)
+                        if let Some(asked) = awaited
+                            && drawn_for == awaited
+                            && read_state(&playback_state)
+                                .started
+                                .is_some_and(|started| asked.is_none_or(|asked| started > asked))
+                        {
+                            ui.set_player_has_video_frame(true);
                         }
                     }
                 }

@@ -747,6 +747,11 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
         updated += 1;
     }
 
+    if let Some(picture) = images.get(ui.get_event_modal_artwork_url().as_str()) {
+        events::picture_came(ui, picture.clone());
+        updated += 1;
+    }
+
     let detail_poster_url = ui.get_detail_poster_url();
     if let Some(poster) = images.get(detail_poster_url.as_str()) {
         ui.set_detail_poster(poster.clone());

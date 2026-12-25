@@ -1,16 +1,23 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Motion, Page, Lift } from "../components/motion.slint";
-import { Tv, TvSegments, TvHeading, EdgeFade } from "../components/cinema.slint";
+import { Tv, TvSegments, TvHeading, EdgeFade, RoundButton, TvPill } from "../components/cinema.slint";
+import { MenuPanel, MenuRow, MenuLine } from "../components/menu.slint";
+import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { MediaCardGridRow, MediaGridPlaceholder } from "../components/media_carousel.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { SelectField } from "../components/select.slint";
 import { ButtonSurface, PillButton } from "../components/button.slint";
-import { NativeTextField } from "../components/text_input.slint";
 
 export struct LibraryRow {
     cols: [MediaCardItem],
+}
+
+// A folder on this PC whose films show under "Local".
+export struct LocalFolder {
+    id: string,
+    name: string,
 }
 
 export component LibraryPage inherits Page {
@@ -25,9 +32,14 @@ export component LibraryPage inherits Page {
     in property <bool> continue-watching-mode: false;
     in-out property <string> active-type: "All";
     in-out property <string> active-sort: "Last Watched";
-    in-out property <string> local-root-path: "";
+    in property <[LocalFolder]> local-folders: [];
     in property <string> local-scan-status: "";
     private property <bool> local-mode: root.active-type == "Local";
+    private property <bool> folders-open;
+    changed local-mode => { root.folders-open = false; }
+    changed folders-open => { Menus.aside = root.folders-open; }
+    private property <int> dismissed: Menus.dismissed;
+    changed dismissed => { root.folders-open = false; }
     private property <[LibraryRow]> visible-rows: root.local-mode ? root.local-rows : root.rows;
 
     in property <bool> enable-hover-preview: false;
@@ -46,7 +58,8 @@ export component LibraryPage inherits Page {
     callback watched-changed(string, bool);
     callback play-item(string);
     callback dismiss-item(string);
-    callback local-add-root(string);
+    callback local-add;
+    callback local-forget(string);
     callback local-rescan;
     callback local-play(string);
     in-out property <length> scroll-y: 0px;
@@ -104,22 +117,6 @@ export component LibraryPage inherits Page {
                 TvHeading { u: u; text: root.continue-watching-mode ? @tr("Continue Watching") : @tr("Library" => "Library"); }
                 Rectangle { horizontal-stretch: 1; }
 
-                if (root.local-mode) : VerticalLayout { alignment: center; NativeTextField {
-                    width: 240 * u;
-                    unit: root.unit;
-                    text <=> root.local-root-path;
-                    placeholder-text: @tr("Folder path to add");
-                    accepted => { if (root.local-root-path != "") { root.local-add-root(root.local-root-path); } }
-                } }
-                if (root.local-mode) : VerticalLayout { alignment: center; PillButton {
-                    width: 8 * root.unit; height: 30 * u; unit: root.unit; label: @tr("Add folder"); label-font-size: 13 * u;
-                    enabled: root.local-root-path != "";
-                    clicked => { root.local-add-root(root.local-root-path); }
-                } }
-                if (root.local-mode) : VerticalLayout { alignment: center; PillButton {
-                    width: 7 * root.unit; height: 30 * u; unit: root.unit; label: @tr("Rescan"); label-font-size: 13 * u;
-                    clicked => { root.local-rescan(); }
-                } }
 
                 VerticalLayout { alignment: center; TvSegments {
                     u: u;
@@ -127,6 +124,16 @@ export component LibraryPage inherits Page {
                     values: ["All", "Movies", "Series", "Others", "Local"];
                     value: root.active-type;
                     chosen(value) => { root.active-type = value; root.type-changed(value); }
+                } }
+                if (root.local-mode) : VerticalLayout { alignment: center; RoundButton {
+                    width: 30 * u;
+                    height: 30 * u;
+                    u: u;
+                    icon-size: 16 * u;
+                    background: self.has-hover || root.folders-open ? #ffffff2e : #ffffff17;
+                    icon: @image-url("../assets/images/icons/tv/ellipsis.svg");
+                    accessible-name: @tr("Folders");
+                    clicked => { root.folders-open = !root.folders-open; }
                 } }
                 if (!root.local-mode) : VerticalLayout { alignment: center; SelectField {
                     unit: root.unit;
@@ -222,18 +229,19 @@ export component LibraryPage inherits Page {
         }
 
         if ((root.local-mode || root.authenticated) && !root.loading && root.visible-rows.length == 0) : EmptyState {
-            vertical-stretch: 1;
+            // (In the middle of the page, under its heading.)
+            height: root.height - 142 / 14 * root.unit;
             unit: root.unit;
             icon-source: root.continue-watching-mode
                 ? @image-url("../assets/images/icons/play.svg")
                 : @image-url("../assets/images/icons/library.svg");
             title: root.local-mode
-                ? @tr("No local media found")
+                ? @tr("No Films on This PC")
                 : (root.continue-watching-mode
                 ? @tr("BOARD_CONTINUE_WATCHING_EMPTY" => "Your Continue Watching list is empty")
                 : @tr("MOBILE_EMPTY_LIBRARY" => "Your library is empty"));
             message: root.local-mode
-                ? @tr("Add a managed folder or rescan your existing folders.")
+                ? (root.local-folders.length == 0 ? @tr("Add a folder, and the films in it show here.") : @tr("There are none in the folders you added."))
                 : (root.continue-watching-mode
                 ? @tr("Start watching something and it will appear here.")
                 : @tr("Add movies and series to find them here."));
@@ -308,6 +316,45 @@ export component LibraryPage inherits Page {
                     dismiss-requested(id) => { root.dismiss-item(id); }
                 }
             }
+        }
+    }
+
+    if (root.local-mode && root.local-folders.length == 0 && root.visible-rows.length == 0) : TvPill {
+        x: (parent.width - self.width) / 2;
+        y: root.height / 2 + 78 / 14 * root.unit;
+        height: 34 / 14 * root.unit;
+        u: root.unit / 14;
+        label: @tr("Add Folder…");
+        clicked => { root.local-add(); }
+    }
+
+    // The folders, and what can be done with them.
+    if (root.folders-open) : TouchArea { z: 1001; clicked => { root.folders-open = false; } scroll-event => { return accept; } }
+    if (root.folders-open) : folders := MenuPanel {
+        z: 1002;
+        u: root.unit / 14;
+        width: 230 * folders.u;
+        x: root.width - self.width - 104 * folders.u;
+        y: 54 * folders.u;
+        from-x: self.width - 16 * folders.u;
+        MenuRow {
+            u: folders.u;
+            icon: @image-url("../assets/images/icons/tv/plus.svg");
+            label: @tr("Add Folder…");
+            clicked => { root.folders-open = false; root.local-add(); }
+        }
+        if (root.local-folders.length > 0) : MenuRow {
+            u: folders.u;
+            icon: @image-url("../assets/images/icons/tv/rotate-cw.svg");
+            label: @tr("Look for New Films");
+            clicked => { root.folders-open = false; root.local-rescan(); }
+        }
+        if (root.local-folders.length > 0) : MenuLine { u: folders.u; }
+        for folder in root.local-folders : MenuRow {
+            u: folders.u;
+            icon: @image-url("../assets/images/icons/tv/trash-2.svg");
+            label: @tr("Leave Out “{}”", folder.name);
+            clicked => { root.folders-open = false; root.local-forget(folder.id); }
         }
     }
 }

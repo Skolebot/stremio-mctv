@@ -1,8 +1,34 @@
 import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
+import { Tv } from "cinema.slint";
+import { Menus } from "menu_state.slint";
 
-// Promotional/system event dialog, matching stremio-web's EventModal layout.
-// The core model owns dismissal; this component only projects the active event.
+component Choice inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <string> label;
+    in property <bool> primary;
+    height: 34 * u;
+    border-radius: 17 * u;
+    swell: 0.035;
+    give: 0.05;
+    background: root.primary
+        ? (self.has-hover ? Tv.accent.brighter(12%) : Tv.accent)
+        : (self.has-hover ? #ffffff33 : #ffffff1f);
+    accessible-name: root.label;
+    Text {
+        width: parent.width - 20 * u;
+        text: root.label;
+        color: white;
+        font-family: Tv.text-font;
+        font-size: 13.5 * u;
+        font-weight: 600;
+        horizontal-alignment: center;
+        overflow: elide;
+    }
+}
+
+// Something Stremio itself has to say, at Christmas for example, on a sheet like a Mac's.
+// It comes once: closing it tells the core so.
 export component EventModal inherits Rectangle {
     in property <bool> open: false;
     in property <length> unit: Theme.root-font-size;
@@ -16,122 +42,106 @@ export component EventModal inherits Rectangle {
     callback close-requested(string);
     callback action-requested(string, string);
 
-    visible: root.open;
-    background: transparent;
+    private property <length> u: root.unit / 14;
+    private property <length> inner: dialog.width - 56 * u;
+    private property <length> picture-height: root.artwork.width > 0
+        ? min(230 * u, root.inner * (root.artwork.height / root.artwork.width)) : 0px;
+    private property <string> deed: root.addon-manifest-url != ""
+        ? (root.addon-name != "" && root.addon-name.character-count < 24 ? @tr("Get {}", root.addon-name) : @tr("Get the Addon"))
+        : (root.external-url != "" ? @tr("Learn More") : "");
 
-    close-layer := TouchArea {
+    changed open => { Menus.sheet = root.open; }
+    visible: root.open;
+    background: #00000000.mix(#00000073, root.open ? 0 : 1);
+    animate background { duration: 200ms; }
+
+    TouchArea {
         enabled: root.open;
         clicked => { root.close-requested(root.event-id); }
+        scroll-event => { return accept; }
     }
 
     dialog := Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: min(45 * root.unit, parent.width * 0.86);
-        height: min(37 * root.unit, parent.height * 0.84);
-        background: Theme.modal-color;
-        border-radius: Theme.border-radius;
-        drop-shadow-blur: Theme.outer-glow-blur;
-        drop-shadow-color: Theme.outer-glow-color;
-        clip: true;
+        width: min(440 * u, parent.width * 0.9);
+        height: 26 * u + (root.picture-height > 0 ? root.picture-height + 20 * u : 0px)
+            + heading.height + 8 * u + words.height + 24 * u + 34 * u + 22 * u;
+        border-radius: 24 * u;
+        background: Tv.glass-panel;
+        drop-shadow-blur: 50 * u;
+        drop-shadow-offset-y: 16 * u;
+        drop-shadow-color: #00000080;
+        opacity: root.open ? 1 : 0;
+        transform-scale: root.open ? 1 : 0.95;
+        animate opacity { duration: 160ms; }
+        animate transform-scale { duration: 320ms; easing: cubic-bezier(0.2, 1.1, 0.35, 1); }
 
         TouchArea { }
 
-        close-button := ButtonSurface {
-            x: parent.width - 3.5 * root.unit;
-            y: 0.5 * root.unit;
-            width: 3 * root.unit;
-            height: 3 * root.unit;
-            border-radius: self.height / 2;
-            accessible-name: @tr("BUTTON_CLOSE" => "Close");
-            clicked => { root.close-requested(root.event-id); }
+        if (root.picture-height > 0) : Rectangle {
+            x: 28 * u;
+            y: 26 * u;
+            width: root.inner;
+            height: root.picture-height;
             Image {
-                x: 0.75 * root.unit;
-                y: 0.75 * root.unit;
-                width: 1.5 * root.unit;
-                height: 1.5 * root.unit;
-                source: @image-url("../assets/images/icons/close.svg");
-                colorize: Theme.primary-foreground;
-                opacity: close-button.has-hover ? 1 : 0.55;
-                image-fit: contain;
-            }
-        }
-
-        VerticalLayout {
-            padding-left: 4 * root.unit;
-            padding-right: 4 * root.unit;
-            padding-top: 1.5 * root.unit;
-            padding-bottom: 2.5 * root.unit;
-            spacing: 1.25 * root.unit;
-            alignment: center;
-
-            if (root.artwork.width > 0) : Image {
-                width: min(30 * root.unit, parent.width);
-                height: 20 * root.unit;
+                width: parent.width;
+                height: parent.height;
                 source: root.artwork;
                 image-fit: contain;
             }
-
-            Text {
-                width: 100%;
-                text: root.title;
-                color: Theme.primary-foreground;
-                font-size: 1.325 * root.unit;
-                font-weight: 600;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-
-            Text {
-                width: 100%;
-                text: root.message;
-                color: Theme.primary-foreground;
-                opacity: 0.5;
-                font-size: root.unit;
-                horizontal-alignment: center;
-                wrap: word-wrap;
-            }
-
-            if (root.addon-name != "") : VerticalLayout {
-                spacing: 0.5 * root.unit;
-                alignment: center;
-                Image {
-                    width: 2 * root.unit;
-                    height: 2 * root.unit;
-                    source: @image-url("../assets/images/icons/addons.svg");
-                    colorize: Theme.primary-accent;
-                    image-fit: contain;
-                }
-                Text {
-                    text: root.addon-name;
-                    color: Theme.primary-foreground;
-                    font-size: root.unit;
-                    horizontal-alignment: center;
-                }
-            }
-
-            if (root.addon-manifest-url != "" || root.external-url != "") : ButtonSurface {
-                height: 3.5 * root.unit;
-                min-width: 10 * root.unit;
-                border-radius: self.height / 2;
-                background: self.has-hover ? transparent : Theme.primary-foreground;
-                border-width: 2px;
-                border-color: Theme.primary-foreground;
-                accessible-name: root.addon-manifest-url != "" ? @tr("INSTALL_ADDON") : @tr("LEARN_MORE");
-                clicked => {
-                    root.action-requested(
-                        root.event-id,
-                        root.addon-manifest-url != "" ? root.addon-manifest-url : root.external-url
-                    );
-                }
-                Text {
-                    text: root.addon-manifest-url != "" ? @tr("INSTALL_ADDON") : @tr("LEARN_MORE");
-                    color: Theme.primary-accent;
-                    font-size: root.unit;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
+        }
+        heading := Text {
+            x: 28 * u;
+            y: 26 * u + (root.picture-height > 0 ? root.picture-height + 20 * u : 0px);
+            width: root.inner;
+            height: self.preferred-height;
+            text: root.title;
+            color: Tv.label;
+            font-family: Tv.font;
+            font-size: 19 * u;
+            font-weight: 700;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        words := Text {
+            x: 28 * u;
+            y: heading.y + heading.height + 8 * u;
+            width: root.inner;
+            height: self.preferred-height;
+            text: root.message;
+            color: Tv.second;
+            font-family: Tv.text-font;
+            font-size: 13.5 * u;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if (root.deed == "") : Choice {
+            x: 28 * u;
+            y: parent.height - 56 * u;
+            width: root.inner;
+            u: root.u;
+            label: @tr("OK");
+            primary: true;
+            clicked => { root.close-requested(root.event-id); }
+        }
+        if (root.deed != "") : Choice {
+            x: 28 * u;
+            y: parent.height - 56 * u;
+            width: (root.inner - 10 * u) / 2;
+            u: root.u;
+            label: @tr("Not Now");
+            clicked => { root.close-requested(root.event-id); }
+        }
+        if (root.deed != "") : Choice {
+            x: 28 * u + (root.inner + 10 * u) / 2;
+            y: parent.height - 56 * u;
+            width: (root.inner - 10 * u) / 2;
+            u: root.u;
+            label: root.deed;
+            primary: true;
+            clicked => {
+                root.action-requested(root.event-id, root.addon-manifest-url != "" ? root.addon-manifest-url : root.external-url);
             }
         }
     }

@@ -912,19 +912,14 @@ pub fn start_event_loop(
                                     external_url,
                                 )) = event
                                 {
-                                    ui.set_event_modal_id(id.into());
                                     ui.set_event_modal_title(title.into());
                                     ui.set_event_modal_message(message.into());
-                                    ui.set_event_modal_artwork(image_cache::get_poster_image(
-                                        &Some(image_url),
-                                        &ui_weak_for_sync,
-                                    ));
                                     ui.set_event_modal_addon_name(addon_name.into());
                                     ui.set_event_modal_addon_manifest_url(
                                         addon_manifest_url.into(),
                                     );
                                     ui.set_event_modal_external_url(external_url.into());
-                                    ui.set_event_modal_open(true);
+                                    models::events::show(&ui, id, image_url.as_str());
                                 } else {
                                     ui.set_event_modal_open(false);
                                     ui.set_event_modal_id("".into());

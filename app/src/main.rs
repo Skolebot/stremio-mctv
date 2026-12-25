@@ -47,6 +47,7 @@ pub mod db;
 mod deep_link;
 pub mod diagnostics;
 pub mod downloads;
+mod file_dialog;
 mod gpu_prewarm;
 pub mod image_cache;
 pub mod integrations;

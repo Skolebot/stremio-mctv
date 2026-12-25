@@ -70,13 +70,13 @@ pub struct ScanProgress {
 
 #[derive(Clone, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum LocalLibraryError {
-    #[error("local media root is invalid")]
+    #[error("This folder can’t be opened.")]
     InvalidRoot,
-    #[error("local media database operation failed")]
+    #[error("The list of films on this PC can’t be opened.")]
     Database,
-    #[error("local media scan operation failed")]
+    #[error("The folder couldn’t be looked through.")]
     Scan,
-    #[error("local media watcher operation failed")]
+    #[error("New films in this folder won’t show by themselves.")]
     Watcher,
 }
 
@@ -132,6 +132,26 @@ impl LocalLibraryManager {
         Ok(root)
     }
 
+    /// Leaves a folder out from now on. (The files in it stay where they are.)
+    pub async fn forget_root(&self, id: &str) -> Result<(), LocalLibraryError> {
+        self.watchers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|watcher| watcher.root != id);
+        let conn = crate::db::get_conn()
+            .await
+            .map_err(|_| LocalLibraryError::Database)?;
+        for order in [
+            "DELETE FROM local_media_items WHERE root_id = ?",
+            "DELETE FROM local_roots WHERE id = ?",
+        ] {
+            conn.execute(order, [id])
+                .await
+                .map_err(|_| LocalLibraryError::Database)?;
+        }
+        Ok(())
+    }
+
     pub async fn scan(&self, root: LocalRoot) -> Result<Vec<LocalMediaItem>, LocalLibraryError> {
         let progress = self.progress.clone();
         let root_for_scan = root.clone();
@@ -139,6 +159,7 @@ impl LocalLibraryManager {
             .await
             .map_err(|_| LocalLibraryError::Scan)??;
         persist_scan(&root, &items).await?;
+        forget_missing(&root).await?;
         let _ = self.progress.send(ScanProgress {
             root_id: root.id,
             visited: items.len() as u64,
@@ -174,6 +195,7 @@ impl LocalLibraryManager {
         let cancellation = CancellationToken::new();
         let task_cancellation = cancellation.clone();
         let manager = self.clone();
+        let id = root.id.clone();
         let task = tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -190,6 +212,7 @@ impl LocalLibraryManager {
             }
         });
         Ok(LocalWatcher {
+            root: id,
             _watcher: watcher,
             cancellation,
             task: Some(task),
@@ -198,7 +221,11 @@ impl LocalLibraryManager {
 
     pub async fn watch_enabled_roots(&self) -> Result<(), LocalLibraryError> {
         for root in list_roots().await?.into_iter().filter(|root| root.enabled) {
-            self.retain_watcher(self.watch_root(root)?);
+            // (A disk that isn't in right now is no reason to leave the other folders out.)
+            match self.watch_root(root) {
+                Ok(watcher) => self.retain_watcher(watcher),
+                Err(error) => tracing::info!(%error, "a folder with films isn't watched"),
+            }
         }
         Ok(())
     }
@@ -212,6 +239,7 @@ impl LocalLibraryManager {
 }
 
 pub struct LocalWatcher {
+    root: String,
     _watcher: RecommendedWatcher,
     cancellation: CancellationToken,
     task: Option<JoinHandle<()>>,
@@ -328,8 +356,23 @@ pub async fn item_by_id(id: &str) -> Result<Option<LocalMediaItem>, LocalLibrary
 
 pub async fn project(ui_weak: slint::Weak<crate::MainWindow>) {
     let result = list_items().await;
+    let folders = list_roots()
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|root| crate::LocalFolder {
+            name: root
+                .path
+                .file_name()
+                .map_or_else(|| root.path.to_string_lossy(), |name| name.to_string_lossy())
+                .as_ref()
+                .into(),
+            id: root.id.into(),
+        })
+        .collect::<Vec<_>>();
     let _ = slint::invoke_from_event_loop(move || {
         let Some(ui) = ui_weak.upgrade() else { return };
+        ui.set_local_library_folders(slint::ModelRc::new(slint::VecModel::from(folders)));
         match result {
             Ok(items) => {
                 let columns = usize::try_from(ui.get_library_column_count())
@@ -353,7 +396,12 @@ pub async fn project(ui_weak: slint::Weak<crate::MainWindow>) {
                             }
                             .into(),
                             video_id: "".into(),
-                            title: item.title.into(),
+                            title: match (item.season, item.episode) {
+                                (Some(season), Some(episode)) => {
+                                    slint::format!("{} S{season} E{episode}", item.title)
+                                }
+                                _ => item.title.into(),
+                            },
                             poster_url: "".into(),
                             poster: slint::Image::default(),
                             description: description.into(),
@@ -387,30 +435,44 @@ pub fn setup(
 ) {
     let manager = LocalLibraryManager::default();
     let ui_weak = ui.as_weak();
-    ui.on_library_local_add_root({
+    ui.on_library_local_add({
         let manager = manager.clone();
         let ui_weak = ui_weak.clone();
-        move |path| {
+        move || {
             let manager = manager.clone();
             let ui_weak = ui_weak.clone();
-            let path = PathBuf::from(path.as_str());
-            if let Some(ui) = ui_weak.upgrade() {
-                ui.set_local_library_scan_status("Scanning local media…".into());
-            }
             tokio::spawn(async move {
+                let Ok(Some(path)) =
+                    tokio::task::spawn_blocking(crate::file_dialog::folder).await
+                else {
+                    return;
+                };
+                let _ = ui_weak.upgrade_in_event_loop(|ui| {
+                    ui.set_local_library_scan_status("Looking for films…".into());
+                });
                 let result = async {
                     let root = manager.add_root(&path).await?;
                     manager.scan(root).await.map(|_| ())
                 }
                 .await;
+                project(ui_weak.clone()).await;
                 if let Err(error) = result {
-                    let message = error.to_string();
-                    let weak = ui_weak.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = weak.upgrade() {
-                            ui.set_local_library_scan_status(message.into());
-                        }
+                    let _ = ui_weak.upgrade_in_event_loop(move |ui| {
+                        ui.set_local_library_scan_status(error.to_string().into());
                     });
+                }
+            });
+        }
+    });
+    ui.on_library_local_forget({
+        let manager = manager.clone();
+        let ui_weak = ui_weak.clone();
+        move |id| {
+            let manager = manager.clone();
+            let ui_weak = ui_weak.clone();
+            tokio::spawn(async move {
+                if let Err(error) = manager.forget_root(&id).await {
+                    tracing::warn!(%error, "a folder with films stays");
                 }
                 project(ui_weak).await;
             });
@@ -427,7 +489,6 @@ pub fn setup(
                 for root in roots.into_iter().filter(|root| root.enabled) {
                     let _ = manager.scan(root).await;
                 }
-                let _ = repair_index().await;
                 project(ui_weak).await;
             });
         }
@@ -456,11 +517,12 @@ pub fn setup(
     tokio::spawn(async move {
         while progress.changed().await.is_ok() {
             let current = progress.borrow().clone();
-            let message = if current.complete {
-                format!("Local scan complete · {} items", current.matched)
-            } else {
-                format!("Scanning local media · {} files checked", current.visited)
-            };
+            if current.complete {
+                // New films in a folder that is watched show at once.
+                project(progress_weak.clone()).await;
+                continue;
+            }
+            let message = format!("Looking for films… {} found", current.matched);
             let weak = progress_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
@@ -498,7 +560,11 @@ fn scan_root(
         if !is_video(path) {
             continue;
         }
-        items.push(inspect_media_file(root, path)?);
+        // (One that can't be read, because it's still being written for example, is left out.)
+        let Ok(item) = inspect_media_file(root, path) else {
+            continue;
+        };
+        items.push(item);
         if visited.is_multiple_of(32) {
             let _ = progress.send(ScanProgress {
                 root_id: root.id.clone(),
@@ -629,11 +695,16 @@ async fn persist_scan(root: &LocalRoot, items: &[LocalMediaItem]) -> Result<(), 
     Ok(())
 }
 
-pub async fn repair_index() -> Result<usize, LocalLibraryError> {
+/// Takes out what isn't in the folder any more. (Not when the folder itself is gone:
+/// then it's on a disk that isn't in right now.)
+async fn forget_missing(root: &LocalRoot) -> Result<usize, LocalLibraryError> {
+    if !root.path.is_dir() {
+        return Ok(0);
+    }
     let items = list_items().await?;
     let missing = items
         .into_iter()
-        .filter(|item| !item.path.is_file())
+        .filter(|item| item.root_id == root.id && !item.path.is_file())
         .map(|item| item.id)
         .collect::<Vec<_>>();
     if missing.is_empty() {
@@ -687,10 +758,32 @@ fn parse_filename(path: &Path) -> ParsedFilename {
         }
     }
     ParsedFilename {
-        title: normalized.trim().to_owned(),
+        title: film_name(&normalized),
         season: None,
         episode: None,
     }
+}
+
+/// "The Paper Fox 2019 1080p WEB-DL" is "The Paper Fox": what comes after the year, or after
+/// the size of the picture, is about the file.
+fn film_name(words: &str) -> String {
+    let about_the_file = |word: &str| {
+        let word = word.trim_matches(['(', ')', '[', ']']);
+        let year = word.len() == 4
+            && word.parse::<u32>().is_ok_and(|year| (1900..2100).contains(&year));
+        year || matches!(
+            word.to_ascii_lowercase().as_str(),
+            "2160p" | "1080p" | "720p" | "576p" | "480p" | "4k" | "uhd" | "bluray" | "web-dl" | "webrip" | "remux" | "hdtv" | "dvdrip"
+        )
+    };
+    let all = words.split_whitespace().collect::<Vec<_>>();
+    // (Not the first word: there's a film called 1917.)
+    let end = all
+        .iter()
+        .skip(1)
+        .position(|word| about_the_file(word))
+        .map_or(all.len(), |at| at + 1);
+    all[..end].join(" ")
 }
 
 fn fingerprint(path: &Path, size: u64) -> Result<String, LocalLibraryError> {
@@ -788,7 +881,13 @@ mod tests {
         assert_eq!(parsed.title, "The Show");
         assert_eq!(parsed.season, Some(2));
         assert_eq!(parsed.episode, Some(7));
+        let named = |file: &str| parse_filename(Path::new(file)).title;
+        assert_eq!(named("The.Paper.Fox.2019.1080p.WEB-DL.x265-GRP.mkv"), "The Paper Fox");
+        assert_eq!(named("Winter Parade (1971).mp4"), "Winter Parade");
+        assert_eq!(named("1917.2019.mkv"), "1917");
+        assert_eq!(named("Winter Parade.mp4"), "Winter Parade");
         let movie = parse_filename(Path::new("2001 A Space Odyssey.mkv"));
+        assert_eq!(movie.title, "2001 A Space Odyssey");
         assert_eq!(movie.season, None);
         assert_eq!(movie.episode, None);
     }

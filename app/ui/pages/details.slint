@@ -386,7 +386,7 @@ export component DetailsPage inherits Rectangle {
         running: root.eager;
         triggered => {
             root.waited += 1;
-            if (!root.panel-shown || root.waited > 150) {
+            if (!root.panel-shown || root.waited > 300) {
                 root.eager = false;
             } else if (root.stream-loading-count == 0 && root.streams.length == 0 && root.waited > (root.streams-for != "" ? 5 : 25)) {
                 // They have all answered, and there is nothing.
@@ -562,7 +562,7 @@ export component DetailsPage inherits Rectangle {
                             : root.resumed ? @tr("Resume")
                             : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
                         tail: 38 * u;
-                        busy: root.eager || root.play-soon;
+                        busy: root.eager || root.play-soon || root.asked;
                         clicked => {
                             root.from-card = false;
                             if (self.pointer-x < self.width - 38 * u) {

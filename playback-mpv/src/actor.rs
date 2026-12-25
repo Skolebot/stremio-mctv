@@ -231,6 +231,8 @@ fn finite_clamp(value: f32, fallback: f32, minimum: f32, maximum: f32) -> f32 {
 pub struct PlaybackState {
     pub loading: bool,
     pub loaded: bool,
+    /// When this file's first picture was out, or the first after a jump; nothing before that.
+    pub started: Option<std::time::Instant>,
     pub paused: bool,
     pub buffering: bool,
     pub seeking: bool,
@@ -271,6 +273,7 @@ impl Default for PlaybackState {
         Self {
             loading: false,
             loaded: false,
+            started: None,
             paused: true,
             buffering: false,
             seeking: false,
@@ -1632,6 +1635,7 @@ fn drain_events(
             EVENT_START_FILE => {
                 state.loading = true;
                 state.loaded = false;
+                state.started = None;
                 state.cache_buffering_percent = 0.0;
                 sink(PlaybackEvent::State(Arc::new(state.clone())));
             }
@@ -1645,6 +1649,7 @@ fn drain_events(
                 sink(PlaybackEvent::State(Arc::new(state.clone())));
             }
             EVENT_PLAYBACK_RESTART => {
+                state.started = Some(std::time::Instant::now());
                 state.buffering = false;
                 sink(PlaybackEvent::State(Arc::new(state.clone())));
             }
