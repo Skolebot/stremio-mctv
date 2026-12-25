@@ -35,4 +35,11 @@ click(72, 202); time.sleep(2); shot('library', w=640)
 # A film in a small window goes on, and keeps its place
 click(630, 207); time.sleep(3); click(126, 827); time.sleep(6); shot('film-1', w=640); u.ShowWindow(find(), 6); time.sleep(8); u.ShowWindow(find(), 9); time.sleep(1); shot('film-2', w=640)
 key(ESC); time.sleep(1); u.ShowWindow(find(), 9); C = os.path.join(DATA, 'logs', 'crashes'); files(C) if os.path.isdir(C) else None
-subprocess.run(['taskkill', '/im', 'stremio-native.exe'], capture_output=True); log(30, ['ERROR', 'panic'])
+subprocess.run(['taskkill', '/f', '/im', 'stremio-native.exe'], capture_output=True); log(30, ['ERROR', 'panic'])
+# The settings that did nothing
+time.sleep(3); say('ended:', not running())
+print(subprocess.run([sys.executable, os.path.join(HERE, 'seed.py'), os.path.join(DATA, 'stremio.db'), 'films,subs'], capture_output=True, text=True, env={**os.environ, 'SETTINGS': '{"pauseOnMinimize": true, "hideSpoilers": true, "subtitlesTextColor": "#FFE14DFF", "subtitlesBackgroundColor": "#000000B0", "subtitlesOutlineColor": "#0040FF", "subtitlesSize": 125, "subtitlesFont": "Times New Roman"}'}).stdout, flush=True)
+h = start(); time.sleep(11); place(W, H); click(72, 202); time.sleep(2.5); click(780, 207); time.sleep(3.5); shot('veil', (0, 0, W, H), 850); click(126, 827); time.sleep(9); u.SetCursorPos(850, 500); shot('style', (0, 0, W, H), 850)
+u.ShowWindow(find(), 6); time.sleep(6); u.ShowWindow(find(), 9); u.SetForegroundWindow(find()); time.sleep(1); u.SetCursorPos(860, 510); time.sleep(.8); shot('paused', (0, 0, W, H), 850)
+log(12, ['paused=true', 'put away']); C = os.path.join(DATA, 'logs', 'crashes'); files(C) if os.path.isdir(C) else None
+subprocess.run(['taskkill', '/im', 'stremio-native.exe'], capture_output=True); time.sleep(2); log(20, ['ERROR', 'panic', 'subtitles'])
