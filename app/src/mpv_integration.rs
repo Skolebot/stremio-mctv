@@ -3126,15 +3126,13 @@ fn schedule_automatic_recovery(
         // It may be the film's own link that's too old, or that wants to be asked for every time.
         let led_on = crate::film_link::led_on(&url);
         let no_use = refused.is_some_and(is_final) && !led_on;
-        let mut opened = url.clone();
+        let mut opened = String::new();
         let current_source = {
             let mut current = lock_session(&task_session);
             let current_source = current.playback_generation == generation
                 && current.url.as_deref() == Some(url.as_str());
             if current_source && !no_use {
-                if current.came || !led_on {
-                    opened = crate::film_link::for_mpv(&url);
-                }
+                opened = crate::film_link::once_more(&url, current.came);
                 current.opened = Some(opened.clone());
                 current.load_requested_at = Some(Instant::now());
                 current.begin_subtitle_reload();

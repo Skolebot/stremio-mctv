@@ -7,7 +7,10 @@
 use std::{
     collections::VecDeque,
     net::Ipv4Addr,
-    sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, OnceLock, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -98,6 +101,8 @@ impl Film {
 
 static FILMS: Mutex<VecDeque<Arc<Film>>> = Mutex::new(VecDeque::new());
 static PORT: OnceLock<u16> = OnceLock::new();
+/// MPV can't get here on this computer: a firewall, or a proxy for everything.
+static SHUT: AtomicBool = AtomicBool::new(false);
 
 fn films() -> MutexGuard<'static, VecDeque<Arc<Film>>> {
     FILMS.lock().unwrap_or_else(PoisonError::into_inner)
@@ -142,9 +147,14 @@ pub(crate) async fn listen() {
     }
 }
 
+fn stands_in(link: &str) -> Option<u16> {
+    let port = *PORT.get()?;
+    (!SHUT.load(Ordering::Relaxed) && playback_mpv::opens_by_itself(link)).then_some(port)
+}
+
 /// What MPV gets for a film that begins.
 pub(crate) fn for_mpv(link: &str) -> String {
-    let Some(port) = PORT.get().filter(|_| playback_mpv::opens_by_itself(link)) else {
+    let Some(port) = stands_in(link) else {
         return link.to_owned();
     };
     // What was found for it counts only when it was found for now.
@@ -153,7 +163,7 @@ pub(crate) fn for_mpv(link: &str) -> String {
         .unwrap_or_else(|| anew(link));
     // With its own name at the end, for add-ons that look for subtitles.
     let path = link.split(['?', '#']).next().unwrap_or_default();
-    let name = path.rsplit('/').next().unwrap_or_default();
+    let name = path.rsplit('/').next().filter(|name| name.len() < 300).unwrap_or_default();
     format!("http://127.0.0.1:{port}/{STAND_IN}{}/{name}", film.id)
 }
 
@@ -167,9 +177,21 @@ pub(crate) fn led_on(link: &str) -> bool {
     })
 }
 
+/// What MPV gets for a second try, when the first came to nothing. `came`: the film was on.
+pub(crate) fn once_more(link: &str, came: bool) -> String {
+    let nobody_asked = known(link)
+        .is_some_and(|film| film.found.try_lock().is_ok_and(|found| found.is_none()));
+    if nobody_asked {
+        tracing::warn!("MPV doesn't get to where it's sent on: add-ons' own links from now on");
+        SHUT.store(true, Ordering::Relaxed);
+    }
+    // One that did send on to a film may want to be asked by MPV itself, every time.
+    if came || !led_on(link) { for_mpv(link) } else { link.to_owned() }
+}
+
 /// Finds a film before it's wanted: the next episode, while this one ends.
 pub(crate) async fn find(link: &str) {
-    if PORT.get().is_none() || !playback_mpv::opens_by_itself(link) || known(link).is_some() {
+    if stands_in(link).is_none() || known(link).is_some() {
         return;
     }
     let film = anew(link);
@@ -199,12 +221,16 @@ async fn ask(link: &str) -> Answer {
     let (Some(client), Ok(mut place)) = (client, Url::parse(link)) else {
         return as_it_was();
     };
+    let began = Instant::now();
     for hop in 0..HOPS {
         let asked = client.get(place.clone()).header(header::RANGE, "bytes=0-0").send();
-        let answer = match tokio::time::timeout(PATIENCE, asked).await {
+        let left = PATIENCE.saturating_sub(began.elapsed());
+        let answer = match tokio::time::timeout(left, asked).await {
             Ok(Ok(answer)) => answer,
             Ok(Err(_)) => return as_it_was(),
-            Err(_) => return Answer::No(504),
+            Err(_) if hop == 0 => return Answer::No(504),
+            // (Somebody further on is slow: MPV can wait for him itself.)
+            Err(_) => return Answer::There(place.into()),
         };
         let status = answer.status();
         if status.is_success() {
@@ -260,7 +286,7 @@ async fn send_on(mut stream: TcpStream) -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     use super::*;
 
