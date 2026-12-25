@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Made-up films and shows, served like Stremio add-ons do. Several add-ons: a good one, a slow one, a broken one, one that never answers."""
+import json, os, random, re, sys, time, datetime, threading, hashlib
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from urllib.parse import unquote, urlsplit, parse_qs
+HOST = os.environ.get('LAB_HOST', 'films.lab:7001'); BASE = f'http://{HOST}'
+HERE = os.path.dirname(os.path.abspath(__file__)); R = random.Random(7)
+A = "Harbor Salt Low Paper Midnight Cold Glass Second Amber North Static Long Iron Quiet Hollow Winter Copper Silver Velvet Broken Golden Distant Hidden Burning Silent Little Blue Crimson Last First".split()
+B = "Nine Road Orbit Foxes Ferry Kitchen Weather Lighthouse Line Garden Tide Signal River House Empire Station Letters Bridge Parade Summer Kingdom Theory Machine Lantern Valley Archive Coast Hour Season Door".split()
+G = "Action Adventure Animation Comedy Crime Documentary Drama Family Fantasy Mystery Romance Science_Fiction Thriller".replace('_', ' ').split(' ')
+G = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Mystery", "Romance", "Science Fiction", "Thriller"]
+P = "Ada Holm,Jonas Rey,Mira Falk,Ida Sund,Theo Lind,Vera Kant,Otto Brandt,Lea Morel,Nils Aagaard,Sana Iqbal,Pablo Ruiz,June Park".split(',')
+D = ["A night pilot finds a ship that left the harbor thirty years ago, still running, with its lights on.", "Two rival mapmakers cross the last unmapped desert with one camel and no agreement about where north is.", "The cleaning crew of a retired space station discovers that someone never went home.", "A boy folds a fox a day. One morning they are gone, and there are tracks in the snow.", "Every passenger on the last boat is there for the same reason. None of them will say it."]
+now = datetime.datetime.now(datetime.timezone.utc)
+def iso(d): return d.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+films, shows = [], []
+names = [f'{a} {b}' for a in A for b in B]; R.shuffle(names)
+names[3] = "The Extraordinarily Long and Winding Title of a Film That Nobody Ever Managed to Say in One Breath: Part Two"
+names[5] = "Æblegrød & Ørreder på Åen – Sommeren ’89"
+names[7] = "夜の港"
+def art(kind, i): return f'{BASE}/art/{kind}{i % 12}.jpg?n={i}'
+for i in range(160):
+    show = i % 3 == 2; mid = f'tt{9000000 + i}'
+    g = R.sample(G, 3)
+    m = dict(id=mid, type='series' if show else 'movie', name=names[i], poster=art('p', i), background=art('b', i), description=R.choice(D) + ' ' + R.choice(D), releaseInfo=(f'{2010 + i % 16}–' if show and i % 2 else str(1970 + i % 57)), imdbRating=f'{R.uniform(4.5, 9.4):.1f}', runtime=f'{R.randint(22, 175)} min', genres=g, posterShape='poster',
+             links=[dict(name=x, category='Genres', url=f'stremio:///discover/{x}') for x in g] + [dict(name=x, category='Cast', url=f'stremio:///search?search={x}') for x in R.sample(P, 5)] + [dict(name=R.choice(P), category='Directors', url='stremio:///search?search=x')],
+             released=iso(now - datetime.timedelta(days=30 * i)))
+    m['cast'] = [l['name'] for l in m['links'] if l['category'] == 'Cast']; m['director'] = [l['name'] for l in m['links'] if l['category'] == 'Directors']
+    if i % 4 == 0: m['logo'] = f'{BASE}/logo/{i}.png'
+    if i % 5 != 4: m['trailerStreams'] = [dict(title='Trailer', url=f'{BASE}/media/trailer.mp4')]
+    if i % 11 == 10: del m['poster']
+    if i % 13 == 12: del m['background']
+    if i % 17 == 16: m['description'] = ''
+    if show:
+        vs = []
+        seasons = 1 + i % 5
+        for se in range(0 if i % 7 == 2 else 1, seasons + 1):
+            for ep in range(1, (3 if se == 0 else 8 + i % 9) + 1):
+                last = se == seasons
+                d = now + datetime.timedelta(days=(ep - 6) * 7) if last else now - datetime.timedelta(days=(seasons - se) * 365 - ep * 7)
+                vs.append(dict(id=f'{mid}:{se}:{ep}', title=R.choice(["Fog", "The First Crossing", "A Seat by the Window", "What the Captain Said", "Low Water", "The Other Passenger", "Lanterns", "Return", "A Rather Long Episode Name That Will Not Fit on One Line at All"]), season=se, episode=ep, released=iso(d), thumbnail=f'{BASE}/art/b{(i + ep) % 12}.jpg?e={i}.{se}.{ep}', overview=R.choice(D)))
+        m['videos'] = vs
+    (shows if show else films).append(m)
+byid = {m['id']: m for m in films + shows}
+def small(m): return {k: v for k, v in m.items() if k != 'videos'}
+LOG = open(os.path.join(HERE, 'requests.log'), 'a', buffering=1, encoding='utf-8')
+def manifest(kind):
+    g = dict(name='genre', options=G, isRequired=False); s = dict(name='search', isRequired=False); sk = dict(name='skip', isRequired=False)
+    base = dict(id=f'lab.{kind}', version='1.0.0', name={'films': 'Harbor', 'slow': 'Tides (slow)', 'broken': 'Rust (broken)', 'silent': 'Fog (silent)', 'subs': 'Lanterns', 'many': 'Many'}[kind], description='Film pages and pictures for everything in the catalogue.', types=['movie', 'series'], idPrefixes=['tt'], logo=f'{BASE}/logo/1.png', behaviorHints={})
+    if kind == 'subs': return dict(base, resources=['subtitles'], catalogs=[])
+    if kind == 'films':
+        return dict(base, resources=['catalog', 'meta', 'stream'], catalogs=[dict(type='movie', id='top', name='Popular', extra=[g, s, sk]), dict(type='series', id='top', name='Popular', extra=[g, s, sk]), dict(type='movie', id='year', name='New', extra=[dict(name='genre', options=[str(y) for y in range(2026, 1970, -1)], isRequired=False), sk]), dict(type='series', id='year', name='New', extra=[sk]), dict(type='movie', id='imdbRating', name='Featured', extra=[g, sk]), dict(type='series', id='imdbRating', name='Featured', extra=[g, sk]),
+            dict(type='series', id='last-videos', name='last-videos', extra=[dict(name='lastVideosIds', isRequired=True, optionsLimit=100)]), dict(type='series', id='calendar-videos', name='calendar-videos', extra=[dict(name='calendarVideosIds', isRequired=True, optionsLimit=100)])])
+    if kind == 'many':
+        return dict(base, resources=['catalog'], catalogs=[dict(type='movie' if i % 2 else 'series', id=f'c{i}', name=f'Collection {i}', extra=[sk]) for i in range(40)])
+    return dict(base, resources=['catalog', 'stream'], catalogs=[dict(type='movie', id=kind, name=kind.title() + ' row', extra=[sk])])
+FMT = [
+ ("4K 〈Remux〉★★★★★", "✎  {t}  \n▣  HEVC  ✦  DV · HDR10+  ♬  Atmos · TrueHD  ♯ 7.1\n◈ 48.2 GB · 61 ᴹᵇᵖˢ\n⛊ [TB] Torrentio · FraMeSToR\n✓ ᴇɴ » ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ", '/media/film.mkv'),
+ ("4K 〈Web-dl〉★★★★☆", "✎  {t}  \n▣  HEVC  ✦  DV · HDR10  ♬  Atmos · DD+  ♯ 5.1\n◈ 14.7 GB · 24 ᴹᵇᵖˢ\n⛉ [TB] Comet · FLUX\n✓ ᴇɴ · ᴅᴜᴏ", '/media/film.mkv'),
+ ("1080p 〈Web-dl〉★★★☆☆", "✎  {t}  \n▣  AVC  ♬  AAC  ♯ 2.0\n◈ 801.2 MB · 4.7 ᴹᵇᵖˢ\n⛉ [TB] MediaFusion · SubsPlease\n✓ ᴊᴀ", '/media/wide.mp4'),
+ ("1080p 〈Bluray〉★★★★☆", "✎  {t}  \n▣  HEVC  ♬  DTS-HD MA  ♯ 5.1\n◈ 3.4 GB · 18 ᴹᵇᵖˢ\n⛉ [TB] SeaDex · X\n✓ ᴇɴ", '/media/old.mp4'),
+ ("720p 〈Hdtv〉★☆☆☆☆", "✎  {t}  \n▣  AVC  ♬  DD\n◈ 640 MB\n⛉ [TB] Knaben\n✓ ᴇɴ", '/media/missing.mp4'),
+]
+def flags():
+    try: return open(os.path.join(HERE, 'flags')).read().split()
+    except OSError: return []
+class H(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    def log_message(self, *a): pass
+    def send(self, body, kind='application/json', code=200, head={}):
+        if isinstance(body, (dict, list)): body = json.dumps(body).encode()
+        self.send_response(code); self.send_header('Content-Type', kind); self.send_header('Content-Length', str(len(body))); self.send_header('Access-Control-Allow-Origin', '*')
+        for k, v in head.items(): self.send_header(k, v)
+        self.end_headers()
+        if self.command != 'HEAD': self.wfile.write(body)
+    def do_HEAD(self): self.do_GET()
+    def do_GET(self):
+        t = time.time(); u = urlsplit(self.path); path = unquote(u.path)
+        try: self.answer(path, parse_qs(u.query))
+        except (BrokenPipeError, ConnectionResetError): pass
+        finally: LOG.write(f'{time.time():.3f} {(time.time() - t) * 1000:.0f}ms {self.command} {self.path[:200]} {self.headers.get("Range", "")}\n')
+    def answer(self, path, q):
+        lag = float(os.environ.get('LAB_LAG', '0.05'))
+        if path.startswith('/art/'):
+            time.sleep(lag); f = os.path.join(HERE, 'art', os.path.basename(path)); return self.send(open(f, 'rb').read(), 'image/jpeg', head={'Cache-Control': 'max-age=86400'})
+        if path.startswith('/logo/'):
+            time.sleep(lag); i = int(re.sub(r'\D', '', path) or 1); return self.send(logo(i), 'image/png')
+        if path == '/media/cut.mkv': return self.media(HERE + '/media/film.mkv', .5)
+        if path.startswith('/media/'): return self.media(HERE + path)
+        m = re.match(r'^/(films|slow|broken|silent|subs|many)/(.*)$', path)
+        if not m: return self.send(b'nothing here', 'text/plain', 404)
+        kind, rest = m.groups()
+        if rest == 'manifest.json': return self.send(manifest(kind))
+        if kind == 'broken': time.sleep(.2); return self.send(b'Bad Gateway', 'text/plain', 502)
+        if kind == 'silent': time.sleep(600); return
+        if kind == 'slow': time.sleep(4)
+        time.sleep(lag)
+        c = re.match(r'^(catalog|meta|stream|subtitles)/([^/]+)/([^/]+?)(?:/(.*))?\.json$', rest)
+        if not c: return self.send({'err': 'what?'}, code=404)
+        what, typ, cid, extra = c.groups(); ex = {k: v[0] for k, v in parse_qs(extra or '').items()}
+        if what == 'meta':
+            it = byid.get(cid); return self.send({'meta': it}) if it else self.send({'meta': None}, code=404)
+        if what == 'subtitles': return self.send({'subtitles': [dict(id=str(i), lang=l, url=f'{BASE}/media/{l}.srt') for i, l in enumerate(('eng', 'dan', 'eng'))]})
+        if what == 'stream':
+            mid = cid.split(':')[0]; it = byid.get(mid)
+            if not it: return self.send({'streams': []})
+            if kind == 'slow': return self.send({'streams': [dict(name='Tides 1080p', title='from the slow one', url=f'{BASE}/media/wide.mp4')]})
+            t = it['name'][:25] + ('  s₀₁·ᴇ₀₂' if ':' in cid else '')
+            fl = flags(); first = '/media/long.mkv' if 'long' in fl else '/media/trailer.mp4' if 'message' in fl else '/media/cut.mkv' if 'cut' in fl else None
+            tail = '' if 'samelink' in fl else '?v=' + cid
+            out = [dict(name=n, description=d.format(t=t), url=BASE + (first if first and k == 0 else f) + tail, behaviorHints=dict(bingeGroup=f'lab|{k}', filename=f'{it["name"][:40]}.mkv', videoSize=10 ** 9)) for k, (n, d, f) in enumerate(FMT)]
+            out.append(dict(name='[❌] AIOStreams | lab', description='Failed to get Proxy public IP after 3 attempts: fetch failed', externalUrl='https://example.com'))
+            return self.send({'streams': out})
+        pool = shows if typ == 'series' else films
+        if cid in ('calendar-videos', 'last-videos'):
+            ids = (ex.get('calendarVideosIds') or ex.get('lastVideosIds') or '').split(',')
+            return self.send({'metasDetailed': [byid[i] for i in ids if i in byid]})
+        if 'search' in ex: pool = [m for m in pool if ex['search'].lower() in m['name'].lower()]
+        if ex.get('genre') in G: pool = [m for m in pool if ex['genre'] in m['genres']]
+        if cid == 'year': pool = pool[::-1]
+        if cid == 'imdbRating': pool = sorted(pool, key=lambda m: -float(m['imdbRating']))
+        if cid.startswith('c'): k = int(re.sub(r'\D', '', cid) or 0) * 5; pool = pool[k % len(pool):] + pool[:k % len(pool)]
+        s = int(ex.get('skip', 0)); return self.send({'metas': [small(m) for m in pool[s:s + 50]]})
+    def media(self, f, only=1):
+        if not os.path.isfile(f): return self.send(b'no such file', 'text/plain', 404)
+        n = os.path.getsize(f); a, b = 0, n - 1; r = re.match(r'bytes=(\d*)-(\d*)', self.headers.get('Range', ''))
+        # What a download meets (flags: dripKB each second, capKB per connection, norange, gone, page)
+        fl = flags() if self.headers.get('User-Agent', '').startswith('Stremio-Native/1') else ''
+        num = lambda w: next((int(x[len(w):]) for x in str(fl).replace("'", ' ').replace(',', ' ').split() if re.fullmatch(w + r'\d+', x)), 0)
+        drip, cap = num('drip') * 1000, num('cap') * 1000
+        if 'norange' in str(fl): r = None
+        if 'gone' in str(fl): return self.send(b'gone', 'text/plain', 404)
+        if 'page' in str(fl): return self.send(b'<html>Sign in</html>', 'text/html')
+        kind = {'mp4': 'video/mp4', 'mkv': 'video/x-matroska', 'srt': 'application/x-subrip'}.get(f.rsplit('.', 1)[-1], 'application/octet-stream')
+        if r:
+            a = int(r.group(1) or max(0, n - int(r.group(2) or 0))); b = min(n - 1, int(r.group(2))) if r.group(1) and r.group(2) else n - 1
+            if a >= n: return self.send(b'', kind, 416, {'Content-Range': f'bytes */{n}'})
+        self.send_response(206 if r else 200); self.send_header('Content-Type', kind); self.send_header('Accept-Ranges', 'bytes'); self.send_header('Content-Length', str(b - a + 1))
+        if r: self.send_header('Content-Range', f'bytes {a}-{b}/{n}')
+        self.end_headers()
+        if self.command == 'HEAD': return
+        with open(f, 'rb') as h:
+            h.seek(a); left = b - a + 1; stop = int(n * only)
+            while left > 0 and h.tell() < stop:
+                c = h.read(min(1 << (14 if drip else 18), left))
+                if not c: break
+                self.wfile.write(c); left -= len(c)
+                if drip: time.sleep(len(c) / drip)
+                if cap and b - a + 1 - left >= cap: self.close_connection = True; self.wfile.flush(); self.connection.close(); return
+_L = {}
+def logo(i):
+    if i not in _L:
+        from PIL import Image, ImageDraw, ImageFont; import io
+        n = byid.get(f'tt{9000000 + i}', {'name': 'Lab'})['name'][:18].upper(); im = Image.new('RGBA', (800, 260)); d = ImageDraw.Draw(im); d.text((10, 60), n, fill='white', font_size=90); b = io.BytesIO(); im.save(b, 'PNG'); _L[i] = b.getvalue()
+    return _L[i]
+class S(ThreadingHTTPServer): daemon_threads = True; request_queue_size = 128
+if __name__ == '__main__': S(('0.0.0.0', 7001), H).serve_forever()

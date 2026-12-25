@@ -1,0 +1,50 @@
+name: Try it on Windows
+on:
+  push:
+    branches: ["try"]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: try
+  cancel-in-progress: true
+jobs:
+  try:
+    name: Try
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: Stremio-TV-setup
+          path: setup
+          run-id: 51743397948
+          github-token: ${{ github.token }}
+      - name: A software graphics card
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -R pal1000/mesa-dist-win -p 'mesa3d-*-release-msvc.7z' -O mesa.7z
+          7z x -y mesa.7z -omesa > /dev/null
+          ls mesa mesa/x64 | head -40
+          python -m pip install -q pillow
+      - name: Install
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem setup/*.exe)[0]; $setup.Name
+          Start-Process -Wait $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\stremio-mctv" | Format-Table LastWriteTime,Length,Name
+          Copy-Item mesa/x64/*.dll "$env:LOCALAPPDATA\Programs\stremio-mctv"
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 films.lab"
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "no resolution change: $_" }
+      - name: Use it
+        shell: bash
+        env:
+          GALLIUM_DRIVER: llvmpipe
+          PYTHONUTF8: "1"
+        run: |
+          python lab/server.py > server.out 2>&1 &
+          sleep 2
+          python -u lab/try.py
