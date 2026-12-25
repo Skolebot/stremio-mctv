@@ -1079,31 +1079,38 @@ panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !importan
   transition: rotate 0.22s var(--gg-smooth);
 }
 #gg-side .gg-fold[gg-open] { rotate: 90deg; }
-#gg-side .gg-shut { all: unset; flex: none; width: calc(16px * var(--z)); height: calc(16px * var(--z)); border-radius: 50%; display: none; opacity: 0.7; background: url("icons/close.svg") center / 62% no-repeat; -moz-context-properties: fill, fill-opacity; fill: var(--gg-ink); }
+#gg-side :is(.gg-shut, .gg-back) { appearance: none !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; border: none !important; outline: none !important; }
+#gg-side .gg-shut { flex: none; width: calc(16px * var(--z)); height: calc(16px * var(--z)); border-radius: 50%; display: none; opacity: 0.7; background: url("icons/close.svg") center / 62% no-repeat !important; -moz-context-properties: fill, fill-opacity; fill: var(--gg-ink); }
 #gg-side .gg-row:hover .gg-shut { display: block; }
-#gg-side .gg-shut:hover { opacity: 1 !important; background-color: var(--gg-glass-down); }
+#gg-side .gg-shut:hover { opacity: 1 !important; background-color: var(--gg-glass-down) !important; }
 #gg-side .gg-head { flex: none; padding: 0 calc(12px * var(--z)); }
 #gg-side .gg-head:empty { display: none; }
 #gg-side .gg-headline { display: flex; align-items: center; gap: calc(6px * var(--z)); height: calc(30px * var(--z)); }
 #gg-side .gg-name { font-size: calc(15px * var(--z)); font-weight: 700; }
-#gg-side .gg-back { all: unset; width: calc(24px * var(--z)); height: calc(24px * var(--z)); border-radius: 50%; background: url("icons/back.svg") center / 66% no-repeat; -moz-context-properties: fill, fill-opacity; fill: var(--gg-ink); }
-#gg-side .gg-back:hover { background-color: var(--gg-glass-over); }
+#gg-side .gg-back { width: calc(24px * var(--z)); height: calc(24px * var(--z)); border-radius: 50% !important; background: url("icons/back.svg") center / 66% no-repeat !important; -moz-context-properties: fill, fill-opacity; fill: var(--gg-ink); }
+#gg-side .gg-back:hover { background-color: var(--gg-glass-over) !important; }
+/* (All of it said firmly: Firefox dresses its own fields and buttons from a sheet that comes before this one.) */
 #gg-side .gg-seek {
-  all: unset;
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  height: calc(28px * var(--z));
-  margin: calc(6px * var(--z)) 0 calc(8px * var(--z));
-  padding: 0 calc(10px * var(--z)) 0 calc(29px * var(--z));
-  border-radius: calc(14px * var(--z));
-  background: url("chrome://global/skin/icons/search-glass.svg") calc(9px * var(--z)) 50% / calc(13px * var(--z)) no-repeat light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09));
-  -moz-context-properties: fill;
-  fill: var(--gg-soft-ink);
-  user-select: text;
+  appearance: none !important;
+  display: block !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  height: calc(28px * var(--z)) !important;
+  min-height: 0 !important;
+  margin: calc(6px * var(--z)) 0 calc(8px * var(--z)) !important;
+  padding: 0 calc(10px * var(--z)) 0 calc(29px * var(--z)) !important;
+  border: none !important;
+  border-radius: calc(14px * var(--z)) !important;
+  background: url("chrome://global/skin/icons/search-glass.svg") calc(9px * var(--z)) 50% / calc(13px * var(--z)) no-repeat light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09)) !important;
+  -moz-context-properties: fill !important;
+  fill: var(--gg-soft-ink) !important;
+  color: var(--gg-ink) !important;
+  font: inherit !important;
+  outline: none !important;
+  user-select: text !important;
 }
-#gg-side .gg-seek::placeholder { color: var(--gg-soft-ink); opacity: 1; }
-#gg-side .gg-seek:focus { outline: calc(3px * var(--z)) solid light-dark(rgba(0, 122, 255, 0.5), rgba(10, 132, 255, 0.6)); }
+#gg-side .gg-seek::placeholder { color: var(--gg-soft-ink) !important; opacity: 1 !important; }
+#gg-side .gg-seek:focus { outline: calc(3px * var(--z)) solid light-dark(rgba(0, 122, 255, 0.5), rgba(10, 132, 255, 0.6)) !important; }
 #gg-side .gg-empty { padding: calc(40px * var(--z)) 0; text-align: center; color: var(--gg-soft-ink); }
 
 /* What add-ons put at the side keeps Firefox's place, without its frame. */

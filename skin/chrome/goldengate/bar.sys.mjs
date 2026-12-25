@@ -105,7 +105,7 @@ export class Bar {
     if (!closed.length) return [this.make("menuitem", { label: say("No Recently Closed Tabs"), disabled: true })];
     return closed.map((tab, i) => {
       const url = tab.state?.entries?.[(tab.state.index ?? 1) - 1]?.url;
-      return this.row(tab.title || url || say("New Tab"), () => window.SessionWindowUI.undoCloseTab(window, i), { class: "menuitem-iconic", image: url && /^https?:/.test(url) ? ChromeUtils.encodeURIForSrcset(`page-icon:${url}`) : null });
+      return this.row(tab.title || url || say("New Tab"), () => window.SessionWindowUI.undoCloseTab(window, i), { class: "menuitem-iconic", image: url && /^https?:/.test(url) ? ChromeUtils.encodeURIForSrcset(`page-icon:${url}`) : "chrome://global/skin/icons/defaultFavicon.svg" });
     });
   }
 

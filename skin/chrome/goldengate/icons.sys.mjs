@@ -4,7 +4,7 @@ const LABELS = [
   ["\ue158", "new private window|open link in new private window|open in new private window|nyt privat vindue"],
   ["\ue4a3", "passwords|adgangskoder|manage passwords|use saved password|use saved login|suggest strong password|reveal password|suggest password*"],
   ["\ue29c", "extensions and themes|manage extension|manage extensions|udvidelser og temaer|discover extensions"],
-  ["\ue464", "tab groups|fanegrupper|new group|new tab group|add tab to new group|add tabs to new group|open link in tab group"],
+  ["\ue464", "tab groups|fanegrupper|new group|new tab group|new empty tab group|ny tom fanegruppe|new tab group with this tab|ny fanegruppe med denne fane|add tab to new group|add tabs to new group|open link in tab group"],
   ["\ue064", "take screenshot|tag skærmbillede|take snapshot|take a screenshot"],
   ["\ue151", "find in page*|find på siden*|add search engine"],
   ["\ue435", "menu bar|menulinje"],
