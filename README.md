@@ -1,154 +1,85 @@
-# <img src="app/assets/app.ico" width="36" align="center" /> Stremio Native
+<div align="center">
 
-### A faster, lighter desktop client for Stremio — built from scratch in Rust.
+# Stremio TV
 
-[![Desktop release builds](https://github.com/stremio-native/stremio-native/actions/workflows/release.yml/badge.svg)](https://github.com/stremio-native/stremio-native/actions/workflows/release.yml)
-[![Clippy](https://github.com/stremio-native/stremio-native/actions/workflows/clippy.yml/badge.svg)](https://github.com/stremio-native/stremio-native/actions/workflows/clippy.yml)
-[![Latest Release](https://img.shields.io/github/v/release/stremio-native/stremio-native?color=7c3aed&label=release)](https://github.com/stremio-native/stremio-native/releases)
-![Rust](https://img.shields.io/badge/rust-2024_stable-orange.svg?logo=rust)
-![Slint UI](https://img.shields.io/badge/UI-Slint_1.17-blue.svg?logo=slint)
-![License](https://img.shields.io/github/license/stremio-native/stremio-native?color=informational)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey)
+**Stremio on Windows, made to look and feel like the TV app on a Mac.**
 
-<!-- SEO Meta Tags & Keywords -->
-<!-- Keywords: Stremio alternative client, Stremio desktop, fast Stremio player, lightweight Stremio app, Stremio web ui offline, Slint media player Rust, BitTorrent streaming player, local database media center, open source stream server -->
-<meta name="description" content="Stremio Native is an ultra-fast, lightweight, and modern desktop client for Stremio. Built with Rust and Slint UI, it features a custom, open-source stream server instead of the proprietary server.js." />
+[Download](#download) · [What's in it](#whats-in-it) · [Questions](#questions) · [Build it yourself](#build-it-yourself)
 
----
+<img src=".github/pictures/home.webp" width="900" alt="The Home page: a large banner, a glass sidebar and Continue Watching">
 
-### 🤔 Why Use Stremio Native?
+</div>
 
-The official Stremio desktop app runs on Electron-style WebViews backed by a separate Node.js server (`server.js`). At idle it spawns **10 processes** and holds **800+ MB of RAM**.
+Your Stremio account, library and add-ons, in a calm window with a glass sidebar, a big banner and a player that stays out of the way. It's a real program written in Rust, not a website in a window.
 
-**Stremio Native** replaces all of that with a single Rust binary and a native [Slint](https://slint.dev/) UI:
+It installs beside the normal Stremio and keeps its own data, so you can try it without losing anything.
 
-* **🚀 Instant Startup** — launches in under a second with zero UI lag.
-* **💧 56% Less RAM** — **358 MB** idle vs. the 814 MB official baseline.
-* **⚡ 1 Process Instead of 10** — an open-source stream server runs in-process; no Node.js required.
-* **🔋 Battery-Friendly** — GPU hardware video decoding keeps CPU usage near **0%** during playback.
-* **🔒 100% Local & Private** — local SQLite database, zero telemetry, no cloud dependencies.
+## What's in it
 
-![Stremio Native Interface](app/assets/preview.png)
+<table>
+<tr>
+<td width="50%"><img src=".github/pictures/movie.webp" alt="A movie's page"><br><b>Pages with room for the picture.</b> Play, trailer, cast and related titles. The arrow beside Play lets you pick the source.</td>
+<td width="50%"><img src=".github/pictures/series.webp" alt="A series' page with its episodes in a row"><br><b>Episodes in a row.</b> See what you've watched and carry on where you stopped.</td>
+</tr>
+<tr>
+<td><img src=".github/pictures/library.webp" alt="The Library, with a preview over one of the posters"><br><b>Library with previews.</b> Rest the pointer on a poster to see its trailer.</td>
+<td><img src=".github/pictures/calendar.webp" alt="The Calendar"><br><b>Calendar.</b> When the next episodes of your shows come out.</td>
+</tr>
+</table>
 
-See the [changelog](CHANGELOG.md) for the current build's implementation notes and known limitations.
+### The player
 
-> [!IMPORTANT]
-> **⚠️ Full UI Rewrite & Feedback Notice**: Stremio Native is a complete ground-up rewrite in Rust & Slint UI. As a result, some features may not be fully implemented or might not work as intended in all scenarios. If you encounter any bugs, unexpected behavior, or missing features, please [raise an issue on GitHub](https://github.com/stremio-native/stremio-native/issues) so the developer can look into it!
->
-> **💻 Modern Hardware Requirements**: Current precompiled release binaries require a **modern CPU** (`x86-64-v3` architecture baseline with AVX2/BMI2 instruction support) and a **modern GPU** (OpenGL 3.3+ support for Skia UI rendering & Anime4K/FSR upscaler shaders, with hardware GPU video decoding for H.264, HEVC, AV1, and VP9).
+<img src=".github/pictures/player.webp" width="900" alt="The player, with the movie's colours glowing in the black bars">
 
----
+- **Light around the movie:** its colours glow softly into the black bars. Off, Soft or Bright.
+- **Sharper picture:** Anime4K for anime and FSR for everything else.
+- **Hold the mouse button** on the movie to play it at 1.5x.
+- **Small window** that stays on top, in the movie's own shape.
+- **Skip Intro** and **Up Next**, with the next episode ready before this one ends.
+- **Discord** can show what you're watching. You can turn it off.
 
-## 📥 Download
+<sub>The movies and shows in these pictures are made up. The pictures are drawn from the app's own interface.</sub>
 
-| Platform | Format | Link |
-| :--- | :--- | :--- |
-| **Windows** | Installer | [StremioSetup-v1.0.6-x64.exe](https://github.com/stremio-native/stremio-native/releases/download/v1.0.6/StremioSetup-v1.0.6-x64.exe) |
-| **Windows** | Updater ZIP | [stremio-native-v1.0.6-x86_64-pc-windows-msvc.zip](https://github.com/stremio-native/stremio-native/releases/download/v1.0.6/stremio-native-v1.0.6-x86_64-pc-windows-msvc.zip) |
-| **Arch Linux** | Pacman `.pkg.tar.zst` | [stremio-native-1.0.6-1-x86_64.pkg.tar.zst](https://github.com/stremio-native/stremio-native/releases/download/v1.0.6/stremio-native-1.0.6-1-x86_64.pkg.tar.zst) |
-| **Debian / Ubuntu** | `.deb` | [stremio-native_1.0.6-1_amd64.deb](https://github.com/stremio-native/stremio-native/releases/download/v1.0.6/stremio-native_1.0.6-1_amd64.deb) |
-| **Fedora / RHEL** | `.rpm` | [stremio-native-1.0.6-1.fc44.x86_64.rpm](https://github.com/stremio-native/stremio-native/releases/download/v1.0.6/stremio-native-1.0.6-1.fc44.x86_64.rpm) |
-| **Linux** | Standalone binary | [stremio-native-v1.0.6-x86_64-unknown-linux-gnu](https://github.com/stremio-native/stremio-native/releases/download/v1.0.6/stremio-native-v1.0.6-x86_64-unknown-linux-gnu) |
+## Download
 
----
+There's no finished release yet. Every change is built automatically, and you can download the newest build:
 
-## 📊 Performance Comparison
+1. Sign in to GitHub. (GitHub only lets signed-in people download builds.)
+2. Open the [list of finished builds](https://github.com/Skolebot/stremio-mctv/actions/workflows/release.yml?query=branch%3Aapple-tv+is%3Asuccess) and click the top one.
+3. Scroll to the bottom and download **Stremio-TV-setup**.
+4. Unzip it and run the installer. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
-| Metric | Official Stremio | Stremio Native | Improvement |
-| :--- | ---: | ---: | :---: |
-| Processes | 10 | **1** | 90% fewer |
-| Idle memory (RAM) | 814.4 MB | **358.6 MB** | 56% lower |
-| Idle CPU | — | **0.19%** | near-zero |
-| Threads | 190 | **72** | 62% fewer |
-| Handles | 4,872 | **891** | 82% fewer |
+**You need** Windows 11, a processor with AVX2 (most from 2013 or later) and a graphics card with OpenGL 3.3.
 
-Measured on Windows x64 from the settled, idle v1.0.0 release process. CPU and I/O are five-second samples; other values are point-in-time readings. The official baseline was captured from a corresponding settled Stremio session. This is an observational comparison, not a controlled laboratory benchmark.
+## Questions
 
----
+**Do I need a Stremio account?**
+No, you can go in as a guest. Sign in to get your library and add-ons, the same ones as in the normal Stremio.
 
-## ✨ Features
+**Does it come with movies and shows?**
+No. Like Stremio, it only shows what your own add-ons find.
 
-### 🎨 Native Desktop UI & Customization
-* **Slint UI & Custom Themes** — native desktop rendering with Side Rail, Top Bar, Minimal, and Classic theme presets.
-* **Browser-Style Smooth Scrolling** — tuned scroll physics (100px wheel step, cubic ease-out, 1200px/s² fling) across all list views.
-* **Picture-in-Picture (PiP)** — compact always-on-top window mode with integrated player controls.
-* **Multi-Profile Management** — Owner, Standard, and Kids profiles with Argon2id PIN protection and live profile switching.
-* **Remappable Hotkeys** — typed Winit hotkey editor with modifier support, hold/release actions, and conflict detection.
-* **Native Localization** — Fluent localization engine for English, Portuguese, and Arabic with full RTL support.
+**Does it update by itself?**
+No. Download a newer build and install it over the old one. Your settings stay.
 
-### ⚡ Embedded Stream Server & Debrid
-* **No External Dependencies** — eliminates the separate Node.js `server.js` process. The stream engine runs asynchronously inside the Rust async runtime.
-* **Smart Stream Ranking** — deterministic offline stream parsing with Seeders, Quality, Smallest, and Smart ranking modes.
-* **Vault-Secured Debrid** — native integrations for Real-Debrid, AllDebrid, Premiumize, Debrid-Link, and TorBox with OS credential protection.
-* **Community Addon Adapter** — manifest validation, pagination, and PIN-gated adult addon filtering.
+**How do I remove it?**
+Like any other program, in Windows' Settings under Apps.
 
-### 🎞️ Advanced MPV Playback & Shaders
-* **Hardware-Accelerated Decoding** — powered by `libmpv` with full GPU hardware video decoding (H.264, HEVC, AV1, VP9).
-* **Anime4K and AMD FSR Upscalers** — all six Anime4K GLSL shader modes plus AMD FSR upscaling on desktop OpenGL 3.3+.
-* **Dual Subtitle Selection** — independent primary and secondary subtitle selection with position and scale adjustments.
-* **Playback Tools** — A/B repeat markers, episode-aware sleep timers, HDR modes (Auto, Passthrough, Tone Map, Disabled), and PNG screenshot capture.
-* **Timeline Previews** — secondary persistent `libmpv` worker delivering zero-lag seekbar thumbnail previews with a 16 MiB exact-frame cache.
+**Something is broken?**
+It's a hobby project and still changes a lot, so that can happen. Please don't report it to the original project if it's something that only happens here.
 
-### 📦 Download Manager & Local Media Indexing
-* **Native Download Manager** — profile-scoped manager supporting HTTP Range resume, `.part` recovery, atomic completion, and bandwidth limits.
-* **Local Library Scanner** — recursive directory watching, movie/episode filename parsing, file fingerprinting, external subtitle discovery, and direct playback.
+## Build it yourself
 
-### 🔒 OS Integrations & Local-First Storage
-* **Native OS Media Controls** — SMTC on Windows, MPRIS on Linux, and MediaRemote on macOS with taskbar thumbnail controls and sleep inhibition.
-* **OS Credential Encryption** — backed by Windows Credential Manager and Linux Secret Service for auth tokens and API keys.
-* **Local-First SQLite Database** — Turso/Limbo engine with zero telemetry, transactional schema migrations, and automated backups.
-
----
-
-## 🛠️ Building From Source
-
-### Prerequisites
-- **Windows**: [Rust toolchain (`msvc`)](https://rustup.rs/), Visual Studio 2022 C++ Build Tools with the x64 MSVC v143 toolset, a Windows SDK, and LLVM/Clang for native dependencies. Release builds use the dynamic MSVC CRT (`/MD`) while vcpkg libraries remain static.
-- **Linux**: Rust, `pkg-config`, `libmpv-dev`, and standard X11/Wayland GUI packages (see the CI workflow for the full list).
-
-### Build & Run
+The code is on the [`apple-tv`](https://github.com/Skolebot/stremio-mctv/tree/apple-tv) branch. It builds the same way as the original: follow [its instructions](https://github.com/stremio-native/stremio-native#%EF%B8%8F-building-from-source), but clone this one:
 
 ```bash
-git clone https://github.com/perpetus/stremio-native.git
-cd stremio-native
-cargo run --release --package stremio-native
+git clone --branch apple-tv https://github.com/Skolebot/stremio-mctv.git
 ```
 
-Before the first Windows build, install the manifest dependencies with the
-project triplet so the static native libraries use the same dynamic CRT as
-Rust and Skia:
+## Thanks
 
-```powershell
-& "$env:VCPKG_ROOT\vcpkg.exe" install `
-  --x-manifest-root="$PWD" `
-  --x-install-root="$PWD\vcpkg_installed" `
-  --triplet=x64-windows-v3-static-md-release `
-  --overlay-triplets="$PWD\triplets" `
-  --overlay-ports="$PWD\vcpkg-overlays"
-```
+Stremio TV is a changed version of **[Stremio Native](https://github.com/stremio-native/stremio-native)** by perpetus and contributors, changed since December 2026. They made the engine under it: the streaming, the player, add-ons, profiles and downloads. If you like this, give theirs a star too.
 
-`cargo build` then discovers that exact installation through the repository's
-Cargo configuration. Do not substitute `x64-windows-static`: that triplet uses
-the static `/MT` CRT and is incompatible with the `/MD` Skia build.
+It also stands on [Slint](https://slint.dev), [mpv](https://mpv.io), [Anime4K](https://github.com/bloc97/Anime4K), AMD FSR and [ThumbFast](https://github.com/po5/thumbfast) (MPL-2.0, see [`licenses/thumbfast`](licenses/thumbfast/NOTICE.md)).
 
-Settings, logs, and image caches are stored in `./storage/` inside the project directory.
-
-On Windows, `setup/create_setup.cmd` runs `scripts/stage_windows_msvc_runtime.ps1` for both fresh and `SKIP_BUILD=1` builds. The script copies the newest x64 `Microsoft.VC143.CRT` DLLs beside the packaged app, validates runtime imports with `dumpbin`, and writes a SHA-256 manifest. This app-local deployment supports the project's per-user, non-admin installer.
-
-Timeline previews reuse the same packaged libmpv library as the main player. Building or running the application does not depend on the implementation-reference checkout under `docs/thumbfast`.
-
-### CI & Releases
-
-Pushing a `v*` tag builds both Windows and Linux and publishes a GitHub release automatically. Windows release builds target the `x64-windows-v3-static-md-release` triplet (`x86-64-v3` / `/arch:AVX2`, static native libraries, dynamic CRT) for broad CPU compatibility. The release includes installers, portable archives, Linux packages, SHA-256 checksums, changelog notes, and a linked commit diff.
-
----
-
-## Attribution
-
-The timeline preview scheduler is based on the interaction and seek strategy of [ThumbFast](https://github.com/po5/thumbfast), licensed under the Mozilla Public License 2.0. The source notice, referenced Lua snapshot hash, and license are recorded in [`licenses/thumbfast`](licenses/thumbfast/NOTICE.md).
-
----
-
-## ⚠️ Disclaimer
-
-Stremio Native is an independent, community-developed project. It is not affiliated with, authorized, maintained, sponsored, or endorsed by SmartCode Ltd (the creators of the official Stremio application).
+Licence: [GPL-3.0](LICENSE). Not made by or connected to Stremio or Apple.
