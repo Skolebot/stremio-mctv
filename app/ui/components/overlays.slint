@@ -4,6 +4,7 @@ import { ButtonSurface, MenuButton } from "button.slint";
 import { DialogAction } from "types.slint";
 import { OnboardingModal } from "onboarding.slint";
 import { Tv, RoundButton } from "cinema.slint";
+import { Menus } from "menu_state.slint";
 export { OnboardingModal }
 
 // Visual half of the official Popup. The caller owns anchor measurement and
@@ -161,6 +162,9 @@ export component ModalDialog inherits Rectangle {
     callback action-triggered(string);
 
     private property <length> u: root.unit / 14;
+    changed open => { Menus.sheet = root.open; }
+    private property <int> dismissed: Menus.sheet-dismissed;
+    changed dismissed => { if (root.open) { root.close-requested(); } }
     visible: root.open;
     background: #00000000.mix(#00000073, root.open ? 0 : 1);
     animate background { duration: 200ms; }

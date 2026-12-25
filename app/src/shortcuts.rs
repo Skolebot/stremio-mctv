@@ -875,15 +875,30 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                 // f of a search used to switch to the full screen: the field
                 // itself is asked too.)
                 let typing = dispatcher.ime_editing || ui.get_typing();
+                let chord = dispatcher.chord(&event.logical_key);
                 if typing && !ui.get_show_player() {
+                    // (A sheet closes also while something is typed in it.)
+                    if ui.get_sheet_open()
+                        && event.state == winit::event::ElementState::Pressed
+                        && chord.as_ref().and_then(page_key) == Some(PageKey::Escape)
+                        && ui.invoke_escape()
+                    {
+                        return EventResult::PreventDefault;
+                    }
                     return EventResult::Propagate;
                 }
-                let Some(chord) = dispatcher.chord(&event.logical_key) else {
+                let Some(chord) = chord else {
                     return EventResult::Propagate;
                 };
                 if !ui.get_show_player()
                     && let Some(key) = page_key(&chord)
                 {
+                    // The page under a sheet gets no keys.
+                    if ui.get_sheet_open()
+                        && !matches!(key, PageKey::Escape | PageKey::Guide | PageKey::GamepadGuide)
+                    {
+                        return EventResult::Propagate;
+                    }
                     let again = !event.repeat || matches!(key, PageKey::Scroll(_));
                     if event.state == winit::event::ElementState::Pressed
                         && again

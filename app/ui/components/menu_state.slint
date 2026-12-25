@@ -10,6 +10,9 @@ export global Menus {
     // A list that a page has opened itself; and, counting up, that Escape closes it.
     in-out property <bool> aside;
     in-out property <int> dismissed;
+    // A sheet lies over the page; and, counting up, that Escape closes it.
+    in-out property <bool> sheet;
+    in-out property <int> sheet-dismissed;
     in-out property <bool> open: false;
     in-out property <length> x: 0px;
     in-out property <length> y: 0px;

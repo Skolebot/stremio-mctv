@@ -638,7 +638,7 @@ export component MainWindow inherits Window {
             root.hover-preview-close();
         }
     }
-    changed effective-active-tab => { root.hover-preview-close(); }
+    changed effective-active-tab => { root.hover-preview-close(); Menus.sheet = false; }
 
     // Detailed view parameters
     in-out property <string> detail-title: "";
@@ -1275,6 +1275,8 @@ export component MainWindow inherits Window {
 
     // Whether a text field has the keyboard: then its keys are only its own.
     out property <bool> typing: TextInputInterface.text-input-focused;
+    // A sheet is open: the page under it gets no keys.
+    out property <bool> sheet-open: Menus.sheet;
     // Counted up for the page that it is about, which can't be called from here.
     private property <int> escapes: 0;
     private property <int> finds: 0;
@@ -1301,6 +1303,7 @@ export component MainWindow inherits Window {
             return true;
         }
         if (root.onboarding-dialog-open || root.show-profile-picker || root.show-auth-page) { return false; }
+        if (Menus.sheet) { Menus.sheet = false; Menus.sheet-dismissed += 1; return true; }
         if (root.effective-show-details) { root.escapes += 1; return true; }
         if (root.addon-details-open) { root.navigation-back(); return true; }
         if (root.is-fullscreen && root.settings-esc-exit-fullscreen) { root.toggle-fullscreen(); return true; }
@@ -2706,11 +2709,11 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         spacing: 0px;
                         GuideSectionTitle { unit: root.ui-unit; text: @tr("SETTINGS_NAV_GENERAL" => "General"); }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate menus"); keys: "1 – 6"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate Between Menus"); keys: "1 – 6"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"); keys: "Ctrl + F / 0"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate history"); keys: "Backspace / Alt + ← →"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Fullscreen"); keys: "F"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show shortcuts"); keys: "Ctrl + /"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate History"); keys: "Backspace / Alt + ← →"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Full Screen"); keys: "F"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show Shortcuts"); keys: "Ctrl + /"; }
                         GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad guide"); keys: "Ctrl + G"; }
                     }
 
@@ -2718,22 +2721,22 @@ export component MainWindow inherits Window {
                         horizontal-stretch: 1;
                         spacing: 0px;
                         GuideSectionTitle { unit: root.ui-unit; text: @tr("SETTINGS_NAV_PLAYER" => "Player"); }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAY_PAUSE" => "Play / Pause"); keys: "Space"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SEEK_FORWARD" => "Seek forward"); keys: "→ / Shift + →"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SEEK_BACKWARD" => "Seek backward"); keys: "← / Shift + ←"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAY_PAUSE" => "Play, Pause"); keys: "Space"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SEEK_FORWARD" => "Seek Forward"); keys: "→ / Shift + →"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SEEK_BACKWARD" => "Seek Backward"); keys: "← / Shift + ←"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_VOLUME" => "Volume"); keys: "↑ / ↓"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MUTE" => "Mute"); keys: "M"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SUBTITLES_SIZE" => "Subtitle size"); keys: "- / ="; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SUBTITLES_DELAY" => "Subtitle delay"); keys: "G / H"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAYBACK_SPEED" => "Playback speed"); keys: "[ / ]"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_TOGGLE_SUBTITLES" => "Toggle subtitles"); keys: "C"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Subtitles menu"); keys: "S"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_AUDIO" => "Audio menu"); keys: "A"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Info menu"); keys: "I"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Playback speed menu"); keys: "R"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_STATISTICS" => "Statistics menu"); keys: "D"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAY_NEXT" => "Play next"); keys: "Shift + N"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_EXIT_BACK" => "Exit / Back"); keys: "Esc"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SUBTITLES_SIZE" => "Subtitle Size"); keys: "- / ="; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SUBTITLES_DELAY" => "Subtitle Delay"); keys: "G / H"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAYBACK_SPEED" => "Playback Speed"); keys: "[ / ]"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_TOGGLE_SUBTITLES" => "Subtitles On, Off"); keys: "C"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Subtitles"); keys: "S"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_AUDIO" => "Audio"); keys: "A"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Info"); keys: "I"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Playback Speed"); keys: "R"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_STATISTICS" => "Statistics"); keys: "D"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAY_NEXT" => "Play Next"); keys: "Shift + N"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_EXIT_BACK" => "Exit Full Screen, Go Back"); keys: "Esc"; }
                     }
                 }
             }
