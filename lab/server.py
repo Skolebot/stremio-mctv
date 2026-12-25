@@ -64,6 +64,8 @@ FMT = [
 def flags():
     try: return open(os.path.join(HERE, 'flags')).read().split()
     except OSError: return []
+def k0(path): return '/film.mkv' not in path  # (the others play)
+
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -101,7 +103,7 @@ class H(BaseHTTPRequestHandler):
                 if not ok: return self.send(b'no', 'text/plain', 403)
             if 'busy' in fl: return self.send(b'too many', 'text/plain', 429)
             r = re.match(r'bytes=(\d+)', self.headers.get('Range', ''))
-            if 'headonly' in fl and r and int(r.group(1)) > 3000000 and path.endswith('.mkv'): return self.send(b'no more', 'text/plain', 404)
+            if 'headonly' in fl and r and int(r.group(1)) > 3000000 and k0(path): return self.send(b'no more', 'text/plain', 404)
         if path.startswith('/media/'): return self.media(HERE + path)
         m = re.match(r'^/(films|slow|broken|silent|subs|many)/(.*)$', path)
         if not m: return self.send(b'nothing here', 'text/plain', 404)
