@@ -19,7 +19,7 @@ jobs:
         with:
           name: Stremio-TV-setup
           path: setup
-          run-id: 51816747214
+          run-id: 51823970241
           github-token: ${{ github.token }}
       - name: A software graphics card
         shell: bash
@@ -54,6 +54,7 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
           PYTHONUTF8: "1"
         run: |
+          MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -keyout lab/cert.pem -out cert2.pem -days 2 -subj /CN=films.lab 2> /dev/null; cat cert2.pem >> lab/cert.pem; ls -la lab/cert.pem
           python lab/server.py > server.out 2>&1 &
           sleep 2
           python -u lab/try.py

@@ -61,11 +61,11 @@ FMT = [
  ("1080p 〈Bluray〉★★★★☆", "✎  {t}  \n▣  HEVC  ♬  DTS-HD MA  ♯ 5.1\n◈ 3.4 GB · 18 ᴹᵇᵖˢ\n⛉ [TB] SeaDex · X\n✓ ᴇɴ", '/media/old.mp4'),
  ("720p 〈Hdtv〉★☆☆☆☆", "✎  {t}  \n▣  AVC  ♬  DD\n◈ 640 MB\n⛉ [TB] Knaben\n✓ ᴇɴ", '/media/missing.mp4'),
 ]
+def where(fl): return 'https://' + BASE.split('/')[2].split(':')[0].replace('127.0.0.1', 'films.test') + ':7443' if 'tls' in fl else BASE.replace('127.0.0.1', 'films.test') if 'remote' in fl else BASE
+
 def flags():
     try: return open(os.path.join(HERE, 'flags')).read().split()
     except OSError: return []
-def k0(path): return '/film.mkv' not in path  # (the others play)
-
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
     def log_message(self, *a): pass
@@ -92,7 +92,7 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/resolve/'):
             # Like Torrentio's and AIOStreams': every time asked, it asks the debrid service anew, and sends you on.
             open(os.path.join(HERE, 'asked'), 'a').write(f"resolve {self.headers.get('Range')} {self.headers.get('User-Agent')}\n"); time.sleep(.6)
-            now = next((x[5:] for x in flags() if x.startswith('stamp')), ''); self.send_response(302); self.send_header('Location', (BASE.replace('127.0.0.1', 'films.test') if 'remote' in flags() else BASE) + path[8:] + (re.sub(r'([?&]s=)[^&]*', lambda m: m.group(1) + now, '?' + self.path.split('?', 1)[1]) if '?' in self.path else '')); self.send_header('Content-Length', '0'); self.end_headers(); return
+            now = next((x[5:] for x in flags() if x.startswith('stamp')), ''); self.send_response(302); self.send_header('Location', where(flags()) + path[8:] + (re.sub(r'([?&]s=)[^&]*', lambda m: m.group(1) + now, '?' + self.path.split('?', 1)[1]) if '?' in self.path else '')); self.send_header('Content-Length', '0'); self.end_headers(); return
         if path.startswith('/media/') and path[-3:] in ('mkv', 'mp4', '3u8', '.ts'):
             if 'resolve' in flags(): open(os.path.join(HERE, 'asked'), 'a').write(f"  media {self.headers.get('Range')}\n")
             fl = flags(); stamp = next((x[5:] for x in fl if x.startswith('stamp')), '')
@@ -103,7 +103,7 @@ class H(BaseHTTPRequestHandler):
                 if not ok: return self.send(b'no', 'text/plain', 403)
             if 'busy' in fl: return self.send(b'too many', 'text/plain', 429)
             r = re.match(r'bytes=(\d+)', self.headers.get('Range', ''))
-            if 'headonly' in fl and r and int(r.group(1)) > 3000000 and k0(path): return self.send(b'no more', 'text/plain', 404)
+            if 'headonly' in fl and r and int(r.group(1)) > 3000000 and '/film.mkv' not in path: return self.send(b'no more', 'text/plain', 404)
         if path.startswith('/media/'): return self.media(HERE + path)
         m = re.match(r'^/(films|slow|broken|silent|subs|many)/(.*)$', path)
         if not m: return self.send(b'nothing here', 'text/plain', 404)
@@ -130,7 +130,7 @@ class H(BaseHTTPRequestHandler):
             stamp = next((x[5:] for x in fl if x.startswith('stamp')), '')
             if stamp: tail += ('&' if tail else '?') + 's=' + stamp
             if 'longlink' in fl: tail += ('&' if tail else '?') + 'key=' + 'k' * 3000
-            out = [dict(name=n, description=d.format(t=t), url=(BASE.replace('127.0.0.1', 'films.test') if 'remote' in fl else BASE) + ('/resolve' if 'resolve' in fl else '') + ((f'/media/missing{k}.mp4' if 'samedead' not in fl else '/media/missing.mp4') if k < dead else '/media/hang.mp4' if hang and k == 0 else first if first and k == 0 else '/media/long.mkv' if 'alllong' in fl else '/media/hls/film.m3u8' if 'hls' in fl else f) + tail, behaviorHints=dict(bingeGroup=f'lab|{k}', filename=f'{it["name"][:40]}.mkv', videoSize=10 ** 9) | ({'proxyHeaders': {'request': {'Referer': 'https://a.example/watch?x=1&y=2', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36'}}} if 'headers' in fl else {})) for k, (n, d, f) in enumerate(FMT)]
+            out = [dict(name=n, description=d.format(t=t), url=where(fl) + ('/resolve' if 'resolve' in fl else '') + ((f'/media/missing{k}.mp4' if 'samedead' not in fl else '/media/missing.mp4') if k < dead else '/media/hang.mp4' if hang and k == 0 else first if first and k == 0 else '/media/long.mkv' if 'alllong' in fl else '/media/hls/film.m3u8' if 'hls' in fl else f) + tail, behaviorHints=dict(bingeGroup=f'lab|{k}', filename=f'{it["name"][:40]}.mkv', videoSize=10 ** 9) | ({'proxyHeaders': {'request': {'Referer': 'https://a.example/watch?x=1&y=2', 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36'}}} if 'headers' in fl else {})) for k, (n, d, f) in enumerate(FMT)]
             out.append(dict(name='[❌] AIOStreams | lab', description='Failed to get Proxy public IP after 3 attempts: fetch failed', externalUrl='https://example.com'))
             return self.send({'streams': out})
         pool = shows if typ == 'series' else films
@@ -176,4 +176,8 @@ def logo(i):
         n = byid.get(f'tt{9000000 + i}', {'name': 'Lab'})['name'][:18].upper(); im = Image.new('RGBA', (800, 260)); d = ImageDraw.Draw(im); d.text((10, 60), n, fill='white', font_size=90); b = io.BytesIO(); im.save(b, 'PNG'); _L[i] = b.getvalue()
     return _L[i]
 class S(ThreadingHTTPServer): daemon_threads = True; request_queue_size = 128
-if __name__ == '__main__': S(('0.0.0.0', 7001), H).serve_forever()
+if __name__ == '__main__':
+    import ssl, threading; pem = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cert.pem')
+    if os.path.exists(pem):
+        t = S(('0.0.0.0', 7443), H); c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(pem); t.socket = c.wrap_socket(t.socket, server_side=True, do_handshake_on_connect=False); threading.Thread(target=t.serve_forever, daemon=True).start()
+    S(('0.0.0.0', 7001), H).serve_forever()
