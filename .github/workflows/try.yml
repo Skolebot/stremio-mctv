@@ -11,7 +11,7 @@ concurrency:
 jobs:
   try:
     name: Try
-    runs-on: windows-2022
+    runs-on: windows-2025
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -19,7 +19,7 @@ jobs:
         with:
           name: Stremio-TV-setup
           path: setup
-          run-id: 51757150571
+          run-id: 51764738564
           github-token: ${{ github.token }}
       - name: A software graphics card
         shell: bash
