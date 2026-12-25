@@ -21,6 +21,9 @@ user_pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "n
 user_pref("try.folder", "C:\\\\fftry");
 """
 open(P + r'\prefs.js', 'a', encoding='utf-8').write(QUIET)
+LOC = P.replace(os.environ['APPDATA'], os.environ['LOCALAPPDATA'])
+def kept(when): print(when, subprocess.run('dir /s /b "' + LOC + '\\startupCache" 2>nul & type "' + P + '\\compatibility.ini"', shell=True, capture_output=True, text=True).stdout.replace(LOC, '...'), flush=True)
+start('http://harbor.lab/'); time.sleep(45); shot('1-without'); kept('while it runs'); close(); time.sleep(1); kept('closed')
 # The look, as a person puts it in. (Nobody is there to answer questions.)
 r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SKIN + r'\install.ps1'], capture_output=True, text=True, stdin=subprocess.DEVNULL); print(r.stdout[-2500:], r.stderr[-1500:], flush=True)
 shutil.copy(os.path.join(HERE, 'try.sys.mjs'), P + r'\chrome\goldengate')
@@ -45,5 +48,5 @@ def variant(name, args=[], env={}, how=None):
     l = os.path.join(SKIN, 'log.txt'); print('   its log:', open(l, encoding='utf-8').read().replace('\n', ' / ')[:300] if os.path.exists(l) else 'none', flush=True)
     print(subprocess.run(['powershell', '-c', "Get-CimInstance Win32_Process -Filter \"name='firefox.exe'\" | Sort-Object CreationDate | Select-Object -First 3 ProcessId,ParentProcessId,CommandLine | Format-Table -Wrap -AutoSize"], capture_output=True, text=True).stdout.strip()[:900], flush=True)
     close(); time.sleep(1.5)
-variant('a-plain'); variant('b-plain-again'); variant('c-with-log', env={'MOZ_LOG': 'MCD:5,sync', 'MOZ_LOG_FILE': r'C:\\fftry\\moz.log'})
-variant('d-no-deelevate', ['-no-deelevate']); variant('e-explorer', how=['explorer.exe', FOX])
+kept('after the install')
+variant('a-first-after-long-use'); kept('after the first start'); variant('b-second'); variant('c-third')
