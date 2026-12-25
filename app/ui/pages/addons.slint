@@ -298,18 +298,19 @@ export component AddonsPage inherits Page {
     }
 
     // What can be done with the add-on that the sheet is about.
+    // (Properties, not `let`s: built in, a `let` that holds several things can be read only once.)
+    private property <DialogAction> configure: { id: "configure", label: @tr("ADDON_CONFIGURE" => "Configure"), icon: @image-url("../assets/images/icons/settings.svg"), has-icon: false, enabled: true, primary: !root.details-addon.is-installed && root.details-configuration-required };
+    private property <DialogAction> uninstall: { id: "uninstall", label: @tr("ADDON_UNINSTALL" => "Uninstall"), icon: @image-url("../assets/images/icons/delete.svg"), has-icon: false, enabled: true, primary: false };
+    private property <DialogAction> install: { id: "install", label: @tr("ADDON_INSTALL" => "Install"), icon: @image-url("../assets/images/icons/add.svg"), has-icon: false, enabled: true, primary: true };
     pure function deeds() -> [DialogAction] {
-        let configure = { id: "configure", label: @tr("ADDON_CONFIGURE" => "Configure"), icon: @image-url("../assets/images/icons/settings.svg"), has-icon: false, enabled: true, primary: !root.details-addon.is-installed && root.details-configuration-required };
-        let uninstall = { id: "uninstall", label: @tr("ADDON_UNINSTALL" => "Uninstall"), icon: @image-url("../assets/images/icons/delete.svg"), has-icon: false, enabled: true, primary: false };
-        let install = { id: "install", label: @tr("ADDON_INSTALL" => "Install"), icon: @image-url("../assets/images/icons/add.svg"), has-icon: false, enabled: true, primary: true };
         if (root.details-loading || root.details-error != "") { return []; }
         if (root.details-addon.is-installed) {
-            if (root.details-configurable) { return [configure, uninstall]; }
-            return [uninstall];
+            if (root.details-configurable) { return [root.configure, root.uninstall]; }
+            return [root.uninstall];
         }
-        if (root.details-configuration-required) { return [configure]; }
-        if (root.details-configurable) { return [configure, install]; }
-        return [install];
+        if (root.details-configuration-required) { return [root.configure]; }
+        if (root.details-configurable) { return [root.configure, root.install]; }
+        return [root.install];
     }
 
     function add-it() {
