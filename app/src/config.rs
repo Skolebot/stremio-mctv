@@ -115,11 +115,11 @@ impl Default for ThemeConfig {
             overlay_pressed: "#ffffff20".to_string(),
             divider: "#ffffff14".to_string(),
             scrim: "#00000066".to_string(),
-            accent: "#0a84ff".to_string(),
-            accent_hover: "#409cff".to_string(),
+            accent: "#0091ff".to_string(),
+            accent_hover: "#40adff".to_string(),
             success: "#30d158".to_string(),
             warning: "#f6c700".to_string(),
-            info: "#0a84ff".to_string(),
+            info: "#0091ff".to_string(),
             danger: "#ff453a".to_string(),
             focus: "#ffffffe6".to_string(),
             title_bar: "#262628".to_string(),
@@ -152,7 +152,7 @@ impl Default for ThemeConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            config_version: 3,
+            config_version: 4,
             server_url: "http://127.0.0.1:11470".to_string(),
             active_tab: 0,
             auto_launch_player: true,
@@ -214,6 +214,20 @@ impl AppConfig {
                 self.hover_trailer_preview_delay_ms = DEFAULT_HOVER_PREVIEW_DELAY_MS;
             }
             self.config_version = 3;
+        }
+        if self.config_version < 4 {
+            // The blue this app shipped with was an older Mac's; Golden Gate's is lighter.
+            // (A colour that was chosen stays.)
+            for (color, was, is) in [
+                (&mut self.theme.accent, "#0a84ff", "#0091ff"),
+                (&mut self.theme.info, "#0a84ff", "#0091ff"),
+                (&mut self.theme.accent_hover, "#409cff", "#40adff"),
+            ] {
+                if color.eq_ignore_ascii_case(was) {
+                    is.clone_into(color);
+                }
+            }
+            self.config_version = 4;
         }
         self.config_version != original_version
     }
@@ -368,10 +382,11 @@ mod tests {
         let mut config = legacy_config();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 3);
-        assert_eq!(config.theme.background, "#0c0b11");
-        assert_eq!(config.theme.secondary_background, "#1a173e");
-        assert_eq!(config.theme.success, "#22b365");
+        assert_eq!(config.config_version, 4);
+        let shipped = ThemeConfig::default();
+        assert_eq!(config.theme.background, shipped.background);
+        assert_eq!(config.theme.secondary_background, shipped.secondary_background);
+        assert_eq!(config.theme.success, shipped.success);
     }
 
     #[test]
@@ -380,9 +395,20 @@ mod tests {
         config.theme.accent = "#ff3366".to_string();
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 3);
+        assert_eq!(config.config_version, 4);
         assert_eq!(config.theme.background, "#08070d");
         assert_eq!(config.theme.accent, "#ff3366");
+    }
+
+    #[test]
+    fn the_older_blue_becomes_golden_gates_and_a_chosen_one_stays() {
+        let mut config = AppConfig { config_version: 3, ..Default::default() };
+        config.theme.accent = "#0A84FF".to_string();
+        config.theme.info = "#ff3366".to_string();
+        assert!(config.migrate());
+        assert_eq!(config.theme.accent, "#0091ff");
+        assert_eq!(config.theme.info, "#ff3366");
+        assert!(!config.migrate());
     }
 
     #[test]
@@ -396,7 +422,7 @@ mod tests {
         };
 
         assert!(config.migrate());
-        assert_eq!(config.config_version, 3);
+        assert_eq!(config.config_version, 4);
         assert_eq!(
             config.hover_trailer_preview_delay_ms,
             DEFAULT_HOVER_PREVIEW_DELAY_MS

@@ -276,7 +276,6 @@ export component SettingsPage inherits Page {
     private property <bool> torrent-profile-open: false;
 
     callback open-external-url(string);
-    callback open-theme-studio;
     callback apply-cache-settings(float);
     callback change-interface-language(string);
     callback change-subtitles-language(string);
@@ -762,18 +761,6 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Theme and colors");
-                        description: @tr("Choose a theme, or your own colors.");
-                        PillButton {
-                            width: 16 * root.unit;
-                            unit: root.unit;
-                            label: @tr("Open Theme Studio");
-                            outlined: true;
-                            clicked => { root.open-theme-studio(); }
-                        }
-                    }
-                    SettingsOption {
-                        unit: root.unit;
                         label: @tr("SETTINGS_FULLSCREEN_EXIT" => "Escape key exits full screen");
                         ToggleSwitch { unit: root.unit; checked: root.esc-exit-fullscreen; toggled => { root.change-esc-exit-fullscreen(self.checked); } }
                     }
@@ -853,9 +840,7 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("SETTINGS_SUBTITLES_COLOR" => "Subtitle color");
                         ColorInput {
-                            width: 16 * root.unit;
                             unit: root.unit;
-                            use-popup: false;
                             value: root.subtitles-text-color;
                             open-requested(value) => {
                                 root.color-dialog-kind = 1;
@@ -868,9 +853,7 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("SETTINGS_SUBTITLES_COLOR_BACKGROUND" => "Subtitle background color");
                         ColorInput {
-                            width: 16 * root.unit;
                             unit: root.unit;
-                            use-popup: false;
                             value: root.subtitles-background-color;
                             open-requested(value) => {
                                 root.color-dialog-kind = 2;
@@ -883,9 +866,7 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("SETTINGS_SUBTITLES_COLOR_OUTLINE" => "Subtitle outline color");
                         ColorInput {
-                            width: 16 * root.unit;
                             unit: root.unit;
-                            use-popup: false;
                             value: root.subtitles-outline-color;
                             open-requested(value) => {
                                 root.color-dialog-kind = 3;
@@ -1658,7 +1639,7 @@ export component SettingsPage inherits Page {
         }
     }
 
-    ModalDialog {
+    color-sheet := ModalDialog {
         width: 100%;
         height: 100%;
         z: 2000;
@@ -1666,11 +1647,11 @@ export component SettingsPage inherits Page {
         open: root.color-dialog-open;
         background: transparent;
         title: @tr("Choose a Color");
-        dialog-width: 32 * root.unit;
-        dialog-height: 34 * root.unit;
+        dialog-width: 27 * root.unit;
+        dialog-height: 37.5 * root.unit;
         actions: [
             { id: "cancel", label: @tr("BUTTON_CANCEL" => "Cancel"), icon: @image-url("../assets/images/icons/close.svg"), has-icon: false, enabled: true, primary: false },
-            { id: "save", label: @tr("Save"), icon: @image-url("../assets/images/icons/checkmark.svg"), has-icon: false, enabled: true, primary: true },
+            { id: "save", label: @tr("Done"), icon: @image-url("../assets/images/icons/checkmark.svg"), has-icon: false, enabled: true, primary: true },
         ];
         close-requested => { root.color-dialog-open = false; }
         action-triggered(action) => {
@@ -1689,13 +1670,39 @@ export component SettingsPage inherits Page {
             root.color-dialog-open = false;
         }
 
-        ColorPicker {
-            unit: root.unit;
-            // Subtitle colours are single colours; a gradient tab here would
-            // offer something the player can't render.
-            allow-gradient: false;
-            value: root.color-dialog-value;
-            input(value) => { root.color-dialog-value = value; }
+        VerticalLayout {
+            width: color-sheet.across;
+            spacing: 14 / 14 * root.unit;
+            // How it will look, over something like a film.
+            shown := Rectangle {
+                private property <color> words: root.color-dialog-kind == 1 ? root.color-dialog-value : root.subtitles-text-color;
+                private property <color> behind: root.color-dialog-kind == 2 ? root.color-dialog-value : root.subtitles-background-color;
+                private property <color> around: root.color-dialog-kind == 3 ? root.color-dialog-value : root.subtitles-outline-color;
+                height: 64 / 14 * root.unit;
+                border-radius: 12 / 14 * root.unit;
+                background: @linear-gradient(200deg, #f3b27a 0%, #b0607a 45%, #2c2f55 100%);
+                Rectangle {
+                    y: parent.height - self.height - 8 / 14 * root.unit;
+                    width: sample.preferred-width + 0.8 * root.unit;
+                    height: sample.preferred-height + 0.2 * root.unit;
+                    background: shown.behind;
+                    sample := Text {
+                        text: @tr("There you are.");
+                        color: shown.words;
+                        stroke: shown.around;
+                        stroke-width: 0.16 * root.unit;
+                        stroke-style: outside;
+                        font-family: root.subtitles-font;
+                        font-size: 1.5 * root.unit;
+                        font-weight: root.subtitles-bold ? 700 : 500;
+                    }
+                }
+            }
+            if (root.color-dialog-open) : ColorPicker {
+                unit: root.unit;
+                value: root.color-dialog-value;
+                input(value) => { root.color-dialog-value = value; }
+            }
         }
     }
 }

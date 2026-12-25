@@ -20,7 +20,6 @@ import { FallbackImage } from "components/fallback_image.slint";
 import { DelayedRenderer, VisibilityTransition } from "components/transition.slint";
 import { HorizontalNavBar, HorizontalNavButton, NavMenuPanel } from "components/horizontal_nav.slint";
 import { KeyCap, ShortcutComboView, ShortcutCombosView, ShortcutsGroup } from "components/shortcuts.slint";
-import { ColorInput, ColorPicker } from "components/color_input.slint";
 import { ColorUtils, ParsedColor, CursorSample, SavedGradient } from "components/color_utils.slint";
 import { SeeAllButton, MetaRow, MetaRowPlaceholder } from "components/meta_row.slint";
 import { TrailerHoverPopup } from "components/trailer_popup.slint";
@@ -33,7 +32,6 @@ import { LibraryPage, LibraryRow } from "pages/library.slint";
 import { AddonsPage, AddonItem } from "pages/addons.slint";
 import { DetailsPage, StreamLink, EpisodeItem } from "pages/details.slint";
 import { SettingsPage, OmniphonyAudioSettings } from "pages/settings.slint";
-import { ThemePage } from "pages/theme.slint";
 import { PlayerPage, CastDevice } from "pages/player.slint";
 import { ProfilePicker, ProfileItem } from "components/profile_picker.slint";
 import { ProfileManager } from "components/profile_manager.slint";
@@ -388,7 +386,7 @@ export component MainWindow inherits Window {
     private property <int> effective-active-tab: root.debug-preview-enabled
         ? (root.debug-preview-page >= 0 && root.debug-preview-page <= 6
             ? root.debug-preview-page : (root.debug-preview-page == 9 ? 7 : (root.debug-preview-page == 10 ? 10 : 0)))
-        : (root.theme-studio-open ? 10 : root.active-tab);
+        : root.active-tab;
     private property <bool> effective-show-details: root.debug-preview-enabled
         ? root.debug-preview-page == 7
         : root.show-details;
@@ -404,7 +402,6 @@ export component MainWindow inherits Window {
 
     // Bindings / API exposed to Rust code
     in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads
-    in-out property <bool> theme-studio-open: false;
     callback apply-theme-preset(color, color, color, color, color, color);
     callback update-theme-color(string, color);
     callback reset-theme-defaults();
@@ -1441,7 +1438,6 @@ export component MainWindow inherits Window {
                     query <=> root.search-query;
                     find: root.finds;
                     change-tab(tab) => {
-                        root.theme-studio-open = false;
                         if (tab == 4) {
                             root.settings-active-category = 0;
                         } else if (tab == 2) {
@@ -1922,29 +1918,6 @@ export component MainWindow inherits Window {
                         change-esc-exit-fullscreen(val) => { settings-change-esc-exit-fullscreen(val); }
                         change-quit-on-close(val) => { settings-change-quit-on-close(val); }
                         open-external-url(url) => { root.open-external-url(url); }
-                        open-theme-studio => { root.theme-studio-open = true; }
-                    }
-
-                    if (root.effective-active-tab == 10) : ThemePage {
-                        width: parent.width;
-                        height: parent.height;
-                        unit: root.ui-unit;
-                        current-accent: Theme.primary-accent;
-                        current-background: Theme.background;
-                        current-secondary-bg: Theme.secondary-background;
-                        current-card-bg: Theme.card-background;
-                        current-card-border: Theme.card-border;
-                        current-text-primary: Theme.primary-foreground;
-                        close-page => { root.theme-studio-open = false; }
-                        apply-preset(accent, bg, sec_bg, card_bg, card_border, text) => {
-                            root.apply-theme-preset(accent, bg, sec_bg, card_bg, card_border, text);
-                        }
-                        change-color(key, val) => {
-                            root.update-theme-color(key, val);
-                        }
-                        reset-theme => {
-                            root.reset-theme-defaults();
-                        }
                     }
 
                     if (root.effective-active-tab == 5) : CalendarPage {
