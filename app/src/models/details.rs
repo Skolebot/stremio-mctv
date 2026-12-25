@@ -639,11 +639,20 @@ pub fn setup(
         }
     });
 
-    ui.on_details_share_copy(|share_url| {
-        if let Err(error) = arboard::Clipboard::new()
-            .and_then(|mut clipboard| clipboard.set_text(share_url.to_string()))
-        {
-            tracing::warn!(%error, "failed to copy details share link");
+    ui.on_details_share_copy({
+        let ui_weak = ui.as_weak();
+        move |share_url| {
+            let copied = arboard::Clipboard::new()
+                .and_then(|mut clipboard| clipboard.set_text(share_url.to_string()));
+            if let Err(error) = &copied {
+                tracing::warn!(%error, "failed to copy details share link");
+            }
+            let Some(ui) = ui_weak.upgrade() else { return };
+            if copied.is_ok() {
+                crate::callbacks::good_news(&ui, "Link copied");
+            } else {
+                ui.set_notice("The link couldn’t be copied".into());
+            }
         }
     });
 

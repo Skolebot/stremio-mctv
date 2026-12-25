@@ -94,12 +94,12 @@ export component CardMenu inherits Rectangle {
             : id == "movie" ? @tr("Go to Movie")
             : id == "series" ? @tr("Go to Show")
             : id == "open" ? @tr("LIBRARY_DETAILS" => "Details")
-            : id == "keep" ? @tr("ADD_TO_LIB" => "Add to library")
+            : id == "keep" ? @tr("ADD_TO_LIB" => "Add to Library")
             : id == "drop" ? @tr("Remove from Library")
-            : id == "watched" ? @tr("Mark as watched")
-            : id == "unwatched" ? @tr("Mark as unwatched")
-            : id == "season" ? @tr("Mark the season as watched")
-            : id == "season-not" ? @tr("Mark the season as unwatched")
+            : id == "watched" ? @tr("Mark as Watched")
+            : id == "unwatched" ? @tr("Mark as Unwatched")
+            : id == "season" ? @tr("Mark the Season as Watched")
+            : id == "season-not" ? @tr("Mark the Season as Unwatched")
             : id == "dismiss" ? @tr("Remove from Continue Watching")
             : id;
     }
@@ -140,13 +140,14 @@ export component CardMenu inherits Rectangle {
 export component Notice inherits Rectangle {
     in property <length> unit: 14px;
     in property <string> text;
+    in property <bool> good;
     callback over;
     private property <length> u: root.unit / 14;
     private property <bool> here;
     changed text => { root.here = root.text != ""; if (root.here) { stay.restart(); } }
     init => { root.here = root.text != ""; }
     stay := Timer {
-        interval: 5s;
+        interval: root.good && root.text.character-count < 20 ? 2s : 5s;
         running: root.here && !hit.has-hover;
         triggered => { root.here = false; }
     }
@@ -165,7 +166,7 @@ export component Notice inherits Rectangle {
         animate y { duration: 380ms; easing: Motion.spring; }
         accessible-role: AccessibleRole.text;
         accessible-label: root.text;
-        Image { x: 18 * u; width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/triangle-alert.svg"); colorize: #ffd60a; }
+        Image { x: 18 * u; width: 16 * u; height: 16 * u; source: root.good ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/triangle-alert.svg"); colorize: root.good ? white : #ffd60a; }
         words := Text {
             x: 44 * u;
             width: parent.width - 62 * u;

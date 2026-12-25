@@ -20,7 +20,6 @@ import { FallbackImage } from "components/fallback_image.slint";
 import { DelayedRenderer, VisibilityTransition } from "components/transition.slint";
 import { HorizontalNavBar, HorizontalNavButton, NavMenuPanel } from "components/horizontal_nav.slint";
 import { KeyCap, ShortcutComboView, ShortcutCombosView, ShortcutsGroup } from "components/shortcuts.slint";
-import { SharePrompt } from "components/share_prompt.slint";
 import { ColorInput, ColorPicker } from "components/color_input.slint";
 import { ColorUtils, ParsedColor, CursorSample, SavedGradient } from "components/color_utils.slint";
 import { SeeAllButton, MetaRow, MetaRowPlaceholder } from "components/meta_row.slint";
@@ -60,7 +59,7 @@ component GuideRow inherits Rectangle {
     in property <string> label;
     in property <string> keys;
 
-    height: 3.35 * root.unit;
+    height: 2.4 * root.unit;
     background: transparent;
 
     HorizontalLayout {
@@ -419,6 +418,8 @@ export component MainWindow inherits Window {
     in-out property <string> error-message: "";
     // Something the user asked for didn't work, on any of the pages.
     in-out property <string> notice: "";
+    // The same words, when they are good news.
+    in-out property <string> good-news: "";
 
     // Plugin system
     in-out property <[PluginAction]> plugin-actions: [];
@@ -1396,7 +1397,7 @@ export component MainWindow inherits Window {
 
                     Rectangle { horizontal-stretch: 1; background: transparent; }
                     Text {
-                        text: @tr("UPDATER_TITLE" => "A new version of Stremio is available");
+                        text: @tr("UPDATER_TITLE" => "A New Version of Stremio TV Is Available");
                         color: Theme.background;
                         font-size: root.ui-unit;
                         font-weight: 700;
@@ -2499,7 +2500,7 @@ export component MainWindow inherits Window {
                             x: 55 * account.u;
                             y: 9 * account.u;
                             width: parent.width - 64 * account.u;
-                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous user") : root.username;
+                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous User") : root.username;
                             color: white; font-family: Tv.text-font; font-size: 13 * account.u; font-weight: 600; overflow: elide;
                         }
                         Text {
@@ -2513,20 +2514,20 @@ export component MainWindow inherits Window {
                     MenuRow {
                         u: account.u;
                         icon: root.is-fullscreen ? @image-url("assets/images/icons/tv/minimize-2.svg") : @image-url("assets/images/icons/tv/maximize-2.svg");
-                        label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode");
+                        label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit Full Screen") : @tr("ENTER_FULLSCREEN" => "Enter Full Screen");
                         clicked => { root.profile-menu-open = false; root.toggle-fullscreen(); }
                     }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/settings.svg"); label: @tr("SETTINGS" => "Settings"); value: "Ctrl ,"; clicked => { root.profile-menu-open = false; root.tab-changed(4); } }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/puzzle.svg"); label: @tr("ADDONS" => "Addons"); clicked => { root.profile-menu-open = false; root.tab-changed(3); } }
                     MenuLine { u: account.u; }
-                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/link.svg"); label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet link"); clicked => { root.profile-menu-open = false; root.play-url-magnet-from-clipboard(); } }
+                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/link.svg"); label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet Link"); clicked => { root.profile-menu-open = false; root.play-url-magnet-from-clipboard(); } }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/circle-question-mark.svg"); label: @tr("HELP_FEEDBACK" => "Help & Feedback"); clicked => { root.profile-menu-open = false; root.open-external-url("https://stremio.zendesk.com/"); } }
                     if (!account.guest) : MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/user.svg"); label: @tr("USER_PANEL" => "User Panel"); clicked => { root.profile-menu-open = false; root.open-external-url("https://www.stremio.com/acc-settings"); } }
                     MenuLine { u: account.u; }
                     MenuRow {
                         u: account.u;
                         icon: @image-url("assets/images/icons/tv/log-out.svg");
-                        label: account.guest ? @tr("Log in / Sign up") : @tr("LOG_OUT" => "Log out");
+                        label: account.guest ? @tr("Log in / Sign up") : @tr("LOG_OUT" => "Log Out");
                         clicked => {
                             root.profile-menu-open = false;
                             if (account.guest) { root.username = ""; } else { root.logout(); }
@@ -2587,6 +2588,7 @@ export component MainWindow inherits Window {
             z: 1800;
             unit: root.ui-unit;
             text: root.notice;
+            good: root.notice == root.good-news;
             over => { root.notice = ""; }
         }
 
@@ -2720,8 +2722,8 @@ export component MainWindow inherits Window {
             unit: root.ui-unit;
             open: root.shortcuts-modal-open;
             title: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts");
-            dialog-width: 78 * root.ui-unit;
-            dialog-height: 48 * root.ui-unit;
+            dialog-width: 62 * root.ui-unit;
+            dialog-height: 51 * root.ui-unit;
             close-requested => {
                 root.shortcuts-modal-open = false;
                 app-shortcuts.focus();
@@ -2732,17 +2734,16 @@ export component MainWindow inherits Window {
                 horizontal-scrollbar-policy: always-off;
 
                 HorizontalLayout {
-                    width: parent.width;
-                    spacing: 4 * root.ui-unit;
-                    alignment: start;
+                    width: shortcuts-dialog.across - root.ui-unit;
+                    spacing: 3.5 * root.ui-unit;
 
                     VerticalLayout {
                         horizontal-stretch: 1;
                         spacing: 0px;
                         GuideSectionTitle { unit: root.ui-unit; text: @tr("SETTINGS_NAV_GENERAL" => "General"); }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate menus"); keys: "1 – 6"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"); keys: "0"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate history"); keys: "Backspace / Ctrl + Backspace"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"); keys: "Ctrl + F / 0"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate history"); keys: "Backspace / Alt + ← →"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Fullscreen"); keys: "F"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show shortcuts"); keys: "Ctrl + /"; }
                         GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad guide"); keys: "Ctrl + G"; }
@@ -2780,7 +2781,7 @@ export component MainWindow inherits Window {
             unit: root.ui-unit;
             open: root.gamepad-modal-open;
             title: @tr("GAMEPAD_CONTROLS_TITLE" => "Gamepad controls");
-            dialog-width: 72 * root.ui-unit;
+            dialog-width: 62 * root.ui-unit;
             dialog-height: 45 * root.ui-unit;
             close-requested => {
                 root.gamepad-modal-open = false;
@@ -2788,10 +2789,12 @@ export component MainWindow inherits Window {
             }
 
             VerticalLayout {
+                width: gamepad-dialog.across;
+                height: gamepad-dialog.room;
                 spacing: 2 * root.ui-unit;
 
                 Rectangle {
-                    height: 15 * root.ui-unit;
+                    height: 14 * root.ui-unit;
                     background: transparent;
 
                     controller := Rectangle {
@@ -2814,8 +2817,8 @@ export component MainWindow inherits Window {
                             border-radius: self.width / 2;
                             background: index == 0 ? Theme.accent : Theme.text-secondary;
                         }
-                        Rectangle { x: 9.5 * root.ui-unit; y: 7.5 * root.ui-unit; width: 3 * root.ui-unit; height: 3 * root.ui-unit; border-radius: self.width / 2; background: Theme.surface-light; }
-                        Rectangle { x: 14 * root.ui-unit; y: 7.5 * root.ui-unit; width: 3 * root.ui-unit; height: 3 * root.ui-unit; border-radius: self.width / 2; background: Theme.surface-light; }
+                        Rectangle { x: 9.5 * root.ui-unit; y: 7.5 * root.ui-unit; width: 3 * root.ui-unit; height: 3 * root.ui-unit; border-radius: self.width / 2; background: #ffffff40; }
+                        Rectangle { x: 14 * root.ui-unit; y: 7.5 * root.ui-unit; width: 3 * root.ui-unit; height: 3 * root.ui-unit; border-radius: self.width / 2; background: #ffffff40; }
                     }
                 }
 
@@ -2826,9 +2829,8 @@ export component MainWindow inherits Window {
                     mouse-drag-pan-enabled: true;
 
                     HorizontalLayout {
-                        width: parent.width;
-                        spacing: 4 * root.ui-unit;
-                        alignment: start;
+                        width: gamepad-dialog.across - root.ui-unit;
+                        spacing: 3.5 * root.ui-unit;
 
                         VerticalLayout {
                             horizontal-stretch: 1;
@@ -2864,13 +2866,13 @@ export component MainWindow inherits Window {
             z: 2000;
             unit: root.ui-unit;
             open: root.update-dialog-open;
-            title: @tr("UPDATER_TITLE" => "A new version of Stremio is available");
+            title: @tr("UPDATER_TITLE" => "A New Version of Stremio TV Is Available");
             dialog-width: 42 * root.ui-unit;
             dialog-height: 34 * root.ui-unit;
             actions: [
                 {
                     id: "later",
-                    label: @tr("BUTTON_UPDATE_LATTER" => "Not now"),
+                    label: @tr("BUTTON_UPDATE_LATTER" => "Not Now"),
                     icon: @image-url("assets/images/icons/close.svg"),
                     has-icon: false,
                     enabled: !root.update-installing,
@@ -2881,7 +2883,7 @@ export component MainWindow inherits Window {
                     label: root.update-installing
                         ? @tr("Updating…")
                         : (root.update-dialog-can-install
-                            ? @tr("UPDATER_INSTALL_BUTTON" => "Install now")
+                            ? @tr("UPDATER_INSTALL_BUTTON" => "Install Now")
                             : @tr("View on GitHub")),
                     icon: @image-url("assets/images/icons/download.svg"),
                     has-icon: true,
@@ -2908,7 +2910,7 @@ export component MainWindow inherits Window {
                 spacing: root.ui-unit;
 
                 Text {
-                    text: @tr("Stremio v{} is ready to install", root.update-dialog-version);
+                    text: @tr("Stremio TV {} is ready to install", root.update-dialog-version);
                     color: Theme.text-primary;
                     font-size: 1.15 * root.ui-unit;
                     font-weight: 700;
@@ -2936,7 +2938,7 @@ export component MainWindow inherits Window {
 
                 if (root.update-dialog-status-state != 0) : Text {
                     text: root.update-dialog-status-state == 1
-                        ? @tr("Downloading Stremio v{}…", root.update-dialog-version)
+                        ? @tr("Downloading Stremio TV {}…", root.update-dialog-version)
                         : (root.update-dialog-status-state == 2
                             ? @tr("Could not open the GitHub release page.")
                             : @tr("The update could not be downloaded or launched."));

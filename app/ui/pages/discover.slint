@@ -321,28 +321,28 @@ export component DiscoverPage inherits Page {
         }
     }
 
-    ModalDialog {
+    filters := ModalDialog {
         open: root.all-filters-open;
         unit: root.unit;
-        title: @tr("All filters");
+        title: @tr("All Filters");
         dialog-width: 42 * root.unit;
         dialog-height: 38 * root.unit;
         close-requested => { root.all-filters-open = false; }
 
         ScrollView {
-            width: parent.width;
-            height: parent.height;
-            viewport-width: parent.width;
+            width: filters.across;
+            height: filters.room;
+            viewport-width: self.width;
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
             VerticalLayout {
-                width: parent.width;
-                spacing: 0.5 * root.unit;
+                width: filters.across;
+                spacing: 0.3 * root.unit;
                 for option in root.available-extra-options : ButtonSurface {
-                    height: 3.25 * root.unit;
-                    border-radius: Theme.border-radius;
+                    height: 34 / 14 * root.unit;
+                    border-radius: 0.7 * root.unit;
                     background: option.selected
                         ? Theme.primary-accent
-                        : (self.has-hover ? Theme.overlay-hover : Theme.overlay-color);
+                        : (self.has-hover ? #ffffff24 : #ffffff0f);
                     accessible-name: option.extra-label + ": " + option.label;
                     clicked => {
                         root.extra-changed(option.extra-name, option.value);

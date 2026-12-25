@@ -122,7 +122,7 @@ export component LibraryPage inherits Page {
 
                 VerticalLayout { alignment: center; TvSegments {
                     u: u;
-                    labels: [@tr("ALL" => "All"), @tr("Movies" => "Movies"), @tr("TYPE_series" => "Series"), @tr("TYPE_other_PL" => "Others"), @tr("Local")];
+                    labels: [@tr("ALL" => "All"), @tr("Movies" => "Movies"), @tr("TYPE_series_PL" => "TV Shows"), @tr("TYPE_other_PL" => "Others"), @tr("Local")];
                     values: ["All", "Movies", "Series", "Others", "Local"];
                     value: root.active-type;
                     chosen(value) => { root.active-type = value; root.type-changed(value); }
@@ -206,7 +206,7 @@ export component LibraryPage inherits Page {
                 x: (parent.width - self.width) / 2;
                 width: 12 * root.unit;
                 unit: root.unit;
-                label: @tr("BUTTON_LOGIN" => "Log in");
+                label: @tr("BUTTON_LOGIN" => "Log In");
                 primary: true;
                 clicked => { root.request-login(); }
             }

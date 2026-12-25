@@ -607,7 +607,7 @@ fn project_community_addon(addon: CommunityAddon) -> crate::AddonItem {
     let types_label = if addon.resource_types.is_empty() {
         addon.categories.join(", ")
     } else {
-        addon.resource_types.join(", ")
+        crate::models::addons::kinds_label(&addon.resource_types)
     };
     let score = addon.recent_stars.map_or_else(
         || {

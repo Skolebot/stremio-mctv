@@ -32,23 +32,23 @@ export component SelectField inherits Rectangle {
     pure function translate-option(val: string) -> string {
         return val == "All" ? @tr("ALL" => "All") :
                val == "Movies" ? @tr("Movies" => "Movies") :
-               val == "Series" ? @tr("TYPE_series" => "Series") :
+               val == "Series" ? @tr("TYPE_series_PL" => "TV Shows") :
                val == "Others" ? @tr("TYPE_other_PL" => "Others") :
-               val == "Movie" ? @tr("TYPE_movie" => "Movie") :
-               val == "Channel" ? @tr("TYPE_channel" => "Channel") :
-               val == "TV channel" ? @tr("TYPE_tv" => "TV channel") :
+               val == "Movie" ? @tr("TYPE_movie_PL" => "Movies") :
+               val == "Channel" ? @tr("TYPE_channel_PL" => "Channels") :
+               val == "TV channel" ? @tr("TYPE_tv_PL" => "TV Channels") :
                val == "Other" ? @tr("TYPE_other" => "Other") :
-               val == "Last Watched" ? @tr("SORT_LASTWATCHED" => "Last watched") :
+               val == "Last Watched" ? @tr("SORT_LASTWATCHED" => "Last Watched") :
                val == "A–Z" ? @tr("SORT_NAME" => "A–Z") :
                val == "A-Z" ? @tr("SORT_NAME" => "A–Z") :
                val == "Z–A" ? @tr("SORT_NAMEREVERSE" => "Z–A") :
                val == "Z-a" ? @tr("SORT_NAMEREVERSE" => "Z–A") :
-               val == "Most Watched" ? @tr("SORT_TIMESWATCHED" => "Most watched") :
+               val == "Most Watched" ? @tr("SORT_TIMESWATCHED" => "Most Watched") :
                val == "Watched" ? @tr("SORT_WATCHED" => "Watched") :
-               val == "Not Watched" ? @tr("SORT_NOTWATCHED" => "Not watched") :
+               val == "Not Watched" ? @tr("SORT_NOTWATCHED" => "Not Watched") :
                val == "Type" ? @tr("TYPE" => "Type") :
                val == "Catalog" ? @tr("CATALOG" => "Catalog") :
-               val == "Genre" ? @tr("GENRE" => "Genre") :
+               val == "Genre" ? @tr("GENRE_ALL" => "All Genres") :
                val == "Select" ? @tr("SELECT" => "Select") :
                val == "Popular" ? @tr("CATALOG_com_linvo_cinemeta_top" => "Popular") :
                val == "Featured" ? @tr("CATALOG_com_linvo_cinemeta_imdbRating" => "Featured") :

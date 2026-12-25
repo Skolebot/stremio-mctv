@@ -38,6 +38,8 @@ component PlayerIconButton inherits IconAction {
 component Capsule inherits Rectangle {
     border-radius: self.height / 2;
     background: Tv.glass-dark;
+    // (A click between the buttons, or on one that's off, isn't one on the film.)
+    TouchArea { }
 }
 
 component JumpButton inherits RoundButton {
@@ -821,14 +823,14 @@ export component PlayerPage inherits Rectangle {
         y: clamp(self.up ? root.context-menu-y - self.height : root.context-menu-y, 10 * Tv.p, max(10 * Tv.p, root.height - self.height - 10 * Tv.p));
         width: 230 * Tv.p;
         MenuRow { u: Tv.p; icon: root.paused ? @image-url("../assets/images/icons/tv/play.svg") : @image-url("../assets/images/icons/tv/pause.svg"); label: root.paused ? @tr("PLAYER_PLAY" => "Play") : @tr("PLAYER_PAUSE" => "Pause"); clicked => { root.show-context-menu = false; root.toggle-pause(); } }
-        MenuRow { u: Tv.p; icon: root.fullscreen ? @image-url("../assets/images/icons/tv/minimize-2.svg") : @image-url("../assets/images/icons/tv/maximize-2.svg"); label: root.fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode"); clicked => { root.show-context-menu = false; root.toggle-fullscreen(); } }
+        MenuRow { u: Tv.p; icon: root.fullscreen ? @image-url("../assets/images/icons/tv/minimize-2.svg") : @image-url("../assets/images/icons/tv/maximize-2.svg"); label: root.fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit Full Screen") : @tr("ENTER_FULLSCREEN" => "Enter Full Screen"); clicked => { root.show-context-menu = false; root.toggle-fullscreen(); } }
         MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/picture-in-picture-2.svg"); label: @tr("Picture in Picture"); clicked => { root.show-context-menu = false; root.toggle-pip(); } }
         MenuLine { u: Tv.p; }
-        MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/link.svg"); label: @tr("CTX_COPY_STREAM_LINK" => "Copy stream link"); clicked => { root.show-context-menu = false; root.copy-stream-link(); } }
-        if (root.download-speed != "") : MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/copy.svg"); label: @tr("Copy magnet link"); clicked => { root.show-context-menu = false; root.copy-magnet-link(); } }
-        MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/download.svg"); label: @tr("CTX_DOWNLOAD_VIDEO" => "Download this video"); clicked => { root.show-context-menu = false; root.download-video(); } }
+        MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/link.svg"); label: @tr("CTX_COPY_STREAM_LINK" => "Copy Stream Link"); clicked => { root.show-context-menu = false; root.copy-stream-link(); } }
+        if (root.download-speed != "") : MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/copy.svg"); label: @tr("Copy Magnet Link"); clicked => { root.show-context-menu = false; root.copy-magnet-link(); } }
+        MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/download.svg"); label: @tr("CTX_DOWNLOAD_VIDEO" => "Download Video"); clicked => { root.show-context-menu = false; root.download-video(); } }
         MenuLine { u: Tv.p; }
-        MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/info.svg"); label: @tr("Playback information"); clicked => { root.show-context-menu = false; root.controls-visible = true; root.only-menu("stats"); } }
+        MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/info.svg"); label: @tr("Playback Information"); clicked => { root.show-context-menu = false; root.controls-visible = true; root.only-menu("stats"); } }
     }
 
     // Match the web player: buffering is a transparent, pulsing Stremio mark.
@@ -893,7 +895,7 @@ export component PlayerPage inherits Rectangle {
                 }
                 PlayerIconButton {
                     icon-source: root.fullscreen ? @image-url("../assets/images/icons/tv/minimize-2.svg") : @image-url("../assets/images/icons/tv/maximize-2.svg");
-                    tooltip: @tr("CTX_FULLSCREEN" => "Fullscreen") + " (F)";
+                    tooltip: @tr("CTX_FULLSCREEN" => "Full Screen") + " (F)";
                     clicked => { toggle-fullscreen(); }
                 }
             }
@@ -1271,7 +1273,7 @@ export component PlayerPage inherits Rectangle {
                 }
                 PlayerIconButton {
                     icon-source: @image-url("../assets/images/icons/tv/info.svg");
-                    tooltip: @tr("Playback information");
+                    tooltip: @tr("Playback Information");
                     active: show-stats-menu;
                     clicked => { root.only-menu(show-stats-menu ? "" : "stats"); }
                 }
@@ -1458,18 +1460,18 @@ export component PlayerPage inherits Rectangle {
 
         if (options-menu.page == 0) : VerticalLayout {
             if (available-streams.length > 1) : MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/list-video.svg"); label: @tr("Other Sources"); value: available-streams.length; arrow: true; clicked => { options-menu.page = 1; } }
-            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/hourglass.svg"); label: @tr("Sleep timer"); value: sleep-timer-label == "" ? @tr("NAVIGATION_OFF" => "Off") : sleep-timer-label; arrow: true; clicked => { options-menu.page = 2; } }
+            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/hourglass.svg"); label: @tr("Sleep Timer"); value: sleep-timer-label == "" ? @tr("NAVIGATION_OFF" => "Off") : sleep-timer-label; arrow: true; clicked => { options-menu.page = 2; } }
             MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/rotate-cw.svg"); label: @tr("Repeat a Part"); value: ab-loop-a >= 0 && ab-loop-b >= 0 ? @tr("NAVIGATION_ON" => "On") : @tr("NAVIGATION_OFF" => "Off"); arrow: true; clicked => { options-menu.page = 3; } }
-            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/zap.svg"); label: "HDR"; value: hdr-mode == 0 ? @tr("Auto") : (hdr-mode == 1 ? @tr("Passthrough") : (hdr-mode == 2 ? @tr("Tone map") : @tr("Disabled"))); clicked => { root.cycle-hdr-mode(); } }
+            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/zap.svg"); label: "HDR"; value: hdr-mode == 0 ? @tr("Auto") : (hdr-mode == 1 ? @tr("Passthrough") : (hdr-mode == 2 ? @tr("Tone Map") : @tr("Disabled"))); clicked => { root.cycle-hdr-mode(); } }
             MenuLine { u: Tv.p; }
             MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/film.svg"); label: @tr("Save This Picture"); clicked => { root.capture-frame(); options-menu.done(); } }
             if (last-capture-path != "") : MenuRow { u: Tv.p; label: @tr("Show the Saved Picture"); clicked => { root.reveal-last-capture(); options-menu.done(); } }
-            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/download.svg"); label: @tr("CTX_DOWNLOAD_VIDEO" => "Download video"); clicked => { download-video(); options-menu.done(); } }
-            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/captions.svg"); label: @tr("CTX_DOWNLOAD_SUBS" => "Download subtitles"); clicked => { download-subs(); options-menu.done(); } }
+            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/download.svg"); label: @tr("CTX_DOWNLOAD_VIDEO" => "Download Video"); clicked => { download-video(); options-menu.done(); } }
+            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/captions.svg"); label: @tr("CTX_DOWNLOAD_SUBS" => "Download Subtitles"); clicked => { download-subs(); options-menu.done(); } }
             MenuLine { u: Tv.p; }
-            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/link.svg"); label: @tr("CTX_COPY_STREAM_LINK" => "Copy stream link"); clicked => { copy-stream-link(); options-menu.done(); } }
-            if (download-speed != "") : MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/copy.svg"); label: @tr("CTX_COPY_MAGNET_LINK" => "Copy magnet link"); clicked => { copy-magnet-link(); options-menu.done(); } }
-            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/square-arrow-out-up-right.svg"); label: @tr("PLAYER_PLAY_IN" => "Play in external player"); clicked => { open-external-player(); options-menu.done(); } }
+            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/link.svg"); label: @tr("CTX_COPY_STREAM_LINK" => "Copy Stream Link"); clicked => { copy-stream-link(); options-menu.done(); } }
+            if (download-speed != "") : MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/copy.svg"); label: @tr("CTX_COPY_MAGNET_LINK" => "Copy Magnet Link"); clicked => { copy-magnet-link(); options-menu.done(); } }
+            MenuRow { u: Tv.p; icon: @image-url("../assets/images/icons/tv/square-arrow-out-up-right.svg"); label: @tr("PLAYER_PLAY_IN" => "Play in External Player"); clicked => { open-external-player(); options-menu.done(); } }
         }
 
         if (options-menu.page == 1) : VerticalLayout {
@@ -1497,13 +1499,13 @@ export component PlayerPage inherits Rectangle {
         }
 
         if (options-menu.page == 2) : VerticalLayout {
-            MenuRow { u: Tv.p; back: true; label: @tr("Sleep timer"); value: sleep-timer-label; clicked => { options-menu.page = 0; } }
+            MenuRow { u: Tv.p; back: true; label: @tr("Sleep Timer"); value: sleep-timer-label; clicked => { options-menu.page = 0; } }
             MenuLine { u: Tv.p; }
             MenuRow { u: Tv.p; label: @tr("NAVIGATION_OFF" => "Off"); checked: sleep-timer-label == ""; clicked => { root.set-sleep-timer(0); } }
             for minutes in [15, 30, 45, 60, 120, 180, 240, 360] : MenuRow { u: Tv.p; label: minutes < 60 ? @tr("{} minutes", minutes) : minutes == 60 ? @tr("1 hour") : @tr("{} hours", minutes / 60); clicked => { root.set-sleep-timer(minutes); options-menu.page = 0; } }
             MenuLine { u: Tv.p; }
-            MenuRow { u: Tv.p; label: is-series ? @tr("End of current episode") : @tr("End of the movie"); clicked => { root.set-sleep-timer(-1); options-menu.page = 0; } }
-            if (is-series) : MenuRow { u: Tv.p; label: @tr("End of next episode"); clicked => { root.set-sleep-timer(-2); options-menu.page = 0; } }
+            MenuRow { u: Tv.p; label: is-series ? @tr("End of This Episode") : @tr("End of the Movie"); clicked => { root.set-sleep-timer(-1); options-menu.page = 0; } }
+            if (is-series) : MenuRow { u: Tv.p; label: @tr("End of the Next Episode"); clicked => { root.set-sleep-timer(-2); options-menu.page = 0; } }
         }
 
         if (options-menu.page == 3) : VerticalLayout {
@@ -1697,7 +1699,7 @@ export component PlayerPage inherits Rectangle {
         y: parent.height - self.height - 106 * Tv.p;
         width: 330 * Tv.p;
         z: 180;
-        HorizontalLayout { padding-left: 11 * Tv.p; MenuHead { u: Tv.p; text: @tr("Playback information"); } }
+        HorizontalLayout { padding-left: 11 * Tv.p; MenuHead { u: Tv.p; text: @tr("Playback Information"); } }
         FactRow { label: @tr("Picture"); value: video-format; }
         FactRow { label: @tr("Sound"); value: audio-format; }
         FactRow { label: @tr("File"); value: file-format; }

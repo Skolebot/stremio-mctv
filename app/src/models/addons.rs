@@ -97,29 +97,24 @@ fn hash_addon(fingerprint: &mut Fingerprint, descriptor: &Descriptor, installed:
 }
 
 fn addon_types_label(descriptor: &Descriptor) -> String {
-    let types = &descriptor.manifest.types;
-    match types.as_slice() {
+    kinds_label(&descriptor.manifest.types)
+}
+
+/// "Movies, TV Shows & Anime"
+pub(crate) fn kinds_label(kinds: &[String]) -> String {
+    let labels = kinds.iter().map(|kind| title_case_type(kind)).collect::<Vec<_>>();
+    match labels.as_slice() {
         [] => "Other".to_owned(),
-        [only] => title_case_type(only),
-        many => {
-            let labels = many
-                .iter()
-                .map(|value| title_case_type(value))
-                .collect::<Vec<_>>();
-            format!(
-                "{} & {}",
-                labels[..labels.len() - 1].join(", "),
-                labels.last().unwrap()
-            )
-        }
+        [only] => only.clone(),
+        [others @ .., last] => format!("{} & {last}", others.join(", ")),
     }
 }
 
 fn title_case_type(value: &str) -> String {
     match value {
-        "movie" => "Movie".to_owned(),
-        "series" => "Series".to_owned(),
-        "channel" | "tv" => "TV Channel".to_owned(),
+        "movie" => "Movies".to_owned(),
+        "series" => "TV Shows".to_owned(),
+        "channel" | "tv" => "TV Channels".to_owned(),
         "anime" => "Anime".to_owned(),
         other => {
             let mut result = other.to_owned();
@@ -145,7 +140,7 @@ fn project_addon(descriptor: &Descriptor, installed: bool) -> AddonItem {
     AddonItem {
         id: descriptor.manifest.id.as_str().into(),
         name: descriptor.manifest.name.as_str().into(),
-        version: format!("v.{}", descriptor.manifest.version).into(),
+        version: descriptor.manifest.version.to_string().into(),
         description: descriptor
             .manifest
             .description
@@ -500,12 +495,30 @@ pub fn setup(
         }
     });
 
-    ui.on_share_addon(|transport_url| {
-        match arboard::Clipboard::new()
-            .and_then(|mut clipboard| clipboard.set_text(transport_url.to_string()))
-        {
-            Ok(()) => tracing::info!("addon link copied to clipboard"),
-            Err(error) => tracing::error!(%error, "failed to copy addon link"),
+    ui.on_share_addon({
+        let ui_weak = ui_weak.clone();
+        move |transport_url| {
+            let copied = arboard::Clipboard::new()
+                .and_then(|mut clipboard| clipboard.set_text(transport_url.to_string()));
+            let Some(ui) = ui_weak.upgrade() else { return };
+            match copied {
+                Ok(()) => {
+                    tracing::info!("addon link copied to clipboard");
+                    // (An add-on that was set up has its settings in its link, keys and all.)
+                    crate::callbacks::good_news(
+                        &ui,
+                        if transport_url.len() > 90 {
+                            "Link copied. It holds this addon’s settings, maybe a key too: only give it to someone you trust."
+                        } else {
+                            "Link copied"
+                        },
+                    );
+                }
+                Err(error) => {
+                    tracing::error!(%error, "failed to copy addon link");
+                    ui.set_notice("The link couldn’t be copied".into());
+                }
+            }
         }
     });
 

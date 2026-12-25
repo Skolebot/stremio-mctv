@@ -102,7 +102,46 @@ fn translation_paths(translations_src_dir: &Path) -> std::io::Result<Vec<PathBuf
     Ok(paths)
 }
 
+/// The words of the look with a key of Stremio's: `@tr("KEY" => "Words")`. They
+/// needn't be the same as Stremio's own to be found in the other languages.
+fn words_with_keys(directory: &Path, found: &mut BTreeMap<String, BTreeSet<String>>) -> std::io::Result<()> {
+    fn quoted(text: &str) -> Option<(String, &str)> {
+        let mut said = String::new();
+        let mut letters = text.strip_prefix('"')?.char_indices();
+        while let Some((at, letter)) = letters.next() {
+            match letter {
+                '"' => return Some((said, &text[at + 2..])),
+                '\\' => said.push(match letters.next()?.1 {
+                    'n' => '\n',
+                    't' => '\t',
+                    other => other,
+                }),
+                other => said.push(other),
+            }
+        }
+        None
+    }
+    for entry in std::fs::read_dir(directory)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            words_with_keys(&path, found)?;
+        } else if path.extension().is_some_and(|extension| extension == "slint") {
+            let text = std::fs::read_to_string(&path)?;
+            for call in text.split("@tr(").skip(1) {
+                let Some((key, rest)) = quoted(call) else { continue };
+                let Some(rest) = rest.trim_start().strip_prefix("=>") else { continue };
+                if let Some((words, _)) = quoted(rest.trim_start()) {
+                    found.entry(key).or_default().insert(words);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 fn generate_po_files(translations_src_dir: &Path, output_dir: &Path) -> std::io::Result<()> {
+    let mut words = BTreeMap::new();
+    words_with_keys(Path::new("ui"), &mut words)?;
     let en_map = read_json_translation(&translations_src_dir.join("en-US.json"))?;
 
     let mut english_counts = BTreeMap::new();
@@ -145,9 +184,17 @@ fn generate_po_files(translations_src_dir: &Path, output_dir: &Path) -> std::io:
             let escaped_key = escape_po_string(key);
             let escaped_english = escape_po_string(&english);
             let escaped_translation = escape_po_string(&translation);
-            po_content.push_str(&format!(
-                "msgctxt \"{escaped_key}\"\nmsgid \"{escaped_english}\"\nmsgstr \"{escaped_translation}\"\n\n"
-            ));
+            for used in words.get(key).into_iter().flatten() {
+                if used.matches("{}").count() != translation.matches("{}").count() {
+                    continue;
+                }
+                let escaped_used = escape_po_string(used);
+                // In English the look has the last word.
+                let said = if locale.starts_with("en") { &escaped_used } else { &escaped_translation };
+                po_content.push_str(&format!(
+                    "msgctxt \"{escaped_key}\"\nmsgid \"{escaped_used}\"\nmsgstr \"{said}\"\n\n"
+                ));
+            }
 
             if !duplicate_english.contains(&english) && written_plain_msgids.insert(english) {
                 po_content.push_str(&format!(
@@ -175,8 +222,8 @@ fn embed_windows_resources() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=assets/app.ico");
     let mut resources = winres::WindowsResource::new();
     resources.set_icon_with_id("assets/app.ico", "MAINICON");
-    resources.set("FileDescription", "Stremio");
-    resources.set("ProductName", "Stremio");
+    resources.set("FileDescription", "Stremio TV");
+    resources.set("ProductName", "Stremio TV");
     resources.set("OriginalFilename", "stremio-native.exe");
     resources.compile()?;
     Ok(())

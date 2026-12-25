@@ -5,55 +5,13 @@ import { SkeletonBlock } from "feedback.slint";
 // logo, information, and action-column geometry to avoid layout shift.
 export component AddonCardPlaceholder inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
-
-    private property <length> card-padding: 1.5 * root.unit;
-    private property <length> logo-size: 8 * root.unit;
-    private property <length> actions-width: 17 * root.unit;
-
-    height: 11 * root.unit;
-    border-radius: Theme.border-radius;
-    background: Theme.overlay-color;
-
-    SkeletonBlock {
-        x: root.card-padding;
-        y: root.card-padding;
-        width: root.logo-size;
-        height: root.logo-size;
-        radius: self.width / 2;
-    }
-
-    VerticalLayout {
-        x: root.card-padding + root.logo-size + 1.5 * root.unit;
-        y: root.card-padding;
-        width: max(0px, root.width - self.x - root.actions-width - 3 * root.unit);
-        height: root.height - 2 * root.card-padding;
-        spacing: 0.5 * root.unit;
-        alignment: center;
-
-        SkeletonBlock { width: parent.width * 0.4; height: 1.3 * root.unit; }
-        SkeletonBlock { width: parent.width * 0.6; height: 1.3 * root.unit; }
-        SkeletonBlock { width: parent.width * 0.8; height: 1.3 * root.unit; }
-    }
-
-    actions := Rectangle {
-        x: root.width - root.card-padding - root.actions-width;
-        y: root.card-padding;
-        width: root.actions-width;
-        height: root.height - 2 * root.card-padding;
-        background: transparent;
-
-        SkeletonBlock {
-            width: parent.width;
-            height: 3.5 * root.unit;
-            radius: self.height / 2;
-        }
-        SkeletonBlock {
-            y: 4.5 * root.unit;
-            width: parent.width;
-            height: 3.5 * root.unit;
-            radius: self.height / 2;
-        }
-    }
+    private property <length> u: root.unit / 14;
+    height: 66 * u;
+    border-radius: 14 * u;
+    background: #ffffff0f;
+    SkeletonBlock { x: 18 * u; width: 42 * u; height: 42 * u; radius: 10 * u; }
+    SkeletonBlock { x: 74 * u; y: 18 * u; width: 150 * u; height: 12 * u; }
+    SkeletonBlock { x: 74 * u; y: 38 * u; width: min(320 * u, parent.width - 200 * u); height: 10 * u; }
 }
 
 // Calendar loading keeps the final seven-column month geometry visible.

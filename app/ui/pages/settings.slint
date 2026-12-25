@@ -516,7 +516,7 @@ export component SettingsPage inherits Page {
                                 Text {
                                     text: root.authenticated
                                         ? root.user-email
-                                        : @tr("ANONYMOUS_USER" => "Anonymous user");
+                                        : @tr("ANONYMOUS_USER" => "Anonymous User");
                                     color: Theme.text-primary;
                                     font-size: 1.05 * root.unit;
                                     font-weight: 600;
@@ -529,8 +529,8 @@ export component SettingsPage inherits Page {
                                     unit: root.unit;
                                     outlined: true;
                                     label: root.authenticated
-                                        ? @tr("LOG_OUT" => "Log out")
-                                        : @tr("LOG_IN_SIGN_UP" => "Log in / Sign up");
+                                        ? @tr("LOG_OUT" => "Log Out")
+                                        : @tr("LOG_IN_SIGN_UP" => "Log In / Sign Up");
                                     clicked => {
                                         if (root.authenticated) {
                                             root.logout();
@@ -560,7 +560,7 @@ export component SettingsPage inherits Page {
                             width: 16 * root.unit;
                             unit: root.unit;
                             label: root.trakt-authenticated
-                                ? @tr("LOG_OUT" => "Log out")
+                                ? @tr("LOG_OUT" => "Log Out")
                                 : @tr("SETTINGS_TRAKT_AUTHENTICATE" => "Authenticate");
                             outlined: true;
                             enabled: root.authenticated;
@@ -1580,7 +1580,7 @@ export component SettingsPage inherits Page {
                         Text { x: root.unit; height: 2.6 * root.unit; vertical-alignment: bottom; text: @tr("Navigation"); color: Tv.second; font-size: 11.5 / 14 * root.unit; font-weight: 600; }
                         for shortcut in [
                             { label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate Between Menus"), value: "1 – 6" },
-                            { label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"), value: "0" },
+                            { label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"), value: "Ctrl + F" },
                             { label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate History"), value: "Backspace" },
                             { label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Toggle Fullscreen"), value: "F" },
                             { label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show Shortcuts"), value: "Ctrl + /" },

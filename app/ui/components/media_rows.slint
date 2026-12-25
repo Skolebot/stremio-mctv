@@ -348,7 +348,7 @@ export component EpisodeRow inherits Rectangle {
                     height: parent.height;
                     border-radius: 0.3 * root.unit;
                     background: Theme.tertiary-accent;
-                    accessible-name: @tr("CTX_MARK_UNWATCHED" => "Mark as unwatched");
+                    accessible-name: @tr("CTX_MARK_UNWATCHED" => "Mark as Unwatched");
                     clicked => { root.toggle-watched(); }
 
                     HorizontalLayout {
@@ -421,14 +421,14 @@ export component EpisodeRow inherits Rectangle {
             }
             MenuItem {
                 title: root.watched
-                    ? @tr("CTX_MARK_NON_WATCHED" => "Mark as unwatched")
-                    : @tr("CTX_MARK_WATCHED" => "Mark as watched");
+                    ? @tr("CTX_MARK_NON_WATCHED" => "Mark as Unwatched")
+                    : @tr("CTX_MARK_WATCHED" => "Mark as Watched");
                 activated => { root.toggle-watched(); }
             }
             MenuItem {
                 title: root.season-watched
-                    ? @tr("CTX_UNMARK_REST" => "Mark rest as unwatched")
-                    : @tr("CTX_MARK_REST" => "Mark rest as watched");
+                    ? @tr("CTX_UNMARK_REST" => "Mark Rest as Unwatched")
+                    : @tr("CTX_MARK_REST" => "Mark Rest as Watched");
                 activated => { root.toggle-season-watched(); }
             }
         }

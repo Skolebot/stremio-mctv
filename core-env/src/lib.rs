@@ -377,12 +377,19 @@ async fn rehydrate_profile_from_vault(
     };
     let reference = vault_reference(profile_id)?;
     if key.as_str() == Some(AUTH_VAULT_SENTINEL) {
-        let secret = credential_store()
-            .get(&reference)
-            .await
-            .map_err(|error| credential_error("read profile credential", error))?;
-        *key = serde_json::from_slice(secret.expose())
-            .map_err(|error| EnvError::Serde(error.to_string()))?;
+        let kept = match credential_store().get(&reference).await {
+            Ok(secret) => serde_json::from_slice(secret.expose()).ok(),
+            Err(credential_store::CredentialError::Missing) => None,
+            Err(error) => return Err(credential_error("read profile credential", error)),
+        };
+        if let Some(kept) = kept {
+            *key = kept;
+        } else {
+            // Something cleared the system's passwords. The profile opens signed out,
+            // with all else it has: with an error here nobody got in any more.
+            tracing::warn!("the saved sign-in is gone: the profile opens signed out");
+            raw["auth"] = serde_json::Value::Null;
+        }
         return Ok(());
     }
 

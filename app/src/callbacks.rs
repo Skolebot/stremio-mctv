@@ -23,6 +23,12 @@ use stremio_core::{
     },
 };
 
+/// Says that something went well, as a small message over the page.
+pub(crate) fn good_news(ui: &MainWindow, words: &str) {
+    ui.set_good_news(words.into());
+    ui.set_notice(words.into());
+}
+
 pub fn setup_ui_callbacks(
     ui: &MainWindow,
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,

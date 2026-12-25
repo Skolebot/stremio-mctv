@@ -114,41 +114,50 @@ export component SearchBar inherits Rectangle {
 
     public function focus-input() { search-input.focus-input(); }
 
-    height: 30 / 14 * root.unit;
+    private property <length> u: root.unit / 14;
+    height: 30 * u;
     border-radius: root.height / 2;
-    border-width: Theme.focus-outline-size;
-    border-color: root.has-focus ? Theme.primary-foreground : transparent;
-    background: Theme.overlay-color;
+    background: root.has-focus || area.has-hover ? #ffffff24 : #ffffff17;
+    animate background { duration: 140ms; }
 
-    TouchArea {
+    Rectangle {
+        x: -3 * u;
+        y: -3 * u;
+        width: parent.width + 6 * u;
+        height: parent.height + 6 * u;
+        border-radius: self.height / 2;
+        border-width: 3 * u;
+        border-color: Theme.primary-accent.with-alpha(0.55);
+        opacity: root.has-focus ? 1 : 0;
+        transform-scale: root.has-focus ? 1 : 1.06;
+        animate opacity, transform-scale { duration: 220ms; easing: ease-out; }
+    }
+
+    Image {
+        x: 10 * u;
+        width: 15 * u;
+        height: 15 * u;
+        source: @image-url("../assets/images/icons/tv/search.svg");
+        colorize: #ebebf599;
+    }
+
+    area := TouchArea {
         enabled: root.enabled;
         mouse-cursor: MouseCursor.text;
         clicked => { search-input.focus-input(); }
     }
 
     search-input := StremioTextInput {
-        x: 1.5 * root.unit;
-        width: parent.width - 5 * root.unit;
+        x: 31 * u;
+        width: parent.width - 42 * u;
         height: parent.height;
         text <=> root.text;
         placeholder-text: root.title;
         enabled: root.enabled;
-        font-size: root.unit;
+        font-size: 13 * u;
         edited => { root.edited(); }
         accepted => { root.accepted(); }
     }
-
-    Image {
-        x: parent.width - 3 * root.unit;
-        y: (parent.height - self.height) / 2;
-        width: 1.5 * root.unit;
-        height: 1.5 * root.unit;
-        source: @image-url("../assets/images/icons/search.svg");
-        colorize: Theme.primary-foreground;
-        opacity: 0.6;
-        image-fit: contain;
-    }
-
 }
 
 // Exact reusable search field used by the official horizontal navigation bar.

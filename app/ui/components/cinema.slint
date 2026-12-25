@@ -615,7 +615,7 @@ export component TvBanner inherits Rectangle {
                 width: 34 * v;
                 height: 34 * v;
                 icon: root.now.in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
-                accessible-name: root.now.in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
+                accessible-name: root.now.in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to Library");
                 clicked => { root.toggle-library(root.now.id, root.now.media-type); }
             }
         }

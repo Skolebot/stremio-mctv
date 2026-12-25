@@ -1,7 +1,7 @@
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { Tv, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
-import { MenuHead, MenuLine, MenuRow } from "../components/menu.slint";
+import { MenuHead, MenuLine, MenuPanel, MenuRow } from "../components/menu.slint";
 import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { Motion, Lift } from "../components/motion.slint";
@@ -10,9 +10,8 @@ import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { SelectField, SeasonSelectField } from "../components/select.slint";
 import { SearchBar } from "../components/text_input.slint";
 import { ToggleSwitch } from "../components/toggle.slint";
-import { ModalDialog, ContextMenuSurface, ContextMenuOption } from "../components/overlays.slint";
+import { ContextMenuSurface, ContextMenuOption } from "../components/overlays.slint";
 import { NumberInput } from "../components/number_input.slint";
-import { SharePrompt } from "../components/share_prompt.slint";
 
 export struct StreamLink {
     id: string,
@@ -585,7 +584,7 @@ export component DetailsPage inherits Rectangle {
                     RoundButton {
                         u: root.u; width: 40 * u; height: 40 * u;
                         icon: root.is-in-library ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
-                        accessible-name: root.is-in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to library");
+                        accessible-name: root.is-in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to Library");
                         clicked => { root.toggle-library(); }
                     }
                 }
@@ -784,8 +783,8 @@ export component DetailsPage inherits Rectangle {
         x: parent.width - self.width - 104 * u; y: 13 * u; z: 40;
         width: self.preferred-width; height: 36 * u;
         spacing: 10 * u;
-        if (!root.is-series) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: @tr("Mark as watched"); clicked => { root.toggle-watched(); } }
-        RoundButton { u: root.u; width: 36 * u; icon: @image-url("../assets/images/icons/share.svg"); accessible-name: @tr("SHARE" => "Share"); clicked => { root.share-modal-open = true; } }
+        if (!root.is-series) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: root.is-watched ? @tr("Mark as Unwatched") : @tr("Mark as Watched"); clicked => { root.toggle-watched(); } }
+        RoundButton { u: root.u; width: 36 * u; icon: @image-url("../assets/images/icons/share.svg"); accessible-name: @tr("SHARE" => "Share"); clicked => { root.share-modal-open = !root.share-modal-open; } }
     }
 
     // ---- the sources, in a panel that slides in from the right
@@ -973,7 +972,7 @@ export component DetailsPage inherits Rectangle {
             }
             ContextMenuOption {
                 unit: root.unit;
-                label: @tr("CTX_COPY_STREAM_LINK" => "Copy stream link");
+                label: @tr("CTX_COPY_STREAM_LINK" => "Copy Stream Link");
                 show-icon: true;
                 icon-source: @image-url("../assets/images/icons/link.svg");
                 clicked => {
@@ -983,7 +982,7 @@ export component DetailsPage inherits Rectangle {
             }
             ContextMenuOption {
                 unit: root.unit;
-                label: @tr("CTX_COPY_MAGNET_LINK" => "Copy magnet link");
+                label: @tr("CTX_COPY_MAGNET_LINK" => "Copy Magnet Link");
                 show-icon: true;
                 icon-source: @image-url("../assets/images/icons/magnet-link.svg");
                 clicked => {
@@ -1004,24 +1003,39 @@ export component DetailsPage inherits Rectangle {
         }
     }
 
-    ModalDialog {
-        width: 100%;
-        height: 100%;
-        z: 2000;
-        unit: root.unit;
-        open: root.share-modal-open;
-        title: @tr("SHARE" => "Share");
-        dialog-width: 36 * root.unit;
-        dialog-height: 17 * root.unit;
-        close-requested => { root.share-modal-open = false; }
-
-        SharePrompt {
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            unit: root.unit;
-            url: root.share-url;
-            copy-requested(url) => { root.share-copy(url); }
-            share-requested(platform, url) => { root.share-social(platform, url); }
+    // Sharing, as a menu under its button.
+    if (root.share-modal-open) : TouchArea { z: 60; clicked => { root.share-modal-open = false; } scroll-event => { return accept; } }
+    if (root.share-modal-open) : MenuPanel {
+        z: 61;
+        u: root.u;
+        width: 196 * u;
+        x: parent.width - self.width - 104 * u;
+        y: 56 * u;
+        from-x: self.width - 18 * u;
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/link.svg");
+            label: @tr("Copy Link");
+            clicked => { root.share-modal-open = false; root.share-copy(root.share-url); }
+        }
+        MenuLine { u: root.u; }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/reddit.svg");
+            label: @tr("Post on Reddit");
+            clicked => { root.share-modal-open = false; root.share-social("reddit", root.share-url); }
+        }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/x.svg");
+            label: @tr("Post on X");
+            clicked => { root.share-modal-open = false; root.share-social("x", root.share-url); }
+        }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/facebook.svg");
+            label: @tr("Share on Facebook");
+            clicked => { root.share-modal-open = false; root.share-social("facebook", root.share-url); }
         }
     }
 

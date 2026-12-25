@@ -5,21 +5,19 @@ export component KeyCap inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
     in property <string> label;
 
-    width: max(2.5 * root.unit, key-label.preferred-width + 2 * root.unit);
-    height: 2.5 * root.unit;
-    border-radius: 0.25 * root.unit;
-    background: Theme.overlay-color;
-    drop-shadow-offset-y: 4px;
-    drop-shadow-blur: 0px;
-    drop-shadow-color: Theme.surface-light.with-alpha(0.1);
+    // As the keys look in a Mac's menus and help: flat, small and quiet.
+    width: max(26 / 14 * root.unit, key-label.preferred-width + 18 / 14 * root.unit);
+    height: 24 / 14 * root.unit;
+    border-radius: 0.5 * root.unit;
+    background: #ffffff1f;
 
     key-label := Text {
-        x: root.unit;
-        width: parent.width - 2 * root.unit;
+        x: 9 / 14 * root.unit;
+        width: parent.width - 18 / 14 * root.unit;
         height: parent.height;
         text: root.label;
         color: Theme.primary-foreground;
-        font-size: root.unit;
+        font-size: 12.5 / 14 * root.unit;
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;

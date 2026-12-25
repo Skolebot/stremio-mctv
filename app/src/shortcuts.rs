@@ -621,6 +621,9 @@ enum PageKey {
     Back,
     Forward,
     Find,
+    /// All keys at a glance; and the gamepad's.
+    Guide,
+    GamepadGuide,
     Tab(i32),
     /// So many windows further down (or up).
     Scroll(f32),
@@ -657,6 +660,8 @@ fn page_key(chord: &KeyChord) -> Option<PageKey> {
             "backspace" | "]" => PageKey::Forward,
             "[" => PageKey::Back,
             "f" => PageKey::Find,
+            "g" => PageKey::GamepadGuide,
+            "/" => PageKey::Guide,
             "," => PageKey::Tab(4),
             _ => return None,
         });
@@ -667,6 +672,10 @@ fn page_key(chord: &KeyChord) -> Option<PageKey> {
             "arrow-right" => PageKey::Forward,
             _ => return None,
         });
+    }
+    // (On many keyboards the slash is on 7, with shift.)
+    if only(true, false, true) && key == "/" {
+        return Some(PageKey::Guide);
     }
     (only(false, false, true) && key == "space").then_some(PageKey::Scroll(-0.85))
 }
@@ -685,6 +694,14 @@ fn press_page_key(ui: &MainWindow, key: PageKey, pointer: slint::LogicalPosition
         }
         PageKey::Find => {
             ui.invoke_find();
+            true
+        }
+        PageKey::Guide => {
+            ui.set_shortcuts_modal_open(!ui.get_shortcuts_modal_open());
+            true
+        }
+        PageKey::GamepadGuide => {
+            ui.set_gamepad_modal_open(!ui.get_gamepad_modal_open());
             true
         }
         PageKey::Tab(tab) => {
