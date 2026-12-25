@@ -751,7 +751,10 @@ export component MainWindow inherits Window {
     in-out property <int> player-active-audio-idx: 0;
     in-out property <float> player-subtitle-delay-seconds: 0.0;
     in-out property <float> player-subtitle-size-percent: 100.0;
-    in-out property <float> player-subtitle-offset-percent: 100.0;
+    in-out property <float> player-subtitle-offset-percent: 5.0;
+    // How far up they go to make room for the player's buttons, while those are out.
+    in-out property <float> player-subtitle-lift: 0;
+    callback player-subtitles-lifted();
     in-out property <float> player-secondary-subtitle-size-percent: 85.0;
     in-out property <float> player-secondary-subtitle-offset-percent: 15.0;
     in-out property <float> player-audio-delay-seconds: 0.0;
@@ -2289,12 +2292,14 @@ export component MainWindow inherits Window {
             active-subtitle-idx: player-active-subtitle-idx;
             active-secondary-subtitle-idx: player-active-secondary-subtitle-idx;
             active-audio-idx: player-active-audio-idx;
-            subtitle-delay-seconds: player-subtitle-delay-seconds;
-            subtitle-size-percent: player-subtitle-size-percent;
-            subtitle-offset-percent: player-subtitle-offset-percent;
-            secondary-subtitle-size-percent: player-secondary-subtitle-size-percent;
-            secondary-subtitle-offset-percent: player-secondary-subtitle-offset-percent;
-            audio-delay-seconds: player-audio-delay-seconds;
+            subtitle-delay-seconds <=> player-subtitle-delay-seconds;
+            subtitle-size-percent <=> player-subtitle-size-percent;
+            subtitle-offset-percent <=> player-subtitle-offset-percent;
+            subtitle-lift <=> root.player-subtitle-lift;
+            subtitles-lifted => { root.player-subtitles-lifted(); }
+            secondary-subtitle-size-percent <=> player-secondary-subtitle-size-percent;
+            secondary-subtitle-offset-percent <=> player-secondary-subtitle-offset-percent;
+            audio-delay-seconds <=> player-audio-delay-seconds;
             is-series: root.debug-preview-enabled && root.debug-preview-page == 8
                 ? true : player-is-series;
             available-seasons: player-seasons;

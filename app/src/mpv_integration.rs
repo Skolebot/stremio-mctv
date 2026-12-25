@@ -1181,17 +1181,13 @@ impl NativePlayback {
             log_command(controller.send(PlaybackCommand::SetSubtitleScale(
                 f64::from(settings.subtitles_size) / 100.0,
             )));
-            log_command(
-                controller.send(PlaybackCommand::SetSubtitlePosition(f64::from(
-                    100_u8.saturating_sub(settings.subtitles_offset),
-                ))),
-            );
             ui.set_player_seek_step_seconds(settings.seek_time_duration as f32 / 1_000.0);
             ui.set_player_short_seek_step_seconds(
                 settings.seek_short_time_duration as f32 / 1_000.0,
             );
             ui.set_player_subtitle_size_percent(f32::from(settings.subtitles_size));
             ui.set_player_subtitle_offset_percent(f32::from(settings.subtitles_offset));
+            place_subtitles(ui, &controller);
         }
         let shader_ui = ui.as_weak();
         let initial_shader_update = {
@@ -1899,16 +1895,26 @@ impl NativePlaybackBridge {
             }
         });
 
+        ui.on_player_subtitles_lifted({
+            let controller = self.controller.clone();
+            let weak = ui.as_weak();
+            move || {
+                if let Some(ui) = weak.upgrade() {
+                    place_subtitles(&ui, &controller);
+                }
+            }
+        });
+
         ui.on_player_change_subtitle_offset({
             let controller = self.controller.clone();
             let core = core.clone();
+            let weak = ui.as_weak();
             move |percent| {
                 let percent = percent.clamp(0.0, 100.0);
-                log_command(
-                    controller.send(PlaybackCommand::SetSubtitlePosition(f64::from(
-                        100.0 - percent,
-                    ))),
-                );
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_player_subtitle_offset_percent(percent);
+                    place_subtitles(&ui, &controller);
+                }
                 update_stream_state(&core, |stream_state| {
                     stream_state.subtitle_offset = Some(percent);
                 });
@@ -2167,7 +2173,7 @@ impl NativePlaybackBridge {
                     })
                     .unwrap_or(false);
                 ui.set_player_pip_active(active);
-                ui.set_is_fullscreen(false);
+                ui.set_is_fullscreen(crate::window_controls::is_fullscreen(&ui));
                 ui.invoke_close_player_menus();
             }
         });
@@ -2537,7 +2543,7 @@ impl NativePlaybackBridge {
                         return;
                     }
                     let _ = ui.window().with_winit_window(|window| {
-                        pip_controller.borrow_mut().exit(window);
+                        pip_controller.borrow_mut().exit(window, false);
                     });
                     ui.set_player_pip_active(false);
                     if let Some(season) = season {
@@ -2647,7 +2653,7 @@ impl NativePlaybackBridge {
                         return;
                     }
                     let _ = ui.window().with_winit_window(|window| {
-                        pip_controller.borrow_mut().exit(window);
+                        pip_controller.borrow_mut().exit(window, false);
                     });
                     ui.set_player_pip_active(false);
                     if let Some(season) = season {
@@ -2729,7 +2735,7 @@ impl NativePlaybackBridge {
                         return;
                     }
                     let _ = ui.window().with_winit_window(|window| {
-                        pip_controller.borrow_mut().exit(window);
+                        pip_controller.borrow_mut().exit(window, false);
                     });
                     ui.set_player_pip_active(false);
                     if let Some(season) = season {
@@ -2781,7 +2787,7 @@ impl NativePlaybackBridge {
                         return;
                     }
                     let _ = ui.window().with_winit_window(|window| {
-                        pip_controller.borrow_mut().exit(window);
+                        pip_controller.borrow_mut().exit(window, false);
                     });
                     ui.set_player_pip_active(false);
                     navigation.dispatch_and_project(&ui, NavigationIntent::Back);
@@ -2859,13 +2865,14 @@ impl NativePlaybackBridge {
             let pip_controller = pip_controller.clone();
             move || {
                 if let Some(ui) = weak.upgrade() {
-                    if pip_controller.borrow().is_active() {
+                    let small = pip_controller.borrow().is_active();
+                    if small {
                         let _ = ui.window().with_winit_window(|window| {
-                            pip_controller.borrow_mut().exit(window);
+                            pip_controller.borrow_mut().exit(window, false);
                         });
                         ui.set_player_pip_active(false);
                     }
-                    let fs = !crate::window_controls::is_fullscreen(&ui);
+                    let fs = small || !crate::window_controls::is_fullscreen(&ui);
                     crate::window_controls::set_fullscreen(&ui, fs);
                 }
             }
@@ -4078,6 +4085,20 @@ fn expand_language_code(code: &str) -> String {
     }
 }
 
+/// The subtitles lie at the height that was chosen, but over the player's buttons while those
+/// are out.
+fn place_subtitles(ui: &MainWindow, controller: &PlaybackController) {
+    let from_below = ui
+        .get_player_subtitle_offset_percent()
+        .max(ui.get_player_subtitle_lift())
+        .clamp(0.0, 100.0);
+    log_command(controller.send(PlaybackCommand::SetSubtitlePosition(f64::from(
+        100.0 - from_below,
+    ))));
+}
+
+/// What was chosen for this film, and for everything that wasn't, what is usual: mpv would keep
+/// the film's before it.
 fn restore_stream_state(
     core: &Arc<Runtime<DesktopEnv, AppModel>>,
     controller: &Arc<OnceLock<PlaybackController>>,
@@ -4104,10 +4125,10 @@ fn restore_stream_state(
         }
     }
 
+    let speed = stream_state.as_ref().and_then(|state| state.playback_speed);
+    log_command(controller.send(PlaybackCommand::SetSpeed(f64::from(speed.unwrap_or(1.0)))));
+
     if let Some(ref stream_state) = stream_state {
-        if let Some(speed) = stream_state.playback_speed {
-            log_command(controller.send(PlaybackCommand::SetSpeed(f64::from(speed))));
-        }
         if let Some(ref audio) = stream_state.audio_track {
             log_command(controller.send(PlaybackCommand::SetAudioTrack(Some(audio.id.clone()))));
         } else {
@@ -4128,24 +4149,6 @@ fn restore_stream_state(
                 );
             }
         }
-        if let Some(delay) = stream_state.subtitle_delay {
-            log_command(controller.send(PlaybackCommand::SetSubtitleDelay(delay)));
-        }
-        if let Some(scale) = stream_state.subtitle_size {
-            log_command(
-                controller.send(PlaybackCommand::SetSubtitleScale(f64::from(scale) / 100.0)),
-            );
-        }
-        if let Some(offset) = stream_state.subtitle_offset {
-            log_command(
-                controller.send(PlaybackCommand::SetSubtitlePosition(f64::from(
-                    100.0 - offset.clamp(0.0, 100.0),
-                ))),
-            );
-        }
-        if let Some(delay) = stream_state.audio_delay {
-            log_command(controller.send(PlaybackCommand::SetAudioDelay(delay)));
-        }
     } else {
         // No previous stream state exists: apply core default language preferences directly
         log_command(controller.send(PlaybackCommand::SetAudioTrack(Some("auto".to_string()))));
@@ -4165,22 +4168,35 @@ fn restore_stream_state(
     let weak = ui.clone();
     let subtitle_delay = stream_state
         .as_ref()
-        .and_then(|s| s.subtitle_delay)
-        .unwrap_or_default() as f32
-        / 1_000.0;
+        .and_then(|state| state.subtitle_delay)
+        .unwrap_or_default();
+    let audio_delay = stream_state
+        .as_ref()
+        .and_then(|state| state.audio_delay)
+        .unwrap_or_default();
     let subtitle_size = stream_state
         .as_ref()
-        .and_then(|s| s.subtitle_size)
+        .and_then(|state| state.subtitle_size)
+        .or_else(|| Some(f32::from(settings.as_ref()?.subtitles_size)))
         .unwrap_or(100.0);
     let subtitle_offset = stream_state
         .as_ref()
-        .and_then(|s| s.subtitle_offset)
-        .unwrap_or(100.0);
+        .and_then(|state| state.subtitle_offset)
+        .or_else(|| Some(f32::from(settings.as_ref()?.subtitles_offset)))
+        .unwrap_or(5.0);
+    log_command(controller.send(PlaybackCommand::SetSubtitleDelay(subtitle_delay)));
+    log_command(controller.send(PlaybackCommand::SetAudioDelay(audio_delay)));
+    log_command(controller.send(PlaybackCommand::SetSubtitleScale(
+        f64::from(subtitle_size) / 100.0,
+    )));
+    let controller = controller.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = weak.upgrade() {
-            ui.set_player_subtitle_delay_seconds(subtitle_delay);
+            ui.set_player_subtitle_delay_seconds(subtitle_delay as f32 / 1_000.0);
+            ui.set_player_audio_delay_seconds(audio_delay as f32 / 1_000.0);
             ui.set_player_subtitle_size_percent(subtitle_size);
             ui.set_player_subtitle_offset_percent(subtitle_offset);
+            place_subtitles(&ui, &controller);
         }
     });
 }

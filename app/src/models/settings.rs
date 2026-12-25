@@ -1772,8 +1772,10 @@ pub fn sync(
     // Apply the same persisted values to the native MPV controls. A
     // stream-specific override is restored when that stream finishes loading.
     ui.set_player_seek_step_seconds(settings.seek_time_duration as f32 / 1_000.0);
-    ui.set_player_subtitle_size_percent(f32::from(settings.subtitles_size));
-    ui.set_player_subtitle_offset_percent(f32::from(settings.subtitles_offset));
+    if !ui.get_show_player() {
+        ui.set_player_subtitle_size_percent(f32::from(settings.subtitles_size));
+        ui.set_player_subtitle_offset_percent(f32::from(settings.subtitles_offset));
+    }
 }
 
 #[tracing::instrument(skip_all)]

@@ -400,7 +400,14 @@ export component PlayerPage inherits Rectangle {
     in-out property <int> active-audio-idx: 0;
     in-out property <float> subtitle-delay-seconds: 0.0;
     in-out property <float> subtitle-size-percent: 100.0;
-    in-out property <float> subtitle-offset-percent: 100.0;
+    in-out property <float> subtitle-offset-percent: 5.0;
+    // The subtitles go up a little while the buttons are out, as on an Apple TV.
+    in-out property <float> subtitle-lift;
+    callback subtitles-lifted;
+    private property <float> lift: controls-visible && !pip-active && has-video-frame
+        ? 100 * ((122 * Tv.p) / max(1px, root.height)) : 0;
+    animate lift { duration: 240ms; easing: ease-out; }
+    changed lift => { root.subtitle-lift = root.lift; root.subtitles-lifted(); }
     in-out property <float> secondary-subtitle-size-percent: 85.0;
     in-out property <float> secondary-subtitle-offset-percent: 15.0;
     in-out property <float> audio-delay-seconds: 0.0;
@@ -1185,7 +1192,7 @@ export component PlayerPage inherits Rectangle {
             init => { self.out = 1; }
             animate out { duration: 180ms; easing: ease-out; }
             x: clamp((100 * Tv.p) + (parent.width - (200 * Tv.p)) * thumbnail-hover-x - self.width / 2, 24 * Tv.p, max(24 * Tv.p, parent.width - self.width - (24 * Tv.p)));
-            y: (58 * Tv.p) - self.height + (1 - self.out) * 8 * Tv.p;
+            y: (58 * Tv.p) - self.height + (look.pictured ? 20 * Tv.p : 0px) + (1 - self.out) * 8 * Tv.p;
             z: 5;
             width: root.thumbnail-card-width;
             height: root.thumbnail-card-height + (28 * Tv.p);
@@ -1230,16 +1237,21 @@ export component PlayerPage inherits Rectangle {
                 border-width: 1px;
                 border-color: #ffffff33;
             }
-            Text {
-                y: root.thumbnail-card-height + (7 * Tv.p);
-                height: (20 * Tv.p);
-                text: root.thumbnail-time-label;
-                color: white;
-                font-family: Tv.text-font;
-                font-size: (14 * Tv.p);
-                font-weight: 600;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            // (On dark, to be read with subtitles behind it.)
+            Rectangle {
+                x: (parent.width - self.width) / 2;
+                y: look.pictured ? root.thumbnail-card-height - (27 * Tv.p) : root.thumbnail-card-height + (6 * Tv.p);
+                width: hour.preferred-width + (16 * Tv.p);
+                height: (21 * Tv.p);
+                border-radius: self.height / 2;
+                background: #000000a6;
+                hour := Text {
+                    text: root.thumbnail-time-label;
+                    color: white;
+                    font-family: Tv.text-font;
+                    font-size: (12.5 * Tv.p);
+                    font-weight: 600;
+                }
             }
         }
 

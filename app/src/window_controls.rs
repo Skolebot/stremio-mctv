@@ -5,9 +5,15 @@ use slint::{
     ComponentHandle,
     winit_030::{WinitWindowAccessor, winit},
 };
-use winit::window::ResizeDirection;
+use winit::{
+    dpi::{PhysicalPosition, PhysicalSize},
+    window::ResizeDirection,
+};
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    Mutex, PoisonError,
+    atomic::{AtomicBool, Ordering},
+};
 
 use crate::MainWindow;
 
@@ -91,6 +97,23 @@ pub fn card_scale(ui: &MainWindow) -> f32 {
 /// It filled the screen before, and does so again afterwards.
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 
+/// Where the window goes after full screen, when it went there from the small window:
+/// what the system remembers can be that one.
+static PLACE: Mutex<Option<Place>> = Mutex::new(None);
+pub type Place = (Option<PhysicalPosition<i32>>, PhysicalSize<u32>);
+
+pub fn after_fullscreen(place: Place) {
+    *PLACE.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
+}
+
+/// Puts the window where it was.
+pub fn put(window: &winit::window::Window, (position, size): Place) {
+    let _ = window.request_inner_size(size);
+    if let Some(position) = position {
+        window.set_outer_position(position);
+    }
+}
+
 /// Asks the window itself: what the interface remembers is behind when the
 /// small window or Windows changed it.
 pub fn is_fullscreen(ui: &MainWindow) -> bool {
@@ -120,9 +143,7 @@ pub fn set_fullscreen(ui: &MainWindow, on: bool) {
             window.set_fullscreen(None);
             // (Slint gives the window Windows' frame in fullscreen, and leaves it on.)
             window.set_decorations(false);
-            if WAS_MAXIMIZED.swap(false, Ordering::Relaxed) {
-                window.set_maximized(true);
-            }
+            out_of_fullscreen(window);
         }
         tracing::info!(
             on,
@@ -135,6 +156,58 @@ pub fn set_fullscreen(ui: &MainWindow, on: bool) {
         ui.window().set_fullscreen(on);
     }
     ui.set_is_fullscreen(on);
+}
+
+/// For who lets the window out of full screen by himself: it fills the desktop again if it
+/// did that before.
+pub fn out_of_fullscreen(window: &winit::window::Window) {
+    let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(place) = place {
+        put(window, place);
+    }
+    if WAS_MAXIMIZED.swap(false, Ordering::Relaxed) {
+        window.set_maximized(true);
+    }
+}
+
+/// The part of the window's screen that the taskbar leaves free.
+#[cfg(windows)]
+pub fn free_area(
+    window: &winit::window::Window,
+) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
+    use windows::Win32::{
+        Foundation::HWND,
+        Graphics::Gdi::{
+            GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+        },
+    };
+
+    let hwnd = HWND(crate::window_style::window_hwnd(window)? as *mut std::ffi::c_void);
+    let mut about = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: the window is alive, and `about` says how large it is.
+    let known = unsafe {
+        GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut about).as_bool()
+    };
+    let free = about.rcWork;
+    known.then(|| {
+        (
+            PhysicalPosition::new(free.left, free.top),
+            PhysicalSize::new(
+                (free.right - free.left).max(1) as u32,
+                (free.bottom - free.top).max(1) as u32,
+            ),
+        )
+    })
+}
+
+#[cfg(not(windows))]
+pub fn free_area(
+    _window: &winit::window::Window,
+) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>)> {
+    None
 }
 
 /// The edges as app.slint numbers them, clockwise from the top.

@@ -114,6 +114,7 @@ impl RecoveryState {
     }
 }
 
+/// The window as it is outside of full screen, and whether it was in it.
 #[derive(Clone, Debug)]
 pub struct PipSnapshot {
     pub position: Option<PhysicalPosition<i32>>,
@@ -166,7 +167,7 @@ impl PipController {
     pub fn toggle(&mut self, window: &Window, aspect: f64) -> bool {
         self.aspect = aspect;
         if self.is_active() {
-            self.exit(window);
+            self.exit(window, true);
         } else {
             self.enter(window);
         }
@@ -174,7 +175,9 @@ impl PipController {
         self.is_active()
     }
 
-    pub fn exit(&mut self, window: &Window) {
+    /// The window as it was before; in full screen again too, if that's where it came from
+    /// and `whole` says so.
+    pub fn exit(&mut self, window: &Window, whole: bool) {
         let Some(snapshot) = self.snapshot.take() else {
             return;
         };
@@ -183,38 +186,47 @@ impl PipController {
         // (Never Windows' frame: in fullscreen Slint had given the window one.)
         window.set_decorations(false);
         window.set_resizable(snapshot.resizable);
-        window.set_fullscreen(snapshot.fullscreen);
-        window.set_maximized(snapshot.maximized);
-        let _ = window.request_inner_size(snapshot.size);
-        if let Some(position) = snapshot.position {
-            window.set_outer_position(position);
+        // The window first, and full screen after it: Windows remembers what was before full
+        // screen, and that mustn't be the small window.
+        let place = (snapshot.position, snapshot.size);
+        crate::window_controls::put(window, place);
+        if snapshot.maximized {
+            window.set_maximized(true);
+        }
+        if snapshot.fullscreen.is_some() {
+            if whole {
+                crate::window_controls::after_fullscreen(place);
+                window.set_fullscreen(snapshot.fullscreen);
+            } else {
+                crate::window_controls::out_of_fullscreen(window);
+            }
         }
     }
 
     fn enter(&mut self, window: &Window) {
+        let fullscreen = window.fullscreen();
+        window.set_fullscreen(None);
+        window.set_decorations(false);
+        let maximized = window.is_maximized();
+        window.set_maximized(false);
         self.snapshot = Some(PipSnapshot {
             position: window.outer_position().ok(),
             size: window.inner_size(),
-            maximized: window.is_maximized(),
-            fullscreen: window.fullscreen(),
+            maximized,
+            fullscreen,
             resizable: window.is_resizable(),
         });
 
-        window.set_fullscreen(None);
-        window.set_maximized(false);
-        window.set_decorations(false);
         window.set_resizable(false);
         window.set_window_level(WindowLevel::AlwaysOnTop);
 
         if let Some(monitor) = window.current_monitor() {
             let size = pip_size(monitor.size(), self.aspect, self.large);
             let _ = window.request_inner_size(size);
-            window.set_outer_position(pip_position(
-                monitor.position(),
-                monitor.size(),
-                size,
-                PIP_INSET,
-            ));
+            // (Not under the taskbar.)
+            let (from, room) = crate::window_controls::free_area(window)
+                .unwrap_or_else(|| (monitor.position(), monitor.size()));
+            window.set_outer_position(pip_position(from, room, size, PIP_INSET));
         }
     }
 }
