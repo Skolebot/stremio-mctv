@@ -12,6 +12,7 @@ use std::{
 
 use glow::HasContext;
 
+use crate::ambient::{Ambient, AmbientLight};
 use crate::ffi::{
     MpvClient, MpvError, MpvOpenGlFbo, MpvOpenGlInitParams, MpvRenderContext, MpvRenderParam,
     RENDER_PARAM_ADVANCED_CONTROL, RENDER_PARAM_API_TYPE, RENDER_PARAM_FLIP_Y,
@@ -891,6 +892,9 @@ impl<'a> ResolverBridge<'a> {
             diagnostics,
             render_targets: None,
             force_render: false,
+            ambient: None,
+            ambient_wish: AmbientLight::default(),
+            ambient_failed: false,
             frame_pending: false,
             last_gl_error: None,
             pending_gl_error: None,
@@ -1002,6 +1006,10 @@ pub struct RenderContext {
     diagnostics: OpenGlDiagnostics,
     render_targets: Option<OpenGlRenderTargets>,
     force_render: bool,
+    /// The light beside the film: made when it's first wished for, and not tried again if that fails.
+    ambient: Option<Ambient>,
+    ambient_wish: AmbientLight,
+    ambient_failed: bool,
     frame_pending: bool,
     last_gl_error: Option<u32>,
     pending_gl_error: Option<u32>,
@@ -1174,19 +1182,58 @@ impl RenderContext {
         let result = self.client.api.result(unsafe {
             (self.client.api.render)(self.context.as_ptr(), params.as_mut_ptr())
         });
+        let wish = self.ambient_wish;
+        let wanted = wish.strength > 0.0 && wish.aspect > 0.0;
+        if result.is_ok() && !self.ambient_failed && (wanted || self.ambient.is_some()) {
+            // MPV leaves its own state behind.
+            prepare_for_mpv(&self.gl, self.capabilities);
+            let picture = target.texture;
+            let canvas = target.framebuffer;
+            let drawn = match &mut self.ambient {
+                Some(ambient) => ambient.draw(picture, canvas, (width, height), wish),
+                none => Ambient::new(self.gl.clone()).and_then(|made| {
+                    none.insert(made)
+                        .draw(picture, canvas, (width, height), wish)
+                }),
+            };
+            if let Err(error) = drawn {
+                tracing::warn!(%error, "no light beside the film");
+                self.ambient_failed = true;
+                self.ambient = None;
+            } else if !wanted && self.ambient.as_ref().is_some_and(|a| !a.lit()) {
+                self.ambient = None;
+            }
+        }
         drop(state_guard);
         self.capture_gl_error();
         result.map(|()| {
             if let Some(targets) = self.render_targets.as_mut() {
                 targets.next_render_index = (render_index + 1) % targets.slots.len();
             }
-            self.force_render = false;
+            self.force_render = self.ambient_moves();
             self.frame_pending = false;
             RenderOutcome::Rendered {
                 texture,
                 frame_ready,
             }
         })
+    }
+
+    /// What the light beside the film should be like from now on.
+    pub fn set_ambient(&mut self, wish: AmbientLight) {
+        if self.ambient_wish != wish
+            && self.diagnostics.video_shader_support() == VideoShaderSupport::Supported
+        {
+            self.ambient_wish = wish;
+            self.force_render = true;
+        }
+    }
+
+    /// The light is coming or going: the next picture is needed even if the film stands still.
+    pub fn ambient_moves(&self) -> bool {
+        self.ambient
+            .as_ref()
+            .is_some_and(|ambient| ambient.on_its_way(self.ambient_wish))
     }
 
     fn capture_gl_error(&mut self) {
@@ -1217,6 +1264,7 @@ impl Drop for RenderContext {
             );
             (self.client.api.render_free)(self.context.as_ptr());
         }
+        self.ambient = None;
         if let Some(targets) = self.render_targets.take() {
             for target in targets.slots {
                 delete_render_target(&self.gl, target);

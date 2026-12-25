@@ -8,6 +8,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod actor;
+mod ambient;
 mod ffi;
 mod preview;
 mod render;
@@ -19,6 +20,7 @@ pub use actor::{
     PlaybackController, PlaybackEvent, PlaybackRuntime, PlaybackState, PlayerConfig,
     SpatialAudioMode, SubtitleTrack, is_remote,
 };
+pub use ambient::AmbientLight;
 pub use ffi::{ApiVersion, HEADER_CLIENT_API_VERSION, MpvError};
 pub use preview::{
     PreviewConfig, PreviewController, PreviewEvent, PreviewFrame, PreviewRuntime, PreviewSource,

@@ -523,6 +523,8 @@ export component PlayerPage inherits Rectangle {
     in-out property <float> playback-speed: 1.0;
     in-out property <int> video-scale-mode: 0;
     in-out property <int> active-shader-preset: 0;
+    // Light beside the film: 0 off, 1 soft, 2 bright.
+    in property <int> ambient-light: 1;
     in-out property <float> ab-loop-a: -1.0;
     in-out property <float> ab-loop-b: -1.0;
     in-out property <string> sleep-timer-label: "";
@@ -584,6 +586,7 @@ export component PlayerPage inherits Rectangle {
     callback change-speed(float);
     callback change-video-scale(int);
     callback change-shader-preset(int);
+    callback change-ambient-light(int);
     callback set-ab-loop-point(int);
     callback set-sleep-timer(int);
     callback capture-frame();
@@ -2676,6 +2679,13 @@ export component PlayerPage inherits Rectangle {
             Rectangle { height: (11 * Tv.p); Rectangle { x: (11 * Tv.p); width: parent.width - (22 * Tv.p); height: 1px; background: #ffffff26; } }
             Rectangle { height: (24 * Tv.p); UpscaleHead { text: @tr("Everything Else"); } }
             UpscaleRow { label: "FSR"; note: @tr("Movies and shows with real people"); active: active-shader-preset == 7; available: upscaler-menu.can(7); clicked => { upscaler-menu.pick(7); } }
+            Rectangle { height: (11 * Tv.p); Rectangle { x: (11 * Tv.p); width: parent.width - (22 * Tv.p); height: 1px; background: #ffffff26; } }
+            Rectangle { height: (24 * Tv.p); UpscaleHead { text: @tr("Light Around the Movie"); } }
+            for name[i] in [@tr("Off"), @tr("Soft"), @tr("Bright")] : UpscaleRow {
+                label: name;
+                active: root.ambient-light == i;
+                clicked => { root.change-ambient-light(i); }
+            }
             // Only when something is in the way: why it can't be chosen.
             if (upscaler-menu.none-ready) : HorizontalLayout {
                 padding: (11 * Tv.p);

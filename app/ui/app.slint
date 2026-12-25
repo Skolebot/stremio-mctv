@@ -749,6 +749,7 @@ export component MainWindow inherits Window {
     in-out property <float> player-playback-speed: 1.0;
     in-out property <int> player-video-scale-mode: 0;
     in-out property <int> player-active-shader-preset: 0;
+    in-out property <int> player-ambient-light: 1;
     in property <[bool]> player-shader-preset-available: [true, false, false, false, false, false, false, false];
     in property <string> player-shader-status: "Checking GPU support…";
     in property <image> player-thumbnail-preview;
@@ -1121,6 +1122,7 @@ export component MainWindow inherits Window {
     callback player-change-speed(float);
     callback player-change-video-scale(int);
     callback player-change-shader-preset(int);
+    callback player-change-ambient-light(int);
     callback player-set-ab-loop-point(int);
     callback player-set-sleep-timer(int);
     callback player-capture-frame();
@@ -2397,7 +2399,7 @@ export component MainWindow inherits Window {
             next-episode-poster: root.player-next-episode-poster;
             next-popup-duration-seconds: root.settings-next-video-popup-duration.to-float();
             playback-speed: player-playback-speed;
-            video-scale-mode: player-video-scale-mode;
+            video-scale-mode <=> player-video-scale-mode;
             error-message: root.debug-preview-enabled && root.debug-preview-page == 8
                 ? (root.debug-preview-state == "player-error"
                     ? "The stream stopped unexpectedly. Select another stream and try again."
@@ -2442,6 +2444,7 @@ export component MainWindow inherits Window {
             show-context-menu <=> root.player-show-context-menu;
             show-playlist-drawer <=> root.player-show-playlist-drawer;
             active-shader-preset <=> root.player-active-shader-preset;
+            ambient-light: root.player-ambient-light;
             shader-preset-available: root.player-shader-preset-available;
             shader-status: root.player-shader-status;
             thumbnail-preview: root.player-thumbnail-preview;
@@ -2486,6 +2489,7 @@ export component MainWindow inherits Window {
             change-speed(val) => { player-change-speed(val); }
             change-video-scale(mode) => { player-change-video-scale(mode); }
             change-shader-preset(idx) => { player-change-shader-preset(idx); }
+            change-ambient-light(light) => { player-change-ambient-light(light); }
             set-ab-loop-point(action) => { player-set-ab-loop-point(action); }
             set-sleep-timer(value) => { player-set-sleep-timer(value); }
             capture-frame => { player-capture-frame(); }

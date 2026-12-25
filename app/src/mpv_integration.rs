@@ -1888,6 +1888,21 @@ impl NativePlaybackBridge {
             }
         });
 
+        ui.set_player_ambient_light(i32::from(crate::config::load_config().ambient_light.min(2)));
+        ui.on_player_change_ambient_light({
+            let ui_weak = ui.as_weak();
+            move |light| {
+                let light = light.clamp(0, 2);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_player_ambient_light(light);
+                    ui.window().request_redraw();
+                }
+                let mut cfg = crate::config::load_config();
+                cfg.ambient_light = light as u8;
+                crate::config::save_config(&cfg);
+            }
+        });
+
         ui.on_player_set_ab_loop_point({
             let controller = self.controller.clone();
             let state = self.state.clone();
@@ -4480,7 +4495,21 @@ fn install_renderer(
                     }
                     let size = ui.window().size();
                     if let Some(context) = context.as_mut() {
+                        // Only a film that's shown whole has black beside it.
+                        let whole = ui.get_player_video_scale_mode() == 0
+                            && !ui.get_player_pip_active();
+                        context.set_ambient(playback_mpv::AmbientLight {
+                            strength: match ui.get_player_ambient_light() {
+                                0 => 0.0,
+                                1 => 0.5,
+                                _ => 0.9,
+                            },
+                            aspect: if whole { ui.get_player_video_aspect() } else { 0.0 },
+                        });
                         let render_result = context.render();
+                        if context.ambient_moves() {
+                            ui.window().request_redraw();
+                        }
                         if let Some(code) = context.take_gl_error() {
                             tracing::error!(
                                 code = format_args!("{code:#x}"),
