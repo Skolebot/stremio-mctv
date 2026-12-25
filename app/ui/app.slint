@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Motion } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
-import { TvSidebar, TvTitleBar, TvEdges, FeaturedItem, Tv } from "components/cinema.slint";
+import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
 import { SearchBox, SearchSuggestion } from "components/search.slint";
 import { ButtonSurface, MenuButton, PillButton, IconAction, IconActionPair } from "components/button.slint";
@@ -1558,8 +1558,6 @@ export component MainWindow inherits Window {
                     search-accepted(value) => { if (value != "") { global-search-submitted(value); } }
                     suggestion-selected(_id, _media-type, title) => { root.global-search-suggestion-selected(title); }
                     profile-clicked => { root.profile-menu-open = !root.profile-menu-open; }
-                    close-window => { root.window-close(); }
-                    minimize-window => { root.window-minimize(); }
                     zoom-window => { root.window-zoom(); }
                     drag-window => { root.window-drag(); }
                 }
@@ -1571,6 +1569,16 @@ export component MainWindow inherits Window {
                     vertical-stretch: 1;
                     background: transparent;
                     clip: root.effective-active-tab != 0;
+
+                    // Between what's in a page's top row, the window can be moved too.
+                    TouchArea {
+                        y: 0;
+                        height: 60 * root.ui-unit / 14;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.window-drag(); }
+                        }
+                        double-clicked => { root.window-zoom(); }
+                    }
                     
                     if (root.effective-active-tab == 0) : BoardPage {
                         // The picture runs on behind the glass sidebar.
@@ -2722,6 +2730,30 @@ export component MainWindow inherits Window {
             minimize-window => { root.window-minimize(); }
             zoom-window => { root.window-zoom(); }
             drag-window => { root.window-drag(); }
+        }
+
+        // The very top moves the window, whatever is below it.
+        if (root.title-strip == 0px && !root.is-fullscreen && !root.player-pip-active
+            && !root.effective-show-player) : TouchArea {
+            y: 0;
+            z: 1500;
+            height: 13 * root.ui-unit / 14;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.window-drag(); }
+            }
+            double-clicked => { root.window-zoom(); }
+        }
+
+        // Pages with the sidebar have the window's buttons on their own, at the top right.
+        if (root.title-strip == 0px && !root.is-fullscreen && !root.player-pip-active
+            && !root.effective-show-player) : Lights {
+            x: parent.width - self.width - 22 * self.u;
+            y: 24 * self.u;
+            z: 2000;
+            u: root.ui-unit / 14;
+            close => { root.window-close(); }
+            minimize => { root.window-minimize(); }
+            zoom => { root.window-zoom(); }
         }
 
         // The way in, once each time the app starts.

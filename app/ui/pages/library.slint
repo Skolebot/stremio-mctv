@@ -89,14 +89,15 @@ export component LibraryPage inherits Page {
 
         if (root.authenticated || root.local-mode) : Rectangle {
             private property <length> u: root.unit / 14;
-            height: 88 * u;
+            height: 76 * u;
             z: 1000;
 
             HorizontalLayout {
                 padding-left: 2.5 * root.unit;
-                padding-right: 2.5 * root.unit;
-                padding-top: 30 * u;
-                padding-bottom: 24 * u;
+                // (Room for the window's buttons.)
+                padding-right: 104 * u;
+                padding-top: 14 * u;
+                padding-bottom: 28 * u;
                 spacing: 14 * u;
 
                 TvHeading { u: u; text: root.continue-watching-mode ? @tr("Continue Watching") : @tr("Library" => "Library"); }
@@ -128,7 +129,7 @@ export component LibraryPage inherits Page {
                 } }
                 if (!root.local-mode) : VerticalLayout { alignment: center; SelectField {
                     unit: root.unit;
-                    field-width: 150 * u;
+                    field-width: root.width < 900 * u ? 96 * u : 150 * u;
                     value: root.active-sort;
                     options: ["Last Watched", "A–Z", "Z–A", "Most Watched", "Watched", "Not Watched"];
                     selected(value) => { root.active-sort = value; root.sort-changed(value); }

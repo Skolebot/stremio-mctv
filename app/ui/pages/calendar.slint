@@ -152,11 +152,12 @@ export component CalendarPage inherits Page {
         spacing: 0px;
 
         HorizontalLayout {
-            height: 80 * u;
+            height: 72 * u;
             padding-left: 26 * u;
-            padding-right: 26 * u;
-            padding-top: 27 * u;
-            padding-bottom: 23 * u;
+            // (Room for the window's buttons.)
+            padding-right: 104 * u;
+            padding-top: 16 * u;
+            padding-bottom: 26 * u;
             spacing: 8 * u;
             TvHeading { u: u; text: translate-calendar-string(root.selected-month); }
             TvHeading { u: u; text: root.selected-year; font-weight: 400; color: #ffffffcc; }

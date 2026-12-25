@@ -119,15 +119,16 @@ export component DiscoverPage inherits Page {
             spacing: 0px;
 
             Rectangle {
-                height: root.selected-addon-installed ? 88 / 14 * root.unit : 11 * root.unit;
+                height: root.selected-addon-installed ? 76 / 14 * root.unit : 11 * root.unit;
 
                 HorizontalLayout {
-                    height: 88 / 14 * root.unit;
+                    height: 76 / 14 * root.unit;
                     y: 0;
                     padding-left: 2.5 * root.unit;
-                    padding-right: 2.5 * root.unit;
-                    padding-top: 29 / 14 * root.unit;
-                    padding-bottom: 29 / 14 * root.unit;
+                    // (Room for the window's buttons.)
+                    padding-right: 104 / 14 * root.unit;
+                    padding-top: 16 / 14 * root.unit;
+                    padding-bottom: 30 / 14 * root.unit;
                     spacing: 10 / 14 * root.unit;
 
                     TvHeading { u: root.unit / 14; text: @tr("Discover" => "Discover"); }

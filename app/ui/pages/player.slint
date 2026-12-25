@@ -1105,8 +1105,8 @@ export component PlayerPage inherits Rectangle {
         }
 
         RoundButton {
-            x: (38 * Tv.p);
-            y: (34 * Tv.p);
+            x: (22 * Tv.p);
+            y: (15 * Tv.p);
             width: (32 * Tv.p);
             height: (32 * Tv.p);
             icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
@@ -1116,8 +1116,8 @@ export component PlayerPage inherits Rectangle {
         }
 
         Capsule {
-            x: (80 * Tv.p);
-            y: (34 * Tv.p);
+            x: (64 * Tv.p);
+            y: (15 * Tv.p);
             width: (102 * Tv.p);
             height: (32 * Tv.p);
             HorizontalLayout {
@@ -1145,10 +1145,10 @@ export component PlayerPage inherits Rectangle {
             }
         }
 
-        // Sound, at the top right.
+        // Sound, at the top right, beside the window's buttons.
         Capsule {
-            x: parent.width - self.width - (38 * Tv.p);
-            y: (34 * Tv.p);
+            x: parent.width - self.width - (root.fullscreen ? 22 * Tv.p : 104 * Tv.p);
+            y: (15 * Tv.p);
             width: (150 * Tv.p);
             height: (32 * Tv.p);
             HorizontalLayout {
