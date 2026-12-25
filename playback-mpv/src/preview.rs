@@ -714,6 +714,7 @@ fn capture_frame(
 ) -> Result<PreviewFrame, PreviewUnavailableReason> {
     let result = client
         .command_result(&["screenshot-raw", "video", "rgba"])
+        .or_else(|_| client.command_result(&["screenshot-raw", "video"]))
         .map_err(|error| PreviewUnavailableReason::ScreenshotFailed(error.to_string()))?;
     let raw = parse_screenshot(result.as_node()).map_err(PreviewUnavailableReason::InvalidFrame)?;
     let (width, height, rgba) = rotate_rgba(raw.width, raw.height, raw.rgba, playing.rotation)

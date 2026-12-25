@@ -5319,6 +5319,15 @@ fn reset_autohide_timer(
         let weak_ui = ui.as_weak();
         *lock_autohide_task(autohide_task) = Some(runtime_handle.spawn(async move {
             tokio::time::sleep(tokio::time::Duration::from_secs(3)).await;
+            // Someone looking for a place on the timeline gets a little longer.
+            let (tell, told) = tokio::sync::oneshot::channel();
+            let asked = weak_ui.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                let _ = tell.send(asked.upgrade().is_some_and(|ui| ui.get_player_on_timeline()));
+            });
+            if told.await.unwrap_or(false) {
+                tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+            }
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak_ui.upgrade()
                     && !ui.get_player_paused()

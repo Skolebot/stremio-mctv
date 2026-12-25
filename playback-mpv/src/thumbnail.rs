@@ -929,6 +929,7 @@ fn capture_frame(
 ) -> Result<ThumbnailFrame, ThumbnailUnavailableReason> {
     let result = client
         .command_result(&["screenshot-raw", "video", "rgba"])
+        .or_else(|_| client.command_result(&["screenshot-raw", "video"]))
         .map_err(|error| ThumbnailUnavailableReason::ScreenshotFailed(error.to_string()))?;
     let raw =
         parse_screenshot(result.as_node()).map_err(ThumbnailUnavailableReason::InvalidFrame)?;
@@ -1131,9 +1132,12 @@ pub(crate) fn parse_screenshot(node: &MpvNode) -> Result<RawRgba, String> {
     let height = map_i64(&entries, "h")?;
     let stride = map_i64(&entries, "stride")?;
     let format = map_string(&entries, "format")?;
-    if format != "rgba" {
-        return Err(format!("unsupported screenshot format {format:?}"));
-    }
+    // (An mpv from before 0.40 knows only one format, with red and blue the other way round.)
+    let swapped = match format.as_ref() {
+        "rgba" => false,
+        "bgr0" => true,
+        _ => return Err(format!("unsupported screenshot format {format:?}")),
+    };
     let width = u32::try_from(width).map_err(|_| "invalid screenshot width".to_owned())?;
     let height = u32::try_from(height).map_err(|_| "invalid screenshot height".to_owned())?;
     if width == 0 || height == 0 {
@@ -1191,6 +1195,12 @@ pub(crate) fn parse_screenshot(node: &MpvNode) -> Result<RawRgba, String> {
         let destination_offset = row * row_bytes;
         rgba[destination_offset..destination_offset + row_bytes]
             .copy_from_slice(&source[source_offset..source_offset + row_bytes]);
+    }
+    if swapped {
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
     }
     Ok(RawRgba {
         width,

@@ -812,6 +812,7 @@ export component MainWindow inherits Window {
     in-out property <bool> player-show-skip-button: false;
     in-out property <string> player-skip-button-label: @tr("PLAYER_SKIP_INTRO" => "Skip Intro");
     in-out property <bool> player-controls-visible: true;
+    in-out property <bool> player-on-timeline: false;
     in-out property <bool> player-show-subtitles-menu: false;
     in-out property <bool> player-show-audio-menu: false;
     in-out property <bool> player-show-speed-menu: false;
@@ -2330,6 +2331,7 @@ export component MainWindow inherits Window {
                 : player-show-skip-button;
             skip-button-label: player-skip-button-label;
             controls-visible <=> root.player-controls-visible;
+            changed on-timeline => { root.player-on-timeline = self.on-timeline; }
             show-subtitles-menu <=> root.player-show-subtitles-menu;
             show-audio-menu <=> root.player-show-audio-menu;
             show-speed-menu <=> root.player-show-speed-menu;

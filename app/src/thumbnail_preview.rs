@@ -118,12 +118,13 @@ impl ThumbnailPreview {
                     if generation != coordinator.generation || request_id != hover.request_id {
                         return;
                     }
-                    tracing::debug!(
-                        generation,
-                        request_id,
-                        reason = ?reason,
-                        "thumbnail request failed"
-                    );
+                    if coordinator.told_of_failure == Some(generation) {
+                        tracing::debug!(generation, request_id, reason = ?reason, "thumbnail request failed");
+                    } else {
+                        // (Once a film: the pointer asks for a hundred.)
+                        coordinator.told_of_failure = Some(generation);
+                        tracing::warn!(generation, request_id, reason = ?reason, "thumbnail request failed");
+                    }
                     coordinator.loading = false;
                     coordinator.status =
                         format!("Preview unavailable: {}", reason_summary(&reason));
@@ -242,6 +243,10 @@ impl ThumbnailPreview {
                 return;
             }
             let progress = progress.clamp(0.0, 1.0);
+            // The pointer rests: asked again for the same place, the picture would start all over.
+            if coordinator.hover.is_some() && (coordinator.hover_x - progress).abs() < 1e-6 {
+                return;
+            }
             let seconds = (duration * f64::from(progress)).clamp(0.0, (duration - 0.001).max(0.0));
             coordinator.next_request_id = coordinator.next_request_id.wrapping_add(1).max(1);
             let request_id = coordinator.next_request_id;
@@ -427,6 +432,8 @@ struct ThumbnailCoordinator {
     time_label: String,
     status: String,
     last_quality: Option<ThumbnailQuality>,
+    /// The film whose failures the log has heard of.
+    told_of_failure: Option<u64>,
 }
 
 impl ThumbnailCoordinator {
@@ -451,6 +458,7 @@ impl ThumbnailCoordinator {
                 "Timeline previews are off.".to_owned()
             },
             last_quality: None,
+            told_of_failure: None,
         }
     }
 

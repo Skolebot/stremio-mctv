@@ -176,6 +176,7 @@ component Scrubber inherits Rectangle {
     out property <float> shown: root.holding ? root.held : root.progress;
     out property <bool> holding: false;
     out property <bool> pulled: area.pressed;
+    out property <bool> pointed: area.has-hover || area.pressed;
     callback seek(float);
     callback look(float);
     callback leave();
@@ -585,6 +586,7 @@ export component PlayerPage inherits Rectangle {
 
     changed controls-visible => {
         if (!root.controls-visible) {
+            root.on-timeline = false;
             root.seek-leave();
             root.show-upscaler-menu = false;
             root.show-subtitles-menu = false;
@@ -760,6 +762,8 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
+    // The pointer rests on the timeline: the buttons stay a little longer then.
+    out property <bool> on-timeline: false;
     private property <length> seen-x: -1px;
     private property <length> seen-y: -1px;
     screen-touch := TouchArea {
@@ -786,6 +790,13 @@ export component PlayerPage inherits Rectangle {
         clicked => {
             // (Letting go after that isn't a click.)
             if (root.was-hurried) { return; }
+            // They went away just before the click that was meant for one of them:
+            // it brings them back, and doesn't stop the film.
+            if (!controls-visible && !root.pip-active && (self.mouse-y < 62 * Tv.p || self.mouse-y > root.height - 78 * Tv.p)) {
+                controls-visible = true;
+                root.activity();
+                return;
+            }
             if (root.pip-active) {
                 controls-visible = true;
                 root.activity();
@@ -1141,6 +1152,7 @@ export component PlayerPage inherits Rectangle {
             progress: root.progress;
             buffered: buffered-percent / 100;
             duration: root.duration-seconds;
+            changed pointed => { root.on-timeline = self.pointed; }
             seek(value) => { root.seek(value); }
             look(value) => { root.activity(); root.seek-hover(value); }
             leave => { root.seek-leave(); }
@@ -1175,7 +1187,9 @@ export component PlayerPage inherits Rectangle {
             width: root.thumbnail-card-width;
             height: root.thumbnail-card-height + (28 * Tv.p);
             opacity: self.out;
-            Rectangle {
+            // (No picture, and none on its way: then only the time.)
+            private property <bool> pictured: thumbnail-has-frame || thumbnail-loading;
+            if (look.pictured) : Rectangle {
                 y: 0;
                 height: root.thumbnail-card-height;
                 border-radius: (12 * Tv.p);
@@ -1184,7 +1198,7 @@ export component PlayerPage inherits Rectangle {
                 drop-shadow-offset-y: (8 * Tv.p);
                 drop-shadow-color: #00000080;
             }
-            Rectangle {
+            if (look.pictured) : Rectangle {
                 y: 0;
                 height: root.thumbnail-card-height;
                 border-radius: (12 * Tv.p);
@@ -1206,7 +1220,7 @@ export component PlayerPage inherits Rectangle {
                     transform-rotation: mod(animation-tick(), 900ms) / 900ms * 360deg;
                 }
             }
-            Rectangle {
+            if (look.pictured) : Rectangle {
                 y: 0;
                 height: root.thumbnail-card-height;
                 border-radius: (12 * Tv.p);
