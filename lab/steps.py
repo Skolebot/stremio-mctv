@@ -26,17 +26,17 @@ start('http://harbor.lab/'); time.sleep(20); shot('1-without'); weigh(20); close
 r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SKIN + r'\install.ps1'], capture_output=True, text=True, stdin=subprocess.DEVNULL); print(r.stdout[-2500:], r.stderr[-1500:], flush=True)
 shutil.copy(os.path.join(HERE, 'try.sys.mjs'), P + r'\chrome\goldengate')
 cfg = os.path.join(os.path.dirname(FOX), 'goldengate.cfg'); say('cfg there:', os.path.exists(cfg))
-open(cfg, 'a').write('\ntry { ChromeUtils.importESModule("chrome://goldengate/content/try.sys.mjs"); } catch (e) { Components.utils.reportError(e); }\n')
-start(); time.sleep(6); ask('window.gNotificationBox?.removeAllNotifications(true)'); time.sleep(.5); shot('2-start'); say(ask('return [Services.appinfo.version, window.innerWidth, window.devicePixelRatio, document.documentElement.getAttributeNames().join(" ")]')); weigh(); complaints()
+print(open(cfg, encoding='utf-8').read()[:300], flush=True); print(subprocess.run('dir "C:\\Program Files\\Mozilla Firefox\\defaults\\pref" & dir "' + P + '\\chrome\\goldengate" & type "' + P + '\\user.js" | findstr goldengate & type "C:\\Program Files\\Mozilla Firefox\\defaults\\pref\\*.js"', shell=True, capture_output=True, text=True).stdout, flush=True)
+NOTE = """
+try {
+  const say = text => { const f = Components.classes["@mozilla.org/file/local;1"].createInstance(Components.interfaces.nsIFile); f.initWithPath("C:\\\\fftry\\\\cfg.txt"); const o = Components.classes["@mozilla.org/network/file-output-stream;1"].createInstance(Components.interfaces.nsIFileOutputStream); o.init(f, 0x02 | 0x08 | 0x10, 0o666, 0); o.write(text + "\\n", text.length + 1); o.close(); };
+  say("the start script runs");
+  try { ChromeUtils.importESModule("chrome://goldengate/content/start.sys.mjs"); say("start is in"); } catch (e) { say("start: " + e); }
+  try { ChromeUtils.importESModule("chrome://goldengate/content/try.sys.mjs"); say("try is in"); } catch (e) { say("try: " + e); }
+} catch (e) { Components.utils.reportError(e); }
+"""
+open(cfg, 'a').write(NOTE)
+start(); time.sleep(6); print(open(r'C:\\fftry\\cfg.txt').read() if os.path.exists(r'C:\\fftry\\cfg.txt') else 'the start script does not run', flush=True); ask('window.gNotificationBox?.removeAllNotifications(true)'); time.sleep(.5); shot('2-start'); say(ask('return [Services.appinfo.version, window.innerWidth, window.devicePixelRatio, document.documentElement.getAttributeNames().join(" ")]')); weigh(); complaints()
 go('harbor.lab'); shot('3-page'); strip('3-bar'); weigh(); complaints()
-over('.titlebar-close'); strip('4-window-buttons')
-u.SetCursorPos(800, 600); wheel(-3, 3); time.sleep(1.2); shot('5-scrolled'); strip('5-bar')
-combo(CTRL, T); time.sleep(1.2); shot('6-new-tab'); go('paper.lab'); combo(CTRL, T); time.sleep(.6); go('forms.lab'); shot('7-three-tabs'); strip('7-bar'); complaints()
-press('#gg-tabs', wait=1.4); shot('8-overview'); key(ESC); time.sleep(1); shot('8-back'); complaints()
-u.SetCursorPos(900, 500); time.sleep(.2); click(1000, 700, right=True); time.sleep(.9); shot('9-page-menu'); key(ESC); time.sleep(.5)
-press('.tabbrowser-tab[selected]', right=True, wait=.9); shot('10-tab-menu'); key(ESC); time.sleep(.5)
-press('#PanelUI-menu-button', wait=1.2); shot('11-app-menu'); key(ESC); time.sleep(.6)
-press('#gg-share', wait=.9); shot('12-share'); key(ESC); time.sleep(.6)
-press('#sidebar-button', wait=1.4); shot('13-sidebar'); complaints()
-log = os.path.join(SKIN, 'log.txt'); print(open(log, encoding='utf-8').read() if os.path.exists(log) else 'no log of the look', flush=True)
-close()
+print(subprocess.run('curl.exe -s -i http://harbor.lab/ & netstat -ano | findstr :80', shell=True, capture_output=True, text=True).stdout[:1500], flush=True)
+print(open(os.path.join(ROOT, 'server.out')).read()[-1500:], flush=True); close()
