@@ -316,7 +316,7 @@ fn download_verified(url: &str, destination: &Path, expected: &str) -> Result<()
             break answer;
         }
         println!("cargo:warning=The download failed, trying again ({attempt} of 4)");
-        std::thread::sleep(Duration::from_secs(5 * attempt));
+        std::thread::sleep(Duration::from_secs(5 << attempt));
         attempt += 1;
     };
     let mut response = answer
