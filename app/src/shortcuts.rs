@@ -629,9 +629,8 @@ enum PageKey {
     Back,
     Forward,
     Find,
-    /// All keys at a glance; and the gamepad's.
+    /// All keys at a glance.
     Guide,
-    GamepadGuide,
     Tab(i32),
     /// So many windows further down (or up).
     Scroll(f32),
@@ -668,7 +667,6 @@ fn page_key(chord: &KeyChord) -> Option<PageKey> {
             "backspace" | "]" => PageKey::Forward,
             "[" => PageKey::Back,
             "f" => PageKey::Find,
-            "g" => PageKey::GamepadGuide,
             "/" => PageKey::Guide,
             "," => PageKey::Tab(4),
             _ => return None,
@@ -706,10 +704,6 @@ fn press_page_key(ui: &MainWindow, key: PageKey, pointer: slint::LogicalPosition
         }
         PageKey::Guide => {
             ui.set_shortcuts_modal_open(!ui.get_shortcuts_modal_open());
-            true
-        }
-        PageKey::GamepadGuide => {
-            ui.set_gamepad_modal_open(!ui.get_gamepad_modal_open());
             true
         }
         PageKey::Tab(tab) => {
@@ -904,7 +898,7 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                 {
                     // The page under a sheet gets no keys.
                     if ui.get_sheet_open()
-                        && !matches!(key, PageKey::Escape | PageKey::Guide | PageKey::GamepadGuide)
+                        && !matches!(key, PageKey::Escape | PageKey::Guide)
                     {
                         return EventResult::Propagate;
                     }
@@ -945,14 +939,6 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                     }
                 }
                 EventResult::PreventDefault
-            }
-            winit::event::WindowEvent::Occluded(true)
-                if ui.get_show_player()
-                    && ui.get_settings_pause_on_minimize()
-                    && !ui.get_player_paused() =>
-            {
-                ui.invoke_player_toggle_pause();
-                EventResult::Propagate
             }
             _ => EventResult::Propagate,
         }

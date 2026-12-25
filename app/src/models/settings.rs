@@ -305,6 +305,17 @@ fn change_omniphony_bool(settings: &mut StoredOmniphonyAudioSettings, key: &str,
     }
 }
 
+/// What Stremio's accounts begin with, and what it's called here: the app's own font.
+pub(crate) const STREMIOS_FONT: &str = "Roboto";
+const APPS_FONT: &str = "San Francisco";
+
+/// The number a choice begins with: "125%", "10 sec". One without any is none.
+fn number(choice: &str) -> u32 {
+    let choice = choice.trim();
+    let end = choice.find(|letter: char| !letter.is_ascii_digit()).unwrap_or(choice.len());
+    choice[..end].parse().unwrap_or_default()
+}
+
 pub(crate) fn update_profile_settings(
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
     update: impl FnOnce(&mut ProfileSettings),
@@ -1259,7 +1270,7 @@ pub fn setup(
     ui.on_settings_change_subtitles_font({
         let runtime = runtime.clone();
         move |value| {
-            let value = value.trim().to_owned();
+            let value = if value == APPS_FONT { STREMIOS_FONT } else { value.trim() }.to_owned();
             if !value.is_empty() {
                 update_profile_settings(&runtime, |settings| settings.subtitles_font = value);
             }
@@ -1268,10 +1279,8 @@ pub fn setup(
     ui.on_settings_change_subtitles_size({
         let runtime = runtime.clone();
         move |value| {
-            if let Ok(value) = value.trim().parse::<u8>() {
-                let value = value.clamp(50, 200);
-                update_profile_settings(&runtime, |settings| settings.subtitles_size = value);
-            }
+            let value = number(&value).clamp(50, 250) as u8;
+            update_profile_settings(&runtime, |settings| settings.subtitles_size = value);
         }
     });
     ui.on_settings_change_subtitles_bold({
@@ -1281,54 +1290,43 @@ pub fn setup(
     ui.on_settings_change_subtitles_offset({
         let runtime = runtime.clone();
         move |value| {
-            if let Ok(value) = value.trim().parse::<u8>() {
-                let value = value.min(100);
-                update_profile_settings(&runtime, |settings| settings.subtitles_offset = value);
-            }
+            let value = number(&value).min(100) as u8;
+            update_profile_settings(&runtime, |settings| settings.subtitles_offset = value);
         }
     });
     ui.on_settings_change_seek_duration({
         let runtime = runtime.clone();
         move |value| {
-            if let Ok(seconds) = value.trim().parse::<u32>() {
-                let milliseconds = seconds.clamp(1, 120).saturating_mul(1_000);
-                update_profile_settings(&runtime, |settings| {
-                    settings.seek_time_duration = milliseconds;
-                });
-            }
+            let milliseconds = number(&value).clamp(1, 120) * 1_000;
+            update_profile_settings(&runtime, |settings| {
+                settings.seek_time_duration = milliseconds;
+            });
         }
     });
     ui.on_settings_change_seek_short_duration({
         let runtime = runtime.clone();
         move |value| {
-            if let Ok(seconds) = value.trim().parse::<u32>() {
-                let milliseconds = seconds.clamp(1, 120).saturating_mul(1_000);
-                update_profile_settings(&runtime, |settings| {
-                    settings.seek_short_time_duration = milliseconds;
-                });
-            }
+            let milliseconds = number(&value).clamp(1, 120) * 1_000;
+            update_profile_settings(&runtime, |settings| {
+                settings.seek_short_time_duration = milliseconds;
+            });
         }
     });
     ui.on_settings_change_next_video_popup_duration({
         let runtime = runtime.clone();
         move |value| {
-            if let Ok(seconds) = value.trim().parse::<u32>() {
-                let milliseconds = seconds.min(300).saturating_mul(1_000);
-                update_profile_settings(&runtime, |settings| {
-                    settings.next_video_notification_duration = milliseconds;
-                });
-            }
+            // ("Disabled" has no number: never.)
+            let milliseconds = number(&value).min(300) * 1_000;
+            update_profile_settings(&runtime, |settings| {
+                settings.next_video_notification_duration = milliseconds;
+            });
         }
     });
     ui.on_settings_change_external_player({
         let runtime = runtime.clone();
         move |value| {
-            let value = value.trim().to_owned();
-            update_profile_settings(&runtime, |settings| {
-                settings.player_type = (!value.is_empty()
-                    && !value.eq_ignore_ascii_case("built-in player"))
-                .then_some(value);
-            });
+            let player = crate::other_player::named(&value).map(|player| player.id.to_owned());
+            update_profile_settings(&runtime, |settings| settings.player_type = player);
         }
     });
     ui.on_settings_change_audio_language({
@@ -1701,7 +1699,10 @@ pub fn sync(
     ui.set_settings_gamepad_support(settings.gamepad_support);
     ui.set_settings_play_in_background(settings.play_in_background);
     ui.set_settings_subtitles_auto_select(settings.subtitles_auto_select);
-    ui.set_settings_subtitles_font(settings.subtitles_font.as_str().into());
+    ui.set_settings_subtitles_font(match settings.subtitles_font.as_str() {
+        STREMIOS_FONT => APPS_FONT.into(),
+        font => font.into(),
+    });
     ui.set_settings_subtitles_size(settings.subtitles_size.to_string().into());
     ui.set_settings_subtitles_bold(settings.subtitles_bold);
     ui.set_settings_subtitles_offset(settings.subtitles_offset.to_string().into());
@@ -1716,7 +1717,15 @@ pub fn sync(
             .to_string()
             .into(),
     );
-    ui.set_settings_external_player(settings.player_type.as_deref().unwrap_or_default().into());
+    ui.set_settings_external_player(
+        settings
+            .player_type
+            .as_deref()
+            .and_then(crate::other_player::named)
+            .map(|player| player.name)
+            .unwrap_or_default()
+            .into(),
+    );
     ui.set_settings_audio_language(
         settings
             .audio_language
@@ -1772,6 +1781,7 @@ pub fn sync(
     // Apply the same persisted values to the native MPV controls. A
     // stream-specific override is restored when that stream finishes loading.
     ui.set_player_seek_step_seconds(settings.seek_time_duration as f32 / 1_000.0);
+    ui.set_player_short_seek_step_seconds(settings.seek_short_time_duration as f32 / 1_000.0);
     if !ui.get_show_player() {
         ui.set_player_subtitle_size_percent(f32::from(settings.subtitles_size));
         ui.set_player_subtitle_offset_percent(f32::from(settings.subtitles_offset));
@@ -1817,5 +1827,19 @@ pub fn sync_data_export(
             ui.set_settings_export_state(5);
             ui.set_settings_export_detail(format!("{error:?}").into());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::number;
+
+    #[test]
+    fn a_choice_is_read_by_its_number() {
+        assert_eq!(number("125%"), 125);
+        assert_eq!(number(" 10 sec"), 10);
+        assert_eq!(number("30"), 30);
+        assert_eq!(number("Disabled"), 0);
+        assert_eq!(number(""), 0);
     }
 }

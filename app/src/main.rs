@@ -60,6 +60,7 @@ mod models;
 mod mpv_integration;
 pub mod network_tools;
 mod opening;
+mod other_player;
 mod paths;
 mod performance;
 mod playback;

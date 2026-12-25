@@ -794,7 +794,10 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
         updated += 1;
     }
     let next_poster_url = ui.get_player_next_episode_poster_url();
-    if let Some(poster) = images.get(next_poster_url.as_str()) {
+    let next_poster = images
+        .get(next_poster_url.as_str())
+        .or_else(|| pictures.cards.get(next_poster_url.as_str()));
+    if let Some(poster) = next_poster {
         ui.set_player_next_episode_poster(poster.clone());
         updated += 1;
     }

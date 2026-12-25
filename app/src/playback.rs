@@ -409,7 +409,7 @@ impl PlaybackSelections {
             let stream_url = preview
                 .trailer_streams
                 .first()
-                .and_then(|stream| trailer_stream_url(stream, streaming_server_url, settings));
+                .and_then(|stream| link_of(stream, streaming_server_url, settings));
             return Some(TrailerPreview {
                 meta_id: preview.id.clone(),
                 title: preview.name.clone(),
@@ -510,8 +510,8 @@ pub(crate) fn find_meta_preview<'a>(
         })
 }
 
-/// Renders the trailer stream as a URL the preview MPV worker can open.
-fn trailer_stream_url(
+/// The stream as a link that another player can open, or the preview's.
+pub(crate) fn link_of(
     stream: &Stream,
     streaming_server_url: Option<&url::Url>,
     settings: &Settings,

@@ -19,7 +19,7 @@ mod weights;
 pub use actor::{
     AudioTrack, Chapter, EndReason, HdrMode, OmniphonyAudioSettings, PlaybackCommand,
     PlaybackController, PlaybackEvent, PlaybackRuntime, PlaybackState, PlayerConfig,
-    SpatialAudioMode, SubtitleTrack, is_remote,
+    SpatialAudioMode, SubtitleStyle, SubtitleTrack, is_remote,
 };
 pub use ambient::AmbientLight;
 pub use ffi::{ApiVersion, HEADER_CLIENT_API_VERSION, MpvError};

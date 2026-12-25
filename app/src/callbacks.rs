@@ -77,6 +77,23 @@ fn next_source(
         .map(|source| source.id.clone())
 }
 
+/// Plays a source in the player that's chosen in Settings, when it isn't this one: that one's
+/// name, or why it didn't work. Trailers stay here.
+fn in_another_player(
+    runtime: &Runtime<DesktopEnv, AppModel>,
+    selected: &stremio_core::models::player::Selected,
+) -> Option<Result<&'static str, String>> {
+    selected.stream_request.as_ref()?;
+    let (player, link) = {
+        let model = runtime.model().ok()?;
+        let settings = &model.ctx.profile.settings;
+        let player = crate::other_player::named(settings.player_type.as_deref()?)?;
+        let server = model.streaming_server.base_url.as_ref();
+        (player, crate::playback::link_of(&selected.stream, server, settings))
+    };
+    Some(player.play(&link.unwrap_or_default()).map(|()| player.name))
+}
+
 /// Says that something went well, as a small message over the page.
 pub(crate) fn good_news(ui: &MainWindow, words: &str) {
     ui.set_good_news(words.into());
@@ -222,6 +239,15 @@ pub fn setup_ui_callbacks(
                 let _ = slint::invoke_from_event_loop(move || {
                     if by_itself && !navigation.is_player_visible() {
                         return; // (Closed in the meantime.)
+                    }
+                    if let Some(played) = in_another_player(&runtime, &selected) {
+                        if let Some(ui) = ui_weak.upgrade() {
+                            match played {
+                                Ok(name) => good_news(&ui, &format!("Playing in {name}.")),
+                                Err(words) => ui.set_notice(words.into()),
+                            }
+                        }
+                        return;
                     }
                     if let Some(ui) = ui_weak.upgrade() {
                         let detail_title = ui.get_detail_title().to_string();

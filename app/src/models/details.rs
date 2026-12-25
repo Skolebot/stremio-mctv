@@ -1351,6 +1351,7 @@ pub fn sync(
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .to_lowercase();
             let now = chrono::Utc::now();
+            let hide_spoilers = ui.get_settings_hide_spoilers();
 
             for video in &videos_for_active_season {
                 let ep_num = video
@@ -1395,12 +1396,17 @@ pub fn sync(
                 let thumb_url = video
                     .thumbnail
                     .as_ref()
-                    .and_then(|url_str| url::Url::parse(url_str).ok());
+                    .and_then(|url_str| url::Url::parse(url_str).ok())
+                    .map(|url| match hide_spoilers && !is_watched {
+                        true => crate::image_cache::veiled(url.as_str()),
+                        false => url.into(),
+                    })
+                    .unwrap_or_default();
 
                 episode_fingerprint.str(&video.id);
                 episode_fingerprint.str(&video.title);
                 episode_fingerprint.str(&released_str);
-                episode_fingerprint.optional_str(thumb_url.as_ref().map(url::Url::as_str));
+                episode_fingerprint.str(&thumb_url);
                 episode_fingerprint.u64(active_season as u64);
                 episode_fingerprint.u64(u64::from(ep_num));
                 episode_fingerprint.bool(is_upcoming);
@@ -1412,16 +1418,12 @@ pub fn sync(
                     id: video.id.as_str().into(),
                     title: video.title.as_str().into(),
                     released: released_str.into(),
-                    thumbnail_url: thumb_url
-                        .as_ref()
-                        .map(url::Url::as_str)
-                        .unwrap_or_default()
-                        .into(),
                     // (Asked for by the episodes on screen: a season can have hundreds.)
                     thumbnail: crate::image_cache::kept(
                         crate::image_cache::Size::Card,
-                        thumb_url.as_ref().map(url::Url::as_str).unwrap_or_default(),
+                        &thumb_url,
                     ),
+                    thumbnail_url: thumb_url.into(),
                     season: active_season,
                     episode_num: ep_num as i32,
                     is_upcoming,

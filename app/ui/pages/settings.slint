@@ -726,11 +726,6 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_GAMEPAD" => "Gamepad support");
-                        ToggleSwitch { unit: root.unit; checked: root.gamepad-support; toggled => { root.change-gamepad-support(self.on); } }
-                    }
-                    SettingsOption {
-                        unit: root.unit;
                         label: @tr("SETTINGS_BLUR_UNWATCHED_IMAGE" => "Blur pictures of unwatched episodes");
                         ToggleSwitch { unit: root.unit; checked: root.hide-spoilers; toggled => { root.change-hide-spoilers(self.on); } }
                     }
@@ -782,8 +777,8 @@ export component SettingsPage inherits Page {
                             width: 16 * root.unit;
                             unit: root.unit;
                             field-width: 16 * root.unit;
-                            value: root.subtitles-font != "" ? root.subtitles-font : "Roboto";
-                            options: ["PlusJakartaSans", "Roboto", "Arial", "Helvetica", "Times New Roman", "Verdana", "Courier", "Lucida Console", "sans-serif", "serif", "monospace"];
+                            value: root.subtitles-font != "" ? root.subtitles-font : "San Francisco";
+                            options: ["San Francisco", "PlusJakartaSans", "Arial", "Helvetica", "Times New Roman", "Verdana", "Courier", "Lucida Console", "sans-serif", "serif", "monospace"];
                             open: root.subtitles-font-open;
                             toggle => { root.subtitles-font-open = !root.subtitles-font-open; }
                             selected(value) => {
@@ -1380,7 +1375,7 @@ export component SettingsPage inherits Page {
                             unit: root.unit;
                             field-width: 16 * root.unit;
                             value: root.external-player != "" ? root.external-player : "Disabled";
-                            options: ["Disabled", "VLC", "MPV", "MPC-HC", "IINA", "Just Player", "MX Player"];
+                            options: ["Disabled", "VLC", "mpv", "MPC-HC"];
                             open: root.external-player-open;
                             toggle => { root.external-player-open = !root.external-player-open; }
                             selected(value) => {
@@ -1397,7 +1392,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_ASS_SUBTITLES_STYLING" => "Keep the style of ASS subtitles");
+                        label: @tr("SETTINGS_ASS_SUBTITLES_STYLING" => "Use this style for ASS subtitles too");
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.ass-subtitles-styling;
@@ -1553,7 +1548,6 @@ export component SettingsPage inherits Page {
                             { label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate History"), value: "Backspace" },
                             { label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Full Screen"), value: "F" },
                             { label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show Shortcuts"), value: "Ctrl + /" },
-                            { label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad Guide"), value: "Ctrl + G" },
                         ] : SettingsOption {
                             unit: root.unit;
                             label: shortcut.label;

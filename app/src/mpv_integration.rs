@@ -14,8 +14,8 @@ use anyhow::{Context, anyhow};
 use playback_mpv::{
     EndReason, HdrMode, OmniphonyAudioSettings, PlaybackCommand, PlaybackController, PlaybackEvent,
     PlaybackRuntime, PlaybackState, PlayerConfig, PreviewConfig, PreviewRuntime, RenderContext,
-    RenderOutcome, RenderSource, SpatialAudioMode, ThumbnailConfig, ThumbnailRuntime,
-    ThumbnailSource,
+    RenderOutcome, RenderSource, SpatialAudioMode, SubtitleStyle, ThumbnailConfig,
+    ThumbnailRuntime, ThumbnailSource,
 };
 use slint::{
     BorrowedOpenGLTextureBuilder, BorrowedOpenGLTextureOrigin, ComponentHandle, ModelRc,
@@ -883,29 +883,42 @@ fn apply_player_episode_selector(
     ui_weak: &slint::Weak<MainWindow>,
     projection: PlayerEpisodeSelectorProjection,
 ) {
-    let next_episode_thumbnail_url = url::Url::parse(&projection.next_episode_thumbnail_url).ok();
-    let next_episode_poster =
-        crate::image_cache::get_poster_image(&next_episode_thumbnail_url, ui_weak);
+    let hide_spoilers = ui.get_settings_hide_spoilers();
+    let next_episode_url = url::Url::parse(&projection.next_episode_thumbnail_url).ok();
+    let (next_episode_poster, next_episode_url) = match &next_episode_url {
+        Some(url) if hide_spoilers => {
+            let url = crate::image_cache::veiled(url.as_str());
+            (crate::image_cache::wanted(crate::image_cache::Size::Card, &url), url)
+        }
+        url => (
+            crate::image_cache::get_poster_image(url, ui_weak),
+            projection.next_episode_thumbnail_url,
+        ),
+    };
     let series_logo_url = url::Url::parse(&projection.series_logo_url).ok();
     let series_logo = crate::image_cache::get_poster_image(&series_logo_url, ui_weak);
     let episodes = projection
         .episodes
         .into_iter()
         .map(|episode| {
-            let thumbnail_url = url::Url::parse(&episode.thumbnail_url).ok();
+            let hidden = hide_spoilers
+                && !episode.is_watched
+                && episode.id != projection.active_video_id;
+            let thumbnail_url = url::Url::parse(&episode.thumbnail_url)
+                .map(|url| match hidden {
+                    true => crate::image_cache::veiled(url.as_str()),
+                    false => url.into(),
+                })
+                .unwrap_or_default();
             EpisodeItem {
                 id: episode.id.into(),
                 title: episode.title.into(),
                 released: episode.released.into(),
-                thumbnail_url: thumbnail_url
-                    .as_ref()
-                    .map(url::Url::as_str)
-                    .unwrap_or_default()
-                    .into(),
                 thumbnail: crate::image_cache::kept(
                     crate::image_cache::Size::Card,
-                    thumbnail_url.as_ref().map(url::Url::as_str).unwrap_or_default(),
+                    &thumbnail_url,
                 ),
+                thumbnail_url: thumbnail_url.into(),
                 season: episode.season,
                 episode_num: episode.episode_num,
                 is_upcoming: episode.is_upcoming,
@@ -926,7 +939,7 @@ fn apply_player_episode_selector(
     ui.set_player_has_next_episode(projection.has_next_episode);
     ui.set_player_next_episode_title(projection.next_episode_title.into());
     ui.set_player_next_episode_poster(next_episode_poster);
-    ui.set_player_next_episode_poster_url(projection.next_episode_thumbnail_url.into());
+    ui.set_player_next_episode_poster_url(next_episode_url.into());
     ui.set_player_series_name(projection.series_name.as_str().into());
     ui.set_player_next_series_name(projection.series_name.into());
     ui.set_player_series_runtime(projection.series_runtime.into());
@@ -2330,14 +2343,22 @@ impl NativePlaybackBridge {
 
         ui.on_player_open_external_player({
             let session = self.session.clone();
+            let core = core.clone();
+            let weak = ui.as_weak();
             move || {
                 let url = lock_session(&session).url.clone();
-                let Some(url) = url else {
+                let (Some(ui), Some(url)) = (weak.upgrade(), url) else {
                     tracing::warn!("cannot open an external player before a stream is loaded");
                     return;
                 };
-                if let Err(error) = open::that(&url) {
-                    tracing::error!(%error, "failed to open stream in an external player");
+                let chosen = core
+                    .model()
+                    .ok()
+                    .and_then(|model| model.ctx.profile.settings.player_type.clone());
+                match crate::other_player::play(chosen.as_deref(), &url) {
+                    Ok(()) if !ui.get_player_paused() => ui.invoke_player_toggle_pause(),
+                    Ok(()) => {}
+                    Err(words) => ui.set_notice(words.into()),
                 }
             }
         });
@@ -4163,6 +4184,29 @@ fn expand_language_code(code: &str) -> String {
     }
 }
 
+/// What Settings say about the subtitles' looks, in the player's words.
+fn subtitle_style(settings: &stremio_core::types::profile::Settings) -> SubtitleStyle {
+    let color = |hex: &str, usual: slint::Color| {
+        let color = crate::config::parse_color(hex).unwrap_or(usual);
+        [color.alpha(), color.red(), color.green(), color.blue()]
+    };
+    let black = slint::Color::from_rgb_u8(0, 0, 0);
+    SubtitleStyle {
+        font: match settings.subtitles_font.as_str() {
+            crate::models::settings::STREMIOS_FONT => "SF Pro Text",
+            "PlusJakartaSans" => "Plus Jakarta Sans",
+            "Courier" => "Courier New",
+            font => font,
+        }
+        .to_owned(),
+        bold: settings.subtitles_bold,
+        color: color(&settings.subtitles_text_color, slint::Color::from_rgb_u8(255, 255, 255)),
+        background: color(&settings.subtitles_background_color, slint::Color::default()),
+        outline: color(&settings.subtitles_outline_color, black),
+        over_their_own: settings.ass_subtitles_styling,
+    }
+}
+
 /// The subtitles lie at the height that was chosen, but over the player's buttons while those
 /// are out.
 fn place_subtitles(ui: &MainWindow, controller: &PlaybackController) {
@@ -4264,6 +4308,9 @@ fn restore_stream_state(
         .unwrap_or(5.0);
     log_command(controller.send(PlaybackCommand::SetSubtitleDelay(subtitle_delay)));
     log_command(controller.send(PlaybackCommand::SetAudioDelay(audio_delay)));
+    if let Some(settings) = &settings {
+        log_command(controller.send(PlaybackCommand::SetSubtitleStyle(subtitle_style(settings))));
+    }
     log_command(controller.send(PlaybackCommand::SetSubtitleScale(
         f64::from(subtitle_size) / 100.0,
     )));

@@ -407,15 +407,27 @@ async fn load_from_disk(url: &str) -> Option<ImageEntry> {
     decode(bytes).await.ok().map(|(decoded, _bytes)| decoded)
 }
 
+/// In front of a picture's address: no more of it than a blur.
+const VEIL: &str = "veil:";
+
+/// The address of an episode's picture, for one that may give the story away.
+pub fn veiled(url: &str) -> String {
+    format!("{VEIL}{url}")
+}
+
 /// Makes a card's version of a picture and keeps that on disk too, so that the
 /// next start has little to read and next to nothing to work out.
 async fn make_small(size: Size, url: &str, key: &str) -> Result<ImageEntry, String> {
+    // (So few pixels that only the colours are left, drawn large and soft.)
+    let (url, room) = match url.strip_prefix(VEIL) {
+        Some(url) => (url, Some((18, 18))),
+        None => (url, size.room()),
+    };
     let full = match load_from_disk(url).await {
         Some(full) => full,
         None => download_and_cache(url).await?,
     };
-    let Some((width, height)) = size
-        .room()
+    let Some((width, height)) = room
         .and_then(|room| crate::shrink::fitting((full.width(), full.height()), room))
     else {
         return Ok(full);

@@ -390,6 +390,7 @@ pub enum PlaybackCommand {
     SetSubtitleDelay(i64),
     SetSubtitleScale(f64),
     SetSubtitlePosition(f64),
+    SetSubtitleStyle(SubtitleStyle),
     SetSecondarySubtitleScale(f64),
     SetSecondarySubtitlePosition(f64),
     SetAudioDelay(i64),
@@ -514,6 +515,47 @@ fn load_file_options(url: &str, start_at: Option<f64>) -> Option<String> {
         options.push(format!("start={start_at:.3}"));
     }
     (!options.is_empty()).then(|| options.join(","))
+}
+
+/// How subtitles without a style of their own are drawn. Colours are alpha, red, green, blue.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubtitleStyle {
+    pub font: String,
+    pub bold: bool,
+    pub color: [u8; 4],
+    pub background: [u8; 4],
+    pub outline: [u8; 4],
+    /// Also those that have one: ASS subtitles.
+    pub over_their_own: bool,
+}
+
+impl SubtitleStyle {
+    /// MPV's options for it. The ones an older MPV doesn't know come after those it does.
+    fn options(&self) -> Vec<(&'static str, String)> {
+        let color = |[a, r, g, b]: [u8; 4]| format!("#{a:02X}{r:02X}{g:02X}{b:02X}");
+        // The box around the lines is a border style of its own, as wide as the shadow is far.
+        let boxed = self.background[0] > 0;
+        let either = |yes: &str, no: &str, is: bool| if is { yes } else { no }.to_owned();
+        vec![
+            ("sub-font", self.font.clone()),
+            ("sub-bold", either("yes", "no", self.bold)),
+            ("sub-color", color(self.color)),
+            ("sub-back-color", color(self.background)),
+            ("sub-shadow-offset", either("6", "0", boxed)),
+            ("sub-ass-override", either("force", "scale", self.over_their_own)),
+            ("sub-border-color", color(self.outline)),
+            ("sub-outline-color", color(self.outline)),
+            ("sub-border-style", either("background-box", "outline-and-shadow", boxed)),
+        ]
+    }
+
+    fn apply(&self, client: &MpvClient) {
+        for (name, value) in self.options() {
+            if let Err(error) = client.set_string(name, &value) {
+                tracing::debug!(%error, name, "this MPV doesn't know the subtitles' option");
+            }
+        }
+    }
 }
 
 /// What `ytdl_hook` has to know, as an MPV `script-opts` value: which links aren't its
@@ -1450,6 +1492,10 @@ fn handle_command(
         }
         PlaybackCommand::SetSubtitlePosition(position) => {
             client.set_double("sub-pos", position.clamp(0.0, 100.0))
+        }
+        PlaybackCommand::SetSubtitleStyle(style) => {
+            style.apply(client);
+            Ok(())
         }
         PlaybackCommand::SetSecondarySubtitleScale(scale) => {
             client.set_double("secondary-sub-scale", scale.clamp(0.25, 4.0))

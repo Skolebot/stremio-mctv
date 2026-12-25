@@ -133,6 +133,10 @@ pub(crate) fn install_close_handler(ui: &MainWindow) {
             }
         } else {
             tracing::info!("main window closed to the system tray");
+            // (Nobody closes a window to go on hearing the film.)
+            if let Some(ui) = ui_weak.upgrade() {
+                crate::rest::pause(&ui);
+            }
         }
         CloseRequestResponse::HideWindow
     });

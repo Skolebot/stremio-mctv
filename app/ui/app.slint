@@ -1329,11 +1329,6 @@ export component MainWindow inherits Window {
             enabled: !root.effective-show-player;
             activated => { root.shortcuts-modal-open = !root.shortcuts-modal-open; }
         }
-        KeyBinding {
-            keys: @keys(Control + G);
-            enabled: !root.effective-show-player;
-            activated => { root.gamepad-modal-open = !root.gamepad-modal-open; }
-        }
     }
 
     // Visual layout routing
