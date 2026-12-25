@@ -818,7 +818,10 @@ fn apply_player_episode_selector(
                     .map(url::Url::as_str)
                     .unwrap_or_default()
                     .into(),
-                thumbnail: crate::image_cache::get_poster_image(&thumbnail_url, ui_weak),
+                thumbnail: crate::image_cache::kept(
+                    crate::image_cache::Size::Card,
+                    thumbnail_url.as_ref().map(url::Url::as_str).unwrap_or_default(),
+                ),
                 season: episode.season,
                 episode_num: episode.episode_num,
                 is_upcoming: episode.is_upcoming,
@@ -839,6 +842,7 @@ fn apply_player_episode_selector(
     ui.set_player_has_next_episode(projection.has_next_episode);
     ui.set_player_next_episode_title(projection.next_episode_title.into());
     ui.set_player_next_episode_poster(next_episode_poster);
+    ui.set_player_next_episode_poster_url(projection.next_episode_thumbnail_url.into());
     ui.set_player_series_name(projection.series_name.as_str().into());
     ui.set_player_next_series_name(projection.series_name.into());
     ui.set_player_series_runtime(projection.series_runtime.into());
@@ -858,6 +862,7 @@ fn clear_player_episode_selector(ui: &MainWindow) {
     ui.set_player_has_next_episode(false);
     ui.set_player_next_episode_title("".into());
     ui.set_player_next_episode_poster(slint::Image::default());
+    ui.set_player_next_episode_poster_url("".into());
     ui.set_player_series_name("".into());
     ui.set_player_next_series_name("".into());
     ui.set_player_series_runtime("".into());

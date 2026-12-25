@@ -474,24 +474,32 @@ export component TvStrip inherits TouchArea {
     in property <length> edge;
     in property <length> card-width;
     in property <int> count;
+    // Cards exist only around what is seen, however many there are to show: `slots` of
+    // them, and each moves on to the other end when it leaves. `at` says what a slot shows.
+    out property <int> slots: min(root.count, 2 * ceil(root.width / (root.card-width + root.gap)) + 2);
+    private property <int> first: clamp(floor((-strip.viewport-x - root.edge) / (root.card-width + root.gap)) - 1, 0, root.count - root.slots);
+    public pure function at(slot: int) -> int { return root.first + mod(slot - root.first, root.slots); }
     private property <length> u: root.unit / 14;
     private property <length> gap: 16 * u;
     private property <length> step: max(1, floor((root.width - 2 * edge + gap) / (card-width + gap))) * (card-width + gap);
     private property <length> to: 0px;
+    // Never further than there are cards, also after the window or the list has changed.
+    private property <length> most: max(0px, strip.viewport-width - strip.width);
+    private property <length> now: min(root.to, root.most);
     public pure function place(i: int) -> length { return root.edge + i * (root.card-width + root.gap); }
     changed count => { root.to = 0px; }
     mouse-cursor: default;
     scroll-event(e) => {
         // Up and down belong to the page.
         if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
-        root.to = clamp(root.to - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, strip.viewport-width - strip.width);
+        root.to = clamp(root.now - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, root.most);
         return accept;
     }
     strip := Flickable {
         interactive: false;
         viewport-width: max(self.width, 2 * root.edge + root.count * (root.card-width + root.gap) - root.gap);
         viewport-height: self.height;
-        viewport-x: -root.to;
+        viewport-x: -root.now;
         animate viewport-x { duration: 520ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
         @children
     }
@@ -499,15 +507,15 @@ export component TvStrip inherits TouchArea {
         x: 12 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
         background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-        visible: root.to > 0px && root.has-hover;
-        clicked => { root.to = max(0px, root.to - root.step); }
+        visible: root.now > 0px && root.has-hover;
+        clicked => { root.to = max(0px, root.now - root.step); }
     }
     RoundButton {
         x: parent.width - 48 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
         background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-        visible: root.to + strip.width < strip.viewport-width - 1px && root.has-hover;
-        clicked => { root.to = min(strip.viewport-width - strip.width, root.to + root.step); }
+        visible: root.now < root.most - 1px && root.has-hover;
+        clicked => { root.to = min(root.most, root.now + root.step); }
     }
 }
 
@@ -525,6 +533,8 @@ export component TvBanner inherits Rectangle {
     private property <float> big: clamp(root.height / (620 * u), 1, 1.8);
     private property <length> v: u * (1 + (root.big - 1) * 0.45);
     private property <FeaturedItem> now: root.items[root.at];
+    // Fewer titles than before must not leave an empty picture.
+    changed items => { if (root.at >= root.items.length) { root.at = 0; } }
     callback play(string, string);
     callback open(string, string);
     callback toggle-library(string, string);
@@ -638,23 +648,23 @@ export component TvCard inherits Rectangle {
     in property <length> u: 1px;
     in property <MediaCardItem> item;
     in property <bool> wide;
-    in property <bool> near: true;
     callback clicked;
     callback play;
     callback remove;
-    callback picture-requested(string);
+    callback poster-requested(string);
+    callback wide-requested(string);
     function ask() {
-        if (root.near && root.wide && root.item.backdrop.width == 0 && root.item.backdrop-url != "") { root.picture-requested(root.item.backdrop-url); }
-        if (root.near && root.item.poster.width == 0 && root.item.poster-url != "") { root.picture-requested(root.item.poster-url); }
+        if (root.wide && root.item.backdrop.width == 0 && root.item.backdrop-url != "") { root.wide-requested(root.item.backdrop-url); }
+        if (root.item.poster.width == 0 && root.item.poster-url != "") { root.poster-requested(root.item.poster-url); }
     }
     init => { root.ask(); }
-    changed near => { root.ask(); }
     changed item => { root.ask(); }
 
     face := Lift {
         u: root.u;
-        picture: !root.near ? @image-url("") : (root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster);
-        hovered: hit.has-hover || bin.has-hover;
+        picture: root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster;
+        // (Cards that pass under a resting pointer while the page moves stay calm.)
+        hovered: (hit.has-hover || bin.has-hover) && !Motion.scrolling;
         pressed: hit.pressed;
         grow: root.wide ? 0.035 : 0.055;
         px: hit.mouse-x / max(1px, hit.width);
@@ -744,6 +754,9 @@ export component TvRow inherits Rectangle {
     private property <length> edge: root.lead + 38 * u;
     private property <length> step: max(1, floor((root.width - edge - right-edge + gap) / (card-w + gap))) * (card-w + gap);
     private property <length> to: 0px;
+    // Never further than there are cards, also after the window or the list has changed.
+    private property <length> most: max(0px, strip.viewport-width - strip.width);
+    private property <length> now: min(root.to, root.most);
     out property <length> tall: 34 * u + card-h + 30 * u;
     // Whether there is a page with the rest.
     in property <bool> more: true;
@@ -751,8 +764,14 @@ export component TvRow inherits Rectangle {
     callback item-selected(string, string, string);
     callback play(string);
     callback remove(string);
-    callback picture-requested(string);
+    callback poster-requested(string);
+    callback wide-requested(string);
     height: root.tall;
+
+    // Cards exist only around what is seen, however many there are to show; each
+    // moves on to the other end when it leaves.
+    private property <int> slots: min(root.items.length, 2 * ceil(root.width / (root.card-w + root.gap)) + 2);
+    private property <int> first: clamp(floor((-strip.viewport-x - root.edge) / (root.card-w + root.gap)) - 1, 0, root.items.length - root.slots);
 
     HorizontalLayout {
         x: root.edge;
@@ -785,7 +804,7 @@ export component TvRow inherits Rectangle {
         mouse-cursor: default;
         scroll-event(e) => {
             if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
-            root.to = clamp(root.to - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, strip.viewport-width - strip.width);
+            root.to = clamp(root.now - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, root.most);
             Motion.moved();
             return accept;
         }
@@ -793,26 +812,28 @@ export component TvRow inherits Rectangle {
             interactive: false;
             viewport-width: max(self.width, root.edge + root.right-edge + root.items.length * (root.card-w + root.gap) - root.gap);
             viewport-height: self.height;
-            viewport-x: -root.to;
+            viewport-x: -root.now;
             animate viewport-x { duration: 520ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-            for card[i] in root.items : TvCard {
+            for slot in root.slots : TvCard {
+                private property <int> i: root.first + mod(slot - root.first, root.slots);
+                private property <MediaCardItem> card: root.items[self.i];
                 y: root.air;
                 previews: root.previews;
                 preview-delay: root.preview-delay;
                 preview-soon(id, kind) => { root.preview-soon(id, kind); }
                 preview(id, kind, x, y, w, h) => { root.preview(id, kind, x, y, w, h); }
                 preview-over => { root.preview-over(); }
-                x: root.edge + i * (root.card-w + root.gap);
+                x: root.edge + self.i * (root.card-w + root.gap);
                 width: root.card-w;
                 height: root.card-h;
                 u: root.u;
-                item: card;
+                item: self.card;
                 wide: root.wide;
-                near: self.x > root.to - 2 * root.width && self.x < root.to + 2 * root.width;
-                clicked => { root.item-selected(card.id, card.media-type, card.video-id); }
-                play => { root.play(card.id); }
-                remove => { root.remove(card.id); }
-                picture-requested(url) => { root.picture-requested(url); }
+                clicked => { root.item-selected(self.card.id, self.card.media-type, self.card.video-id); }
+                play => { root.play(self.card.id); }
+                remove => { root.remove(self.card.id); }
+                poster-requested(url) => { root.poster-requested(url); }
+                wide-requested(url) => { root.wide-requested(url); }
             }
             if (root.loading && root.items.length == 0) : Rectangle {
                 for i in 10 : Rectangle { x: root.edge + i * (root.card-w + root.gap); y: root.air; width: root.card-w; height: root.card-h; border-radius: 12 * u; background: #ffffff0f; }
@@ -822,15 +843,15 @@ export component TvRow inherits Rectangle {
             x: root.lead + 12 * u; y: root.air + root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
             background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-            visible: root.to > 0px && over.has-hover;
-            clicked => { root.to = max(0px, root.to - root.step); }
+            visible: root.now > 0px && over.has-hover;
+            clicked => { root.to = max(0px, root.now - root.step); }
         }
         right := RoundButton {
             x: parent.width - 48 * u; y: root.air + root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
             background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-            visible: root.to + strip.width < strip.viewport-width - 1px && over.has-hover;
-            clicked => { root.to = min(strip.viewport-width - strip.width, root.to + root.step); }
+            visible: root.now < root.most - 1px && over.has-hover;
+            clicked => { root.to = min(root.most, root.now + root.step); }
         }
     }
 }

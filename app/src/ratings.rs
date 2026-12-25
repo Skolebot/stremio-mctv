@@ -44,6 +44,22 @@ pub fn clear_current_media() {
     }
 }
 
+/// The scores of the title before go at once when another one is opened.
+pub fn leave(ui: &MainWindow, media_id: &str) {
+    let other = CURRENT_MEDIA_ID
+        .get_or_init(|| Mutex::new(String::new()))
+        .lock()
+        .is_ok_and(|current| *current != media_id);
+    if other {
+        clear_current_media();
+        ui.set_detail_rt_rating("".into());
+        ui.set_detail_metacritic_rating("".into());
+        ui.set_detail_letterboxd_rating("".into());
+        ui.set_detail_anilist_rating("".into());
+        ui.set_detail_kitsu_rating("".into());
+    }
+}
+
 pub fn fetch_and_project(
     ui_weak: slint::Weak<MainWindow>,
     media_id: String,
@@ -329,7 +345,11 @@ async fn fetch_metacritic_rating(title: &str, is_tv: bool) -> Option<String> {
 
     // Fallback: regex on c-siteReviewScore
     if let Some(pos) = html.find("c-siteReviewScore") {
-        let slice = &html[pos..pos + 120.min(html.len() - pos)];
+        // (Not a fixed number of bytes: cutting a letter in two would end the program.)
+        let end = (pos..=html.len().min(pos + 120))
+            .rfind(|end| html.is_char_boundary(*end))
+            .unwrap_or(pos);
+        let slice = &html[pos..end];
         if let Some(start) = slice.find("<span>") {
             let num_slice = &slice[start + 6..];
             if let Some(end) = num_slice.find("</span>") {

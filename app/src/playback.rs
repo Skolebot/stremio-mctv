@@ -468,7 +468,10 @@ impl PlaybackSelections {
 }
 
 /// Searches every loaded catalog for the metadata preview of one item.
-fn find_meta_preview<'a>(model: &'a AppModel, meta_id: &str) -> Option<&'a MetaItemPreview> {
+pub(crate) fn find_meta_preview<'a>(
+    model: &'a AppModel,
+    meta_id: &str,
+) -> Option<&'a MetaItemPreview> {
     let details =
         model
             .meta_details

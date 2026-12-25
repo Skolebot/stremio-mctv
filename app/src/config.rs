@@ -325,7 +325,10 @@ pub async fn save_config_async(config: &AppConfig) -> anyhow::Result<()> {
 
 pub fn parse_color(hex: &str) -> Option<slint::Color> {
     let hex = hex.trim_start_matches('#');
-    if hex.len() == 6 {
+    // (Cutting other letters in the middle would end the program.)
+    if !hex.is_ascii() {
+        None
+    } else if hex.len() == 6 {
         let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
         let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
         let b = u8::from_str_radix(&hex[4..6], 16).ok()?;

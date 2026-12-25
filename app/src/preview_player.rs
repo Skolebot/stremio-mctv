@@ -11,9 +11,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use playback_mpv::{
     PreviewController, PreviewEvent, PreviewFrame, PreviewSource, PreviewUnavailableReason,
 };
-use slint::ComponentHandle;
 
-use crate::{MainWindow, playback::TrailerPreview, trailer_links};
+
+use crate::{
+    MainWindow,
+    image_cache::{self, Size},
+    playback::TrailerPreview,
+    trailer_links,
+};
 
 /// Trailers open a few seconds in: the first frames are usually a distributor
 /// bumper or black, which reads as a broken preview in a card this small.
@@ -349,7 +354,6 @@ fn apply_projection(ui: &MainWindow, projection: &UiProjection) {
 }
 
 fn apply_metadata(ui: &MainWindow, trailer: &TrailerPreview) {
-    let ui_weak = ui.as_weak();
     ui.set_hover_preview_title(trailer.title.as_str().into());
     ui.set_hover_preview_year(trailer.year.as_str().into());
     ui.set_hover_preview_runtime(trailer.runtime.as_str().into());
@@ -363,10 +367,15 @@ fn apply_metadata(ui: &MainWindow, trailer: &TrailerPreview) {
             .map(|genre| slint::SharedString::from(genre.as_str()))
             .collect::<Vec<_>>(),
     )));
-    ui.set_hover_preview_poster(crate::image_cache::get_poster_image(
-        &trailer.poster,
-        &ui_weak,
-    ));
+    // The card's own picture until the large one is there.
+    let poster_url = trailer.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
+    let poster = image_cache::wanted(Size::Full, poster_url);
+    ui.set_hover_preview_poster(if poster.size().width > 0 {
+        poster
+    } else {
+        image_cache::kept(Size::Card, poster_url)
+    });
+    ui.set_hover_preview_poster_url(poster_url.into());
 }
 
 fn unavailable_status(reason: &PreviewUnavailableReason) -> String {

@@ -7,12 +7,72 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         Arc, Mutex, OnceLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::{Duration, Instant, SystemTime},
 };
 use tokio::sync::Semaphore;
 use url::Url;
+
+/// How large a picture is kept. A card has its own small version, made once from the
+/// full one: sharper than what the graphics card makes of it, and a fraction of the memory.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum Size {
+    Full,
+    /// Posters, episodes: all that is shown as a card.
+    Card,
+    /// As wide as Continue Watching's cards, however tall.
+    Wide,
+    /// An add-on's logo.
+    Icon,
+}
+
+/// Pixels to one of a Mac's points on the largest screen, in hundredths.
+static CARD_SCALE: AtomicU32 = AtomicU32::new(150);
+
+pub fn set_card_scale(scale: f32) {
+    // (In steps, so that another screen doesn't mean other files.)
+    let scale = ((scale.clamp(1.0, 3.0) * 8.0).ceil() / 8.0 * 100.0) as u32;
+    CARD_SCALE.store(scale, Ordering::Relaxed);
+}
+
+impl Size {
+    /// Where the picture goes in the caches, on disk too. The full one has its address.
+    fn key(self, url: &str) -> String {
+        let scale = CARD_SCALE.load(Ordering::Relaxed);
+        match self {
+            Self::Full => url.to_owned(),
+            Self::Card => format!("card{scale}:{url}"),
+            Self::Wide => format!("wide{scale}:{url}"),
+            Self::Icon => format!("icon{scale}:{url}"),
+        }
+    }
+
+    /// What a key stands for: the size and the picture's address.
+    pub fn of(key: &str) -> (Self, &str) {
+        for (word, size) in [("card", Self::Card), ("wide", Self::Wide), ("icon", Self::Icon)] {
+            if let Some(rest) = key.strip_prefix(word)
+                && let Some((scale, url)) = rest.split_once(':')
+                && !scale.is_empty()
+                && scale.bytes().all(|byte| byte.is_ascii_digit())
+            {
+                return (size, url);
+            }
+        }
+        (Self::Full, key)
+    }
+
+    /// The room it is shown in, in pixels, with what a card grows when it's pointed at.
+    fn room(self) -> Option<(u32, u32)> {
+        let points = |count: u32| count * CARD_SCALE.load(Ordering::Relaxed) / 100;
+        match self {
+            Self::Full => None,
+            Self::Card => Some((points(304), points(272))),
+            Self::Wide => Some((points(304), points(620))),
+            Self::Icon => Some((points(100), points(100))),
+        }
+    }
+}
 
 type ImageEntry = SharedPixelBuffer<Rgba8Pixel>;
 type RefreshFn = Arc<dyn Fn(Vec<String>) + Send + Sync>;
@@ -87,42 +147,43 @@ pub fn get_poster_image_ref(
     get_image(url.as_str(), true)
 }
 
-/// Returns an already-decoded image without initiating I/O. This is used while
+/// Returns an already-decoded picture without initiating I/O. This is used while
 /// building virtualized models; the visible Slint delegates request misses.
 #[cfg_attr(feature = "profiling", hotpath::measure)]
-pub fn get_cached_image(url: &Option<Url>) -> slint::Image {
-    let Some(url) = url else {
-        return slint::Image::default();
-    };
-
-    get_image(url.as_str(), false)
-}
-
-pub fn get_cached_image_url(url: &str) -> slint::Image {
+pub fn kept(size: Size, url: &str) -> slint::Image {
     if url.is_empty() {
         slint::Image::default()
     } else {
-        get_image(url, false)
+        get_image(&size.key(url), false)
     }
 }
 
-pub fn request_image(url: &str) {
-    if !url.is_empty() {
-        let _ = get_image(url, true);
+/// The picture if it is there, and asks for it if it isn't.
+#[cfg_attr(feature = "profiling", hotpath::measure)]
+pub fn wanted(size: Size, url: &str) -> slint::Image {
+    if url.is_empty() {
+        slint::Image::default()
+    } else {
+        get_image(&size.key(url), true)
     }
 }
 
 fn get_image(url: &str, request_on_miss: bool) -> slint::Image {
+    // Small ones are shown again and again, as rows come and go: they stay on the graphics card.
+    let image = |buffer: ImageEntry| match Size::of(url).0 {
+        Size::Full => slint::Image::from_rgba8(buffer),
+        _ => slint::Image::from_rgba8_kept(buffer),
+    };
     if let Some(buffer) = required_image_cache().get(url) {
         crate::performance::counters().record_image_memory_hit();
-        return slint::Image::from_rgba8(buffer);
+        return image(buffer);
     }
     if let Some(buffer) = image_cache().get(url) {
         crate::performance::counters().record_image_memory_hit();
         if request_on_miss {
             required_image_cache().insert(url.to_owned(), buffer.clone());
         }
-        return slint::Image::from_rgba8(buffer);
+        return image(buffer);
     }
 
     if request_on_miss {
@@ -272,7 +333,10 @@ async fn process_fetch(job: FetchJob) {
             crate::performance::counters().record_image_disk_hit();
             Ok(buffer)
         }
-        None => download_and_cache(&job.url).await,
+        None => match Size::of(&job.url) {
+            (Size::Full, url) => download_and_cache(url).await,
+            (size, url) => make_small(size, url, &job.url).await,
+        },
     };
 
     match result {
@@ -304,7 +368,7 @@ async fn process_fetch(job: FetchJob) {
 }
 
 fn sanitized_url_for_log(raw: &str) -> String {
-    url::Url::parse(raw)
+    url::Url::parse(Size::of(raw).1)
         .map(|parsed| format!("{}/<redacted>", parsed.origin().ascii_serialization()))
         .unwrap_or_else(|_| "<invalid-url>".to_owned())
 }
@@ -332,6 +396,60 @@ async fn load_from_disk(url: &str) -> Option<ImageEntry> {
     .flatten()?;
 
     decode(bytes).await.ok().map(|(decoded, _bytes)| decoded)
+}
+
+/// Makes a card's version of a picture and keeps that on disk too, so that the
+/// next start has little to read and next to nothing to work out.
+async fn make_small(size: Size, url: &str, key: &str) -> Result<ImageEntry, String> {
+    let full = match load_from_disk(url).await {
+        Some(full) => full,
+        None => download_and_cache(url).await?,
+    };
+    let Some((width, height)) = size
+        .room()
+        .and_then(|room| crate::shrink::fitting((full.width(), full.height()), room))
+    else {
+        return Ok(full);
+    };
+    let _permit = decode_semaphore()
+        .clone()
+        .acquire_owned()
+        .await
+        .map_err(|_| "image decode queue closed".to_owned())?;
+    let path = cache_path(key);
+    tokio::task::spawn_blocking(move || {
+        let small = crate::shrink::shrink(&full, width, height);
+        if let Err(error) = encode_small(&small).and_then(|bytes| write_cache_file(&path, &bytes)) {
+            tracing::warn!(%error, "a small picture was not kept");
+        }
+        small
+    })
+    .await
+    .map_err(|error| format!("image worker stopped: {error}"))
+}
+
+fn encode_small(picture: &ImageEntry) -> std::io::Result<Vec<u8>> {
+    use image::ImageEncoder as _;
+    let (pixels, _) = picture.as_bytes().as_chunks::<4>();
+    let mut bytes = Vec::new();
+    let done = if pixels.iter().all(|pixel| pixel[3] == 255) {
+        let rgb = pixels.iter().flat_map(|pixel| [pixel[0], pixel[1], pixel[2]]).collect::<Vec<_>>();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 93).write_image(
+            &rgb,
+            picture.width(),
+            picture.height(),
+            image::ExtendedColorType::Rgb8,
+        )
+    } else {
+        image::codecs::png::PngEncoder::new(&mut bytes).write_image(
+            picture.as_bytes(),
+            picture.width(),
+            picture.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+    };
+    done.map_err(std::io::Error::other)?;
+    Ok(bytes)
 }
 
 #[tracing::instrument(skip_all)]
@@ -737,8 +855,8 @@ fn finish_ui_refresh() {
 mod tests {
     use super::{
         MAX_RESPONSE_BYTES, MEMORY_CAPACITY_BYTES, REQUIRED_IMAGE_CAPACITY_BYTES,
-        REQUIRED_IMAGE_IDLE_TTL, cache_path, decode_image, required_image_cache,
-        sanitized_url_for_log,
+        REQUIRED_IMAGE_IDLE_TTL, Size, cache_path, decode_image, encode_small,
+        required_image_cache, sanitized_url_for_log,
     };
     use image::ImageEncoder as _;
 
@@ -758,7 +876,7 @@ mod tests {
     #[test]
     fn decoded_cache_has_a_small_base_and_temporary_growth_window() {
         assert_eq!(MEMORY_CAPACITY_BYTES, 32 * 1024 * 1024);
-        assert_eq!(REQUIRED_IMAGE_CAPACITY_BYTES, 64 * 1024 * 1024);
+        assert_eq!(REQUIRED_IMAGE_CAPACITY_BYTES, 112 * 1024 * 1024);
         assert!(!REQUIRED_IMAGE_IDLE_TTL.is_zero());
     }
 
@@ -795,6 +913,32 @@ mod tests {
         assert_eq!((decoded.width(), decoded.height()), (2, 1));
         // RGB pixels are preserved and every alpha byte is opaque.
         assert_eq!(decoded.as_bytes(), [255, 0, 0, 255, 0, 128, 255, 255]);
+    }
+
+    #[test]
+    fn a_key_says_which_size_it_is() {
+        let url = "https://example.com/card150:poster.jpg?a=b:c";
+        for size in [Size::Full, Size::Card, Size::Wide, Size::Icon] {
+            assert_eq!(Size::of(&size.key(url)), (size, url));
+        }
+        assert_eq!(Size::of("cards:x"), (Size::Full, "cards:x"));
+        assert_ne!(Size::Card.key(url), Size::Wide.key(url));
+        assert_eq!(sanitized_url_for_log(&Size::Card.key(url)), "https://example.com/<redacted>");
+    }
+
+    #[test]
+    fn small_pictures_come_back_from_disk() {
+        let mut opaque = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(8, 8);
+        for pixel in opaque.make_mut_bytes().as_chunks_mut::<4>().0 {
+            *pixel = [200, 100, 50, 255];
+        }
+        let back = decode_image(&encode_small(&opaque).unwrap()).unwrap();
+        assert_eq!((back.width(), back.height()), (8, 8));
+        let pixel = &back.as_bytes()[..4];
+        assert!(pixel[0].abs_diff(200) < 4 && pixel[1].abs_diff(100) < 4 && pixel[3] == 255);
+        let mut clear = opaque.clone();
+        clear.make_mut_bytes()[3] = 7;
+        assert_eq!(decode_image(&encode_small(&clear).unwrap()).unwrap().as_bytes()[3], 7);
     }
 
     #[test]

@@ -1,14 +1,14 @@
 use crate::models::details::{load_meta_details_for_video, open_details_route};
 use crate::models::{
     CatalogScope, Fingerprint, SyncFingerprint, catalog_name_index, fingerprint_catalog_projection,
-    project_catalog_section, queue_visible_catalog, spawn_catalog_visibility_loader,
+    patch_sections, project_catalog_section, queue_visible_catalog, spawn_catalog_visibility_loader,
     sync_fingerprint_changed,
 };
 use crate::{
     AppModel, AppModelField, MainWindow, NavigationController, NavigationIntent, SearchSuggestion,
 };
 use core_env::DesktopEnv;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{
     collections::HashSet,
     sync::{Arc, Mutex, OnceLock},
@@ -179,11 +179,7 @@ fn open_details(
     );
 }
 
-pub fn sync_local_search(
-    ui: &MainWindow,
-    local_search: &LocalSearch,
-    ui_weak: &slint::Weak<MainWindow>,
-) {
+pub fn sync_local_search(ui: &MainWindow, local_search: &LocalSearch) {
     let _span = tracing::info_span!("sync_local_search_suggestions").entered();
     let mut seen_queries = HashSet::with_capacity(local_search.search_results.len());
     let unique_results = local_search
@@ -217,7 +213,10 @@ pub fn sync_local_search(
                 .map(url::Url::as_str)
                 .unwrap_or_default()
                 .into(),
-            poster: crate::image_cache::get_poster_image(&item.poster, ui_weak),
+            poster: crate::image_cache::wanted(
+                crate::image_cache::Size::Card,
+                item.poster.as_ref().map(url::Url::as_str).unwrap_or_default(),
+            ),
         })
         .collect::<Vec<_>>();
     ui.set_search_suggestions(ModelRc::new(VecModel::from(suggestions)));
@@ -279,15 +278,7 @@ pub fn sync_results(
         }
     }
 
-    // Update rows in-place when the section count is stable so the ListView
-    // keeps its current viewport-y. A full model replacement resets scroll
-    // position, which causes a visible snap-back during lazy catalog loading.
-    let existing = ui.get_search_sections();
-    if existing.row_count() == sections.len() {
-        for (index, section) in sections.into_iter().enumerate() {
-            existing.set_row_data(index, section);
-        }
-    } else {
+    if let Some(sections) = patch_sections(&ui.get_search_sections(), sections) {
         ui.set_search_sections(ModelRc::new(VecModel::from(sections)));
     }
 }

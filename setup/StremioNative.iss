@@ -45,6 +45,7 @@ Name: "startup"; Description: "Start Stremio TV when I sign in"; GroupDescriptio
 [InstallDelete]
 ; Clears old look files, so nothing stale is left before the new ones go in.
 Type: filesandordirs; Name: "{app}\ui"
+Type: files; Name: "{app}\stremio_look.dll"
 
 [Files]
 Source: "{#BuildRoot}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -52,8 +53,10 @@ Source: "{#BuildRoot}\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildRoot}\msvc-runtime\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildRoot}\licenses\mpv\LICENSE.GPL"; DestDir: "{app}\licenses\mpv"; Flags: ignoreversion
 Source: "{#BuildRoot}\licenses\mpv\LICENSE.LGPL"; DestDir: "{app}\licenses\mpv"; Flags: ignoreversion
-; Only in builds that read their look from files (the live-look feature).
-Source: "{#BuildRoot}\ui\*"; DestDir: "{app}\ui"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; The look, to be changed in place: when something in there is newer than the program,
+; stremio_look.dll takes over (app/src/look.rs).
+Source: "{#BuildRoot}\stremio_look.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#BuildRoot}\ui\*"; DestDir: "{app}\ui"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; AppUserModelID must match SetCurrentProcessExplicitAppUserModelID in the app so
 ; Windows resolves the friendly name and icon shown in the media overlay / taskbar.

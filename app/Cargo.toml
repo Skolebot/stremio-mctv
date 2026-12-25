@@ -68,6 +68,7 @@ keepawake = { workspace = true }
 rodio.workspace = true
 mlua = { workspace = true, optional = true }
 hotpath = { version = "0.23.2", default-features = false }
+libloading = "0.8.9"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
@@ -88,6 +89,14 @@ windows = { version = "0.62", features = [
     "Win32_Graphics_Dxgi",
 ] }
 
+
+# The same program with its look read from the `ui` folder, as a library (src/look.rs):
+# SLINT_LIVE_PREVIEW=1 cargo build --example stremio_look --features live-look
+[[example]]
+name = "stremio_look"
+path = "src/main.rs"
+crate-type = ["cdylib"]
+required-features = ["live-look"]
 
 [build-dependencies]
 slint-build.workspace = true

@@ -607,6 +607,7 @@ export component PlayerPage inherits Rectangle {
     callback open-external-player();
     callback play-episode(int, string);
     callback play-saved-episode(string);
+    callback poster-requested(string);
     callback play-next-episode();
     callback season-changed(int);
     callback season-step(int);
@@ -1403,6 +1404,7 @@ export component PlayerPage inherits Rectangle {
                 horizontal-scrollbar-policy: always-off;
 
                 for episode[idx] in episodes : Video {
+                    init => { if (episode.thumbnail.width == 0 && episode.thumbnail-url != "") { root.poster-requested(episode.thumbnail-url); } }
                     width: parent.width;
                     unit: (16 * Tv.p);
                     title: episode.title;

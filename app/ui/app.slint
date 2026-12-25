@@ -193,6 +193,9 @@ export component MainWindow inherits Window {
     // A Mac's big laptop screen is 1728 points wide, whatever its pixels. A
     // window wider than that draws everything larger, as Retina does.
     property <length> ui-unit: round(clamp(root.width / 1728px, 1, 2.2) * 28) * 0.5px;
+    // The grids get more or fewer columns.
+    callback page-resized();
+    changed width => { root.page-resized(); }
     changed ui-unit => {
         Theme.root-font-size = root.ui-unit / 14 * 16;
         Tv.p = root.ui-unit / 14;
@@ -433,6 +436,8 @@ export component MainWindow inherits Window {
     in-out property <int> search-catalog-count: 0;
     
     in-out property <[DiscoverRow]> discover-rows: [];
+    // The add-on with this catalog gave an error instead of an answer.
+    in-out property <bool> discover-failed: false;
     in-out property <int> discover-column-count: 6;
     in-out property <bool> discover-has-next-page: false;
     in-out property <[LibraryRow]> library-rows: [];
@@ -525,6 +530,7 @@ export component MainWindow inherits Window {
     in-out property <string> hover-preview-description: "";
     in-out property <[string]> hover-preview-genres: [];
     in-out property <image> hover-preview-poster;
+    in-out property <string> hover-preview-poster-url: "";
     in-out property <bool> hover-preview-in-library: false;
     private property <length> hover-preview-anchor-x: 0px;
     private property <length> hover-preview-anchor-y: 0px;
@@ -660,6 +666,10 @@ export component MainWindow inherits Window {
     in-out property <string> detail-trailer-selection-id: "";
     in property <bool> show-details: false;
     in-out property <bool> details-loading: false;
+    // Only what its card knew is there so far; and: no add-on has more.
+    in-out property <bool> details-partial: false;
+    in-out property <bool> details-failed: false;
+    callback details-retry();
     
     // Details Series View bindings
     in-out property <bool> detail-is-series: false;
@@ -671,7 +681,9 @@ export component MainWindow inherits Window {
     in-out property <bool> detail-notifications-enabled: true;
     in-out property <image> detail-background;
     in-out property <string> detail-background-url: "";
+    in-out property <string> detail-background-sharp-url: "";
     in-out property <[EpisodeItem]> detail-episodes: [];
+    in-out property <int> detail-next-up: 0;
     in-out property <bool> detail-in-stream-view: false;
     in-out property <string> detail-episode-search-query: "";
     in-out property <string> detail-share-url: "";
@@ -746,6 +758,7 @@ export component MainWindow inherits Window {
     in-out property <string> player-series-logo-url: "";
     in-out property <bool> player-active-season-watched: false;
     in-out property <image> player-next-episode-poster;
+    in-out property <string> player-next-episode-poster-url: "";
     in-out property <float> player-playback-speed: 1.0;
     in-out property <int> player-video-scale-mode: 0;
     in-out property <int> player-active-shader-preset: 0;
@@ -1016,7 +1029,10 @@ export component MainWindow inherits Window {
     callback global-search-suggestion-selected(string);
     callback search-item-selected(string, string, string);
     callback search-catalog-visible(int);
+    // A card's picture, one for a wide card, and one in full size.
     callback request-poster(string);
+    callback request-wide(string);
+    callback request-picture(string);
 
     // Discover page callbacks
     callback discover-type-changed(string);
@@ -1622,6 +1638,8 @@ export component MainWindow inherits Window {
                         reload-server => { board-reload-server(); }
                         open-server-settings => { board-open-server-settings(); }
                         poster-requested(url) => { request-poster(url); }
+                        wide-requested(url) => { root.request-wide(url); }
+                        picture-requested(url) => { root.request-picture(url); }
                         enable-hover-preview: root.hover-preview-enabled;
                         // The setting's own default is slower than a Mac would be.
                         hover-preview-delay: (root.hover-preview-delay-ms == 1200 ? 650 : root.hover-preview-delay-ms) * 1ms;
@@ -1653,6 +1671,7 @@ export component MainWindow inherits Window {
                         active-type: discover-active-type;
                         available-catalogs: discover-catalogs;
                         active-catalog: discover-active-catalog;
+                        failed: root.discover-failed;
                         available-genres: discover-genres;
                         active-genre: discover-active-genre;
                         available-extra-options: discover-extra-options;
@@ -2297,11 +2316,15 @@ export component MainWindow inherits Window {
                     details-episode-changed(idx, video-id);
                 }
             }
+            next-up: root.detail-next-up;
+            partial: root.details-partial;
+            failed: root.details-failed;
+            retry => { root.details-retry(); }
             related: root.details-related;
             cast-initials: root.details-cast-initials;
             director-initials: root.details-director-initials;
             related-selected(id, media-type, video-id) => { root.board-item-selected(id, media-type, video-id); }
-            picture-requested(url) => { root.request-poster(url); }
+            poster-requested(url) => { root.request-poster(url); }
             episode-soon(id) => { root.details-episode-soon(id); }
             toggle-episode-watched(id) => { details-toggle-episode-watched(id); }
             episode-search-changed(q) => {
@@ -2525,6 +2548,7 @@ export component MainWindow inherits Window {
             mark-season-watched(season) => { player-mark-season-watched(season); }
             toggle-episode-watched(video-id) => { player-toggle-episode-watched(video-id); }
             play-saved-episode(video-id) => { player-play-saved-episode(video-id); }
+            poster-requested(url) => { root.request-poster(url); }
             toggle-fullscreen => { player-toggle-fullscreen(); }
             close => { player-close(); }
             activity => {

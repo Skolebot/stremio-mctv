@@ -215,6 +215,7 @@ export component LibraryPage inherits Page {
         if (!root.local-mode && root.authenticated && root.loading) : MediaGridPlaceholder {
             vertical-stretch: 1;
             unit: root.unit;
+            column-count: root.column-count;
             card-width: root.card-width;
             card-height: root.card-height;
         }

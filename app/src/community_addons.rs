@@ -7,6 +7,8 @@ use moka::future::Cache;
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model};
 
+use crate::image_cache::{self, Size};
+
 const CACHE_CAPACITY_BYTES: u64 = 8 * 1024 * 1024;
 const CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
@@ -570,7 +572,7 @@ async fn fetch_and_project(
                     page.addons
                         .iter()
                         .cloned()
-                        .map(|addon| project_community_addon(addon, &ui_weak)),
+                        .map(project_community_addon),
                 );
                 ui.set_addons_community_list(slint::ModelRc::new(slint::VecModel::from(items)));
                 ui.set_addons_community_available(true);
@@ -589,14 +591,9 @@ async fn fetch_and_project(
     });
 }
 
-fn project_community_addon(
-    addon: CommunityAddon,
-    ui_weak: &slint::Weak<crate::MainWindow>,
-) -> crate::AddonItem {
-    let logo = addon
-        .logo
-        .as_deref()
-        .and_then(|value| url::Url::parse(value).ok());
+fn project_community_addon(addon: CommunityAddon) -> crate::AddonItem {
+    let web = |value: &&str| url::Url::parse(value).is_ok();
+    let logo = addon.logo.as_deref().filter(web).unwrap_or_default();
     let supports = |kind: &str| {
         addon
             .resource_types
@@ -622,17 +619,15 @@ fn project_community_addon(
         },
         |recent| format!("↑ {recent} today · ★ {}", addon.stars),
     );
-    let background = addon
-        .background
-        .as_deref()
-        .and_then(|value| url::Url::parse(value).ok());
+    // (Only looked for in memory: it is asked for when the add-on is opened.)
+    let background = addon.background.as_deref().filter(web).unwrap_or_default();
     crate::AddonItem {
         id: addon.manifest_url.as_str().into(),
         name: addon.name.into(),
         version: score.into(),
         description: addon.description.into(),
-        logo_url: addon.logo.unwrap_or_default().into(),
-        logo: crate::image_cache::get_poster_image(&logo, ui_weak),
+        logo_url: logo.into(),
+        logo: image_cache::wanted(Size::Icon, logo),
         is_installed: false,
         transport_url: addon.manifest_url.into(),
         configuration_url: addon.configuration_url.unwrap_or_default().into(),
@@ -643,8 +638,8 @@ fn project_community_addon(
         supports_series,
         supports_anime,
         supports_tv,
-        background_url: addon.background.unwrap_or_default().into(),
-        background_image: crate::image_cache::get_poster_image(&background, ui_weak),
+        background_url: background.into(),
+        background_image: image_cache::kept(Size::Full, background),
         adult: addon.adult,
         p2p: addon.p2p,
     }

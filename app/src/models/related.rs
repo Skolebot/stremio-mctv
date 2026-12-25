@@ -19,12 +19,27 @@ const MOST: usize = 18;
 thread_local! {
     // The title that the row belongs to.
     static SHOWN: RefCell<String> = const { RefCell::new(String::new()) };
+    // What is known of those in it.
+    static KNOWN: RefCell<Vec<MetaItemPreview>> = const { RefCell::new(Vec::new()) };
+}
+
+/// One of those in the row, for its own page to start with.
+pub(crate) fn find(id: &str) -> Option<MetaItemPreview> {
+    KNOWN.with_borrow(|known| known.iter().find(|item| item.id == id).cloned())
 }
 
 fn cinemeta() -> Option<&'static url::Url> {
     static URL: OnceLock<Option<url::Url>> = OnceLock::new();
     URL.get_or_init(|| url::Url::parse("https://v3-cinemeta.strem.io/manifest.json").ok())
         .as_ref()
+}
+
+/// The row of the title before goes at once when another one is opened.
+pub(crate) fn leave(ui: &MainWindow, id: &str) {
+    if SHOWN.with_borrow(|shown| shown != id) {
+        SHOWN.set(String::new());
+        ui.set_details_related(slint::ModelRc::default());
+    }
 }
 
 /// Fills the row for a title, once.
@@ -72,6 +87,7 @@ pub(crate) fn show(ui: &MainWindow, id: &str, kind: &str, genres: &[slint::Share
                     .map(super::catalog_media_card)
                     .collect::<Vec<_>>();
                 ui.set_details_related(slint::ModelRc::new(slint::VecModel::from(cards)));
+                KNOWN.set(related);
             }
         });
     });

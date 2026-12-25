@@ -150,7 +150,7 @@ pub fn setup(
 }
 
 #[tracing::instrument(skip_all)]
-pub fn sync(ui: &MainWindow, calendar: &Calendar, ui_weak: &slint::Weak<MainWindow>) {
+pub fn sync(ui: &MainWindow, calendar: &Calendar) {
     ui.set_calendar_loading(false);
     if !sync_fingerprint_changed(&LAST_SYNC_STATE, state_fingerprint(calendar)) {
         return;
@@ -186,22 +186,16 @@ pub fn sync(ui: &MainWindow, calendar: &Calendar, ui_weak: &slint::Weak<MainWind
             let media = day
                 .items
                 .iter()
-                .map(|content| CalendarMediaItem {
+                .map(|content| (content, content.meta_item.preview.poster.as_ref()))
+                .map(|(content, poster)| CalendarMediaItem {
                     meta_id: content.meta_item.preview.id.as_str().into(),
                     media_type: content.meta_item.preview.r#type.as_str().into(),
                     video_id: content.video.id.as_str().into(),
                     title: content.meta_item.preview.name.as_str().into(),
-                    poster_url: content
-                        .meta_item
-                        .preview
-                        .poster
-                        .as_ref()
-                        .map(url::Url::as_str)
-                        .unwrap_or_default()
-                        .into(),
-                    poster: crate::image_cache::get_poster_image(
-                        &content.meta_item.preview.poster,
-                        ui_weak,
+                    poster_url: poster.map(url::Url::as_str).unwrap_or_default().into(),
+                    poster: crate::image_cache::wanted(
+                        crate::image_cache::Size::Card,
+                        poster.map(url::Url::as_str).unwrap_or_default(),
                     ),
                 })
                 .collect::<Vec<_>>();

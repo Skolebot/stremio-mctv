@@ -1,0 +1,141 @@
+name: Prepare a Windows build
+description: The compiler, libtorrent, mpv and what earlier builds left
+
+inputs:
+  token:
+    description: GitHub's, to look up mpv's newest version
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: dtolnay/rust-toolchain@master
+      with:
+        toolchain: nightly-2026-07-31
+        targets: x86_64-pc-windows-msvc
+    - name: Provide libclang for autocxx bindings
+      shell: pwsh
+      run: |
+        # async-sevenz and async-rar run autocxx-bindgen, which needs
+        # libclang. The Linux job gets it from libclang-dev; on Windows it is
+        # only there when the runner image happens to ship LLVM, and the
+        # Blacksmith image does not. Prefer a copy already on the image (VS
+        # Build Tools bundles one), install LLVM only as a fallback, and pin
+        # LIBCLANG_PATH so clang-sys does not have to guess.
+        $roots = @(
+          'C:\Program Files\LLVM\bin',
+          'C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\Llvm\x64\bin',
+          'C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Tools\Llvm\x64\bin'
+        )
+        function Find-LibClang {
+          foreach ($root in $roots) {
+            if (Test-Path (Join-Path $root 'libclang.dll')) { return $root }
+          }
+          return $null
+        }
+
+        $llvmBin = Find-LibClang
+        if (-not $llvmBin) {
+          Write-Output 'libclang.dll not present on the image; installing LLVM'
+          choco install llvm --no-progress --yes
+          $llvmBin = Find-LibClang
+        }
+        if (-not $llvmBin) {
+          throw "libclang.dll not found after installing LLVM; searched: $($roots -join '; ')"
+        }
+        Write-Output "Using libclang from $llvmBin"
+        "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+    - name: Export GitHub Actions cache environment for vcpkg
+      uses: actions/github-script@v9
+      with:
+        script: |
+          core.exportVariable('ACTIONS_CACHE_URL', process.env.ACTIONS_CACHE_URL);
+          core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);
+    - name: Restore vcpkg cache
+      id: vcpkg-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: vcpkg_installed
+        key: Windows2022-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
+        restore-keys: |
+          Windows2022-vcpkg-x86-64-v3-static-md-release-v1-
+    - name: Prepare vcpkg with retries
+      shell: pwsh
+      run: |
+        # Reaching github.com from the Windows runners times out
+        # intermittently: both run-vcpkg's clone and its bootstrap download of
+        # vcpkg.exe have died on a ~21s connect timeout, failing a whole
+        # release build. run-vcpkg has no retry of its own, so do the two
+        # network steps here and hand it a directory already at the pinned
+        # commit with vcpkg.exe built -- it then skips straight to install.
+        $ErrorActionPreference = 'Continue'
+        $PSNativeCommandUseErrorActionPreference = $false
+        $dir = Join-Path $env:GITHUB_WORKSPACE 'vcpkg'
+        $commit = '84bab45d415d22042bd0b9081aea57f362da3f35'
+
+        function Invoke-WithRetry {
+          param([string] $What, [scriptblock] $Action)
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            & $Action
+            if ($LASTEXITCODE -eq 0) { return }
+            Write-Output "$What failed with exit $LASTEXITCODE (attempt $attempt of 5)"
+            Start-Sleep -Seconds (5 * $attempt)
+          }
+          throw "$What did not succeed after 5 attempts"
+        }
+
+        if (-not (Test-Path (Join-Path $dir '.git'))) {
+          Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WithRetry 'vcpkg clone' {
+            git clone https://github.com/microsoft/vcpkg.git -n $dir
+          }
+        }
+        Invoke-WithRetry 'vcpkg checkout' { git -C $dir checkout --force $commit }
+        if (-not (Test-Path (Join-Path $dir 'vcpkg.exe'))) {
+          Invoke-WithRetry 'vcpkg bootstrap' {
+            & (Join-Path $dir 'bootstrap-vcpkg.bat')
+          }
+        }
+        Write-Output "vcpkg ready at $commit"
+    - name: Install optimized static libtorrent
+      uses: lukka/run-vcpkg@v11
+      with:
+        vcpkgGitCommitId: "84bab45d415d22042bd0b9081aea57f362da3f35"
+        vcpkgDirectory: "${{ github.workspace }}/vcpkg"
+        doNotUpdateVcpkg: true
+        vcpkgJsonGlob: "vcpkg.json"
+        runVcpkgInstall: true
+      env:
+        VCPKG_INSTALLED_DIR: ${{ github.workspace }}/vcpkg_installed
+        VCPKG_DEFAULT_TRIPLET: x64-windows-v3-static-md-release
+        VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/triplets
+        VCPKG_OVERLAY_PORTS: ${{ github.workspace }}/vcpkg-overlays
+    - name: Save vcpkg cache
+      if: steps.vcpkg-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: vcpkg_installed
+        key: Windows2022-vcpkg-x86-64-v3-static-md-release-v1-${{ hashFiles('vcpkg.json', 'triplets/**', 'vcpkg-overlays/**') }}
+    - uses: Swatinem/rust-cache@v2
+      with:
+        # (The same for both halves of the program: they share nearly everything.)
+        shared-key: windows
+        cache-on-failure: true
+    - name: Restore the kept mpv
+      id: mpv-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: mpv-sdk
+        key: mpv-sdk-v1
+    - name: Fetch mpv and pin it
+      shell: bash
+      run: python scripts/pin_mpv.py
+      env:
+        GITHUB_TOKEN: ${{ inputs.token }}
+    - name: Keep mpv for later builds
+      if: steps.mpv-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      with:
+        path: mpv-sdk
+        key: mpv-sdk-v1

@@ -181,7 +181,7 @@ export component MediaCardGridRow inherits Rectangle {
 
 export component MediaGridPlaceholder inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
-    in property <[int]> columns: [0, 1, 2, 3, 4, 5];
+    in property <int> column-count: 6;
     in property <length> card-width: 12 * root.unit;
     in property <length> card-height:
         (root.card-width - 2 * root.unit) * Theme.poster-shape-ratio + 4.6 * root.unit;
@@ -191,8 +191,11 @@ export component MediaGridPlaceholder inherits Rectangle {
     background: transparent;
     clip: true;
 
-    for column in root.columns : Rectangle {
-        x: column * (root.card-width + root.spacing) + root.unit;
+    // (As many lines as a page shows; what doesn't fit is cut off.)
+    for spot in 4 * root.column-count : Rectangle {
+        // (1.5: where the pages' own lines start.)
+        x: mod(spot, root.column-count) * (root.card-width + root.spacing) + 2.5 * root.unit;
+        y: floor(spot / root.column-count) * (root.card-height + root.spacing) + root.unit;
         width: root.card-width - 2 * root.unit;
         height: root.card-height;
         background: transparent;

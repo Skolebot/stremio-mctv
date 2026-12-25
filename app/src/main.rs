@@ -53,7 +53,6 @@ pub mod integrations;
 pub mod local_library;
 pub mod localization;
 mod lock_handler;
-#[cfg(feature = "live-look")]
 mod look;
 mod media_session;
 pub mod metadata_enrichment;
@@ -74,6 +73,7 @@ pub mod runtime_host;
 pub mod secure_settings;
 mod shaders;
 mod shortcuts;
+mod shrink;
 mod single_instance;
 mod taskbar_media;
 mod theme_studio;
@@ -104,6 +104,10 @@ pub use navigation::{DetailsPresentation, NavigationController, NavigationIntent
 fn main() -> anyhow::Result<()> {
     if crash_handler::run_helper_from_args()? {
         return Ok(());
+    }
+    #[cfg(not(feature = "live-look"))]
+    if let Some(ended) = look::changed_look() {
+        std::process::exit(ended);
     }
 
     run_application()
@@ -189,7 +193,9 @@ async fn run_app(
 
     // 5. Initialize Slint MainWindow UI
     let ui = MainWindow::new()?;
-    tracing::info!("MainWindow created");
+    #[cfg(feature = "live-look")]
+    look::started();
+    tracing::info!(look = if cfg!(feature = "live-look") { "from files" } else { "built in" }, "MainWindow created");
 
     // Apply Dynamic Theme to Slint Global Theme Singleton
     apply_theme(&ui, &initial_config);
@@ -570,7 +576,16 @@ async fn finish_startup(
         });
     }
     window_controls::setup(&ui);
-    ui.on_request_poster(|url| image_cache::request_image(url.as_str()));
+    image_cache::set_card_scale(window_controls::card_scale(&ui));
+    ui.on_request_poster(|url| {
+        image_cache::wanted(image_cache::Size::Card, url.as_str());
+    });
+    ui.on_request_wide(|url| {
+        image_cache::wanted(image_cache::Size::Wide, url.as_str());
+    });
+    ui.on_request_picture(|url| {
+        image_cache::wanted(image_cache::Size::Full, url.as_str());
+    });
 
     {
         let rt = runtime.clone();
@@ -2071,7 +2086,7 @@ fn sync_tab_from_model(
         }
         Tab::Calendar => {
             if let Some(calendar) = runtime.model().ok().map(|model| model.calendar.clone()) {
-                models::calendar::sync(ui, &calendar, ui_weak);
+                models::calendar::sync(ui, &calendar);
             }
         }
         Tab::Settings => {

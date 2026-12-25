@@ -224,10 +224,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     if std::env::var_os("CARGO_FEATURE_LIVE_LOOK").is_some() {
         look_from_files(&Path::new(&out_dir).join("app.rs"))?;
-        // The UI is compiled at start then, which needs more than Windows' 1 MB.
-        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
-            println!("cargo:rustc-link-arg-bins=/STACK:33554432");
-        }
+    }
+    // A look read from files (src/look.rs) is worked out at start, on the program's own
+    // main thread, which needs more than Windows' 1 MB. (Only set aside, not used up.)
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        println!("cargo:rustc-link-arg-bins=/STACK:33554432");
     }
 
     Ok(())

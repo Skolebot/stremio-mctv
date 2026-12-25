@@ -2,16 +2,16 @@ use crate::models::details::{load_meta_details_for_video, open_details_route};
 use crate::models::{
     CatalogScope, Fingerprint, SyncFingerprint, catalog_name_index, clear_sync_fingerprint,
     fingerprint_catalog_projection,
-    library_details_video_id, project_catalog_section, queue_visible_catalog,
+    library_details_video_id, patch_sections, project_catalog_section, queue_visible_catalog,
     spawn_catalog_visibility_loader, sync_fingerprint_changed,
 };
+use crate::image_cache::{self, Size};
 use crate::{AppModel, MainWindow, NavigationController};
 use crate::{BoardSection, MediaCardItem};
 use core_env::DesktopEnv;
 use slint::{ComponentHandle, Model};
 use std::sync::{Arc, Mutex, OnceLock};
 
-static SECTION_FINGERPRINTS: OnceLock<Mutex<Vec<SyncFingerprint>>> = OnceLock::new();
 use stremio_core::{
     models::{
         catalogs_with_extra::CatalogsWithExtra, common::Loadable, continue_watching_preview::ContinueWatchingPreview,
@@ -314,7 +314,7 @@ fn resync(
 }
 
 /// Metahub, where Cinemeta itself keeps its pictures, has them by IMDb id.
-fn metahub_picture(kind: &str, id: &str) -> Option<String> {
+pub(super) fn metahub_picture(kind: &str, id: &str) -> Option<String> {
     let id = id.split(':').next().unwrap_or(id);
     let digits = id.strip_prefix("tt")?;
     (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
@@ -322,7 +322,7 @@ fn metahub_picture(kind: &str, id: &str) -> Option<String> {
 }
 
 /// The full-size version of one of Metahub's pictures, for the banner.
-fn sharper(url: &str) -> Option<String> {
+pub(super) fn sharper(url: &str) -> Option<String> {
     url.contains("images.metahub.space/background/medium/")
         .then(|| url.replace("/background/medium/", "/background/large/"))
 }
@@ -420,10 +420,10 @@ fn featured_items(
                     title: item.name.as_str().into(),
                     facts: facts.into(),
                     description: item.description.as_deref().unwrap_or_default().into(),
-                    backdrop: crate::image_cache::get_cached_image_url(&backdrop),
+                    backdrop: image_cache::kept(Size::Full, &backdrop),
                     sharp_url: sharper(&backdrop).unwrap_or_default().into(),
                     backdrop_url: backdrop.into(),
-                    logo: crate::image_cache::get_cached_image_url(&logo),
+                    logo: image_cache::kept(Size::Full, &logo),
                     logo_url: logo.into(),
                     in_library: is_kept(library, &item.id),
                 })
@@ -444,14 +444,52 @@ fn featured_items(
 /// Replaces the banner's titles only when they are others than before, so that
 /// it doesn't jump back while the rows below are still loading.
 fn show_featured(ui: &MainWindow, featured: Vec<crate::FeaturedItem>) {
+    if featured.is_empty() {
+        return;
+    }
     let shown = ui.get_board_featured();
     let same = shown.row_count() == featured.len()
         && featured
             .iter()
             .enumerate()
             .all(|(row, item)| shown.row_data(row).is_some_and(|old| old.id == item.id));
-    if !same && !featured.is_empty() {
+    if !same {
         ui.set_board_featured(slint::ModelRc::new(slint::VecModel::from(featured)));
+        return;
+    }
+    // The pictures stay: the sharp one may be there already.
+    for (row, item) in featured.into_iter().enumerate() {
+        let Some(mut old) = shown.row_data(row) else {
+            continue;
+        };
+        if old.in_library != item.in_library
+            || old.title != item.title
+            || old.facts != item.facts
+            || old.description != item.description
+        {
+            old.in_library = item.in_library;
+            old.title = item.title;
+            old.facts = item.facts;
+            old.description = item.description;
+            shown.set_row_data(row, old);
+        }
+    }
+}
+
+/// The banner's + and ✓, after something was added or removed on another page.
+pub fn refresh_kept(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
+    let Ok(model) = runtime.model() else {
+        return;
+    };
+    let shown = ui.get_board_featured();
+    for row in 0..shown.row_count() {
+        if let Some(mut item) = shown.row_data(row) {
+            let kept = is_kept(&model.ctx.library.items, &item.id);
+            if item.in_library != kept {
+                item.in_library = kept;
+                shown.set_row_data(row, item);
+            }
+        }
     }
 }
 
@@ -465,6 +503,8 @@ pub fn sync(
     _ui_weak: &slint::Weak<MainWindow>,
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
 ) {
+    // Which of them can go on at once, from the source they were last watched from.
+    let mut can_play = vec![false; continue_watching.items.len()];
     if let Ok(model) = runtime.model() {
         let show_warning = model
             .ctx
@@ -477,11 +517,21 @@ pub fn sync(
                 stremio_core::models::common::Loadable::Err(_)
             );
         ui.set_board_show_server_warning(show_warning);
+        for (item, can_play) in continue_watching.items.iter().zip(&mut can_play) {
+            let library_item = &item.library_item;
+            *can_play = library_item.state.video_id.as_ref().is_some_and(|video_id| {
+                model.ctx.streams.items.contains_key(&StreamsItemKey {
+                    meta_id: library_item.id.clone(),
+                    video_id: video_id.clone(),
+                })
+            });
+        }
     }
 
     let mut fingerprint = Fingerprint::new();
-    for item in &continue_watching.items {
+    for (item, can_play) in continue_watching.items.iter().zip(&can_play) {
         let library_item = &item.library_item;
+        fingerprint.bool(*can_play);
         fingerprint.str(&library_item.id);
         fingerprint.str(&library_item.r#type);
         fingerprint.optional_str(library_item.state.video_id.as_deref());
@@ -507,25 +557,14 @@ pub fn sync(
     // 1. Sync Continue Watching
     let continue_watching_items: Vec<MediaCardItem> = {
         let _span = tracing::info_span!("sync_continue_watching").entered();
-        let saved_stream_keys = runtime
-            .model()
-            .ok()
-            .map(|model| {
-                model
-                    .ctx
-                    .streams
-                    .items
-                    .keys()
-                    .cloned()
-                    .collect::<std::collections::HashSet<_>>()
-            })
-            .unwrap_or_default();
         let mut items = Vec::with_capacity(continue_watching.items.len());
-        for item in &continue_watching.items {
+        for (item, can_play) in continue_watching.items.iter().zip(can_play) {
             let library_item = &item.library_item;
             let prog = library_item.progress();
-            let backdrop_url =
-                metahub_picture("background", &library_item.id).unwrap_or_default();
+            let poster_url = library_item.poster.as_ref().map(Url::as_str).unwrap_or_default();
+            // (A title without a wide picture shows the upper part of its poster.)
+            let backdrop_url = metahub_picture("background", &library_item.id)
+                .unwrap_or_else(|| poster_url.to_owned());
             items.push(MediaCardItem {
                 id: library_item.id.as_str().into(),
                 media_type: library_item.r#type.as_str().into(),
@@ -538,13 +577,8 @@ pub fn sync(
                 .unwrap_or_default()
                 .into(),
                 title: library_item.name.as_str().into(),
-                poster_url: library_item
-                    .poster
-                    .as_ref()
-                    .map(Url::as_str)
-                    .unwrap_or_default()
-                    .into(),
-                poster: crate::image_cache::get_cached_image(&library_item.poster),
+                poster_url: poster_url.into(),
+                poster: image_cache::kept(Size::Card, poster_url),
                 description: progress_words(
                     &library_item.r#type,
                     library_item.state.video_id.as_deref(),
@@ -556,17 +590,8 @@ pub fn sync(
                 show_progress: prog > 0.0,
                 progress_value: (prog / 100.0).clamp(0.0, 1.0) as f32,
                 new_videos: i32::try_from(item.notifications.min(99)).unwrap_or(99),
-                can_play: library_item
-                    .state
-                    .video_id
-                    .as_ref()
-                    .is_some_and(|video_id| {
-                        saved_stream_keys.contains(&StreamsItemKey {
-                            meta_id: library_item.id.clone(),
-                            video_id: video_id.clone(),
-                        })
-                    }),
-                backdrop: crate::image_cache::get_cached_image_url(&backdrop_url),
+                can_play,
+                backdrop: image_cache::kept(Size::Wide, &backdrop_url),
                 backdrop_url: backdrop_url.into(),
             });
         }
@@ -622,59 +647,9 @@ pub fn sync(
         board_sections
     };
 
-    // Update rows in-place when the section count is stable so the ListView
-    // keeps its current viewport-y. A full model replacement resets scroll
-    // position, which causes a visible snap-back during lazy catalog loading.
-    // Per-section fingerprints skip set_row_data for unchanged rows, avoiding
-    // Slint re-instantiating all cards in rows whose data didn't change.
-    let existing = ui.get_board_sections();
-    let mut cached_fps = SECTION_FINGERPRINTS
-        .get_or_init(|| Mutex::new(Vec::new()))
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    if existing.row_count() == board_sections.len() {
-        for (index, section) in board_sections.into_iter().enumerate() {
-            let fp = section_data_fingerprint(&section);
-            if cached_fps.get(index) != Some(&fp) {
-                existing.set_row_data(index, section);
-                if index < cached_fps.len() {
-                    cached_fps[index] = fp;
-                } else {
-                    cached_fps.push(fp);
-                }
-            }
-        }
-    } else {
-        *cached_fps = board_sections
-            .iter()
-            .map(section_data_fingerprint)
-            .collect();
-        let sections_model = slint::VecModel::from(board_sections);
-        ui.set_board_sections(slint::ModelRc::new(sections_model));
+    if let Some(sections) = patch_sections(&ui.get_board_sections(), board_sections) {
+        ui.set_board_sections(slint::ModelRc::new(slint::VecModel::from(sections)));
     }
-}
-
-fn section_data_fingerprint(section: &BoardSection) -> SyncFingerprint {
-    let mut fp = Fingerprint::new();
-    fp.str(section.title.as_str());
-    fp.bool(section.loading);
-    fp.str(section.error_message.as_str());
-    fp.bool(section.is_continue_watching);
-    fp.str(section.poster_shape.as_str());
-    let items = &section.items;
-    fp.usize(items.row_count());
-    for i in 0..items.row_count() {
-        if let Some(item) = items.row_data(i) {
-            fp.str(item.id.as_str());
-            fp.str(item.media_type.as_str());
-            fp.str(item.title.as_str());
-            fp.str(item.poster_url.as_str());
-            fp.str(item.description.as_str());
-            fp.bool(item.show_progress);
-            fp.usize(item.new_videos.max(0) as usize);
-        }
-    }
-    fp.finish()
 }
 
 #[cfg(test)]

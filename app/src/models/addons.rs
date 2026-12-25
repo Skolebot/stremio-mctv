@@ -1,4 +1,5 @@
 use crate::models::pagination::{PaginationIdentity, PaginationScope, gate as pagination_gate};
+use crate::image_cache::{self, Size};
 use crate::models::{Fingerprint, SyncFingerprint, sync_fingerprint_changed};
 use crate::{
     AddonItem, AppModel, AppModelField, MainWindow, NavigationController, NavigationIntent,
@@ -130,11 +131,10 @@ fn title_case_type(value: &str) -> String {
     }
 }
 
-fn project_addon(
-    descriptor: &Descriptor,
-    installed: bool,
-    ui_weak: &slint::Weak<MainWindow>,
-) -> AddonItem {
+fn project_addon(descriptor: &Descriptor, installed: bool) -> AddonItem {
+    let logo = descriptor.manifest.logo.as_ref().map(Url::as_str).unwrap_or_default();
+    // (Only looked for in memory: it is asked for when the add-on is opened.)
+    let background = descriptor.manifest.background.as_ref().map(Url::as_str).unwrap_or_default();
     let supports = |kind: &str| {
         descriptor
             .manifest
@@ -152,14 +152,8 @@ fn project_addon(
             .clone()
             .unwrap_or_default()
             .into(),
-        logo_url: descriptor
-            .manifest
-            .logo
-            .as_ref()
-            .map(Url::as_str)
-            .unwrap_or_default()
-            .into(),
-        logo: crate::image_cache::get_poster_image(&descriptor.manifest.logo, ui_weak),
+        logo_url: logo.into(),
+        logo: image_cache::wanted(Size::Icon, logo),
         is_installed: installed,
         transport_url: descriptor.transport_url.as_str().into(),
         configuration_url: descriptor
@@ -174,17 +168,8 @@ fn project_addon(
         supports_series: supports("series"),
         supports_anime: supports("anime"),
         supports_tv: supports("channel") || supports("tv"),
-        background_url: descriptor
-            .manifest
-            .background
-            .as_ref()
-            .map(Url::as_str)
-            .unwrap_or_default()
-            .into(),
-        background_image: crate::image_cache::get_poster_image(
-            &descriptor.manifest.background,
-            ui_weak,
-        ),
+        background_url: background.into(),
+        background_image: image_cache::kept(Size::Full, background),
         adult: descriptor.manifest.behavior_hints.adult,
         p2p: descriptor.manifest.behavior_hints.p2p,
     }
@@ -564,7 +549,7 @@ pub fn setup(
 }
 
 #[tracing::instrument(skip_all)]
-pub fn sync_details(ui: &MainWindow, details: &AddonDetails, ui_weak: &slint::Weak<MainWindow>) {
+pub fn sync_details(ui: &MainWindow, details: &AddonDetails) {
     let _span = tracing::info_span!("addon_details_mapping").entered();
     let mut loading = details.selected.is_some();
     let mut error = String::new();
@@ -591,7 +576,9 @@ pub fn sync_details(ui: &MainWindow, details: &AddonDetails, ui_weak: &slint::We
 
     if let Some(descriptor) = descriptor {
         let installed = details.local_addon.is_some();
-        ui.set_addon_details_addon(project_addon(descriptor, installed, ui_weak));
+        let mut addon = project_addon(descriptor, installed);
+        addon.background_image = image_cache::wanted(Size::Full, &addon.background_url);
+        ui.set_addon_details_addon(addon);
         ui.set_addon_details_configurable(descriptor.manifest.behavior_hints.configurable);
         ui.set_addon_details_configuration_required(
             descriptor.manifest.behavior_hints.configuration_required,
@@ -604,7 +591,7 @@ pub fn sync(
     ui: &MainWindow,
     remote_addons: &CatalogWithFilters<Descriptor>,
     installed: &[Descriptor],
-    ui_weak: &slint::Weak<MainWindow>,
+    _ui_weak: &slint::Weak<MainWindow>,
     _runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
 ) {
     let installed = ordered_installed(installed);
@@ -684,7 +671,7 @@ pub fn sync(
         // 1. Add all currently installed addons
         for addon in &installed {
             if matches_query(addon) {
-                slint_addons.push(project_addon(addon, true, ui_weak));
+                slint_addons.push(project_addon(addon, true));
             }
         }
 
@@ -696,7 +683,7 @@ pub fn sync(
                     if matches_query(addon)
                         && !installed_urls.contains(addon.transport_url.as_str())
                     {
-                        slint_addons.push(project_addon(addon, false, ui_weak));
+                        slint_addons.push(project_addon(addon, false));
                     }
                 }
             }

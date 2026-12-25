@@ -69,6 +69,11 @@ their only caller and are marked `#[expect(dead_code)]` rather than deleted, to
 keep the re-vendor diff clean. `ConstantDeceleration` itself is still live: it
 drives the fling after a touchpad or drag release.
 
+### `graphics/image.rs`
+
+`Image::from_rgba8_kept`: marks a picture as one that is shown again and again (the app's posters), so
+that the Skia renderer keeps its texture when the item showing it is made anew.
+
 ## Re-vendoring a new Slint release
 
 1. Bump the `slint` / `slint-build` versions in the root `Cargo.toml` and build

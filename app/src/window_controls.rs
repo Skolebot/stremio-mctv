@@ -70,6 +70,24 @@ pub fn setup(ui: &MainWindow) {
     });
 }
 
+/// How many pixels one of a Mac's points is when the window fills the largest screen
+/// (`ui-unit` in app.slint, times the screen's own scale).
+pub fn card_scale(ui: &MainWindow) -> f32 {
+    let window = ui.window();
+    window
+        .with_winit_window(|window| {
+            window
+                .available_monitors()
+                .map(|screen| {
+                    let scale = screen.scale_factor() as f32;
+                    (screen.size().width as f32 / 1728.0).clamp(scale, 2.2 * scale)
+                })
+                .fold(0.0, f32::max)
+        })
+        .filter(|scale| *scale > 0.0)
+        .unwrap_or(1.5)
+}
+
 /// It filled the screen before, and does so again afterwards.
 static WAS_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 

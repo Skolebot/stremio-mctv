@@ -310,6 +310,10 @@ export component DetailsPage inherits Rectangle {
     in-out property <string> ranking-mode: "Smart";
     in-out property <bool> show-filtered: false;
     in property <bool> loading: false;
+    // Only what the title's card knew is there so far; and: no add-on has its page.
+    in property <bool> partial: false;
+    in property <bool> failed: false;
+    callback retry;
     in property <bool> is-in-library: false;
     in property <bool> is-watched: false;
     in property <bool> has-trailer: false;
@@ -386,8 +390,8 @@ export component DetailsPage inherits Rectangle {
     private property <length> edge: 44 * u;
     private property <bool> sources-open: false;
     private property <bool> panel-shown: root.is-series ? root.in-stream-view : root.sources-open;
-    private property <length> shelf: (root.is-series ? 236 * u : 0px) + root.peek;
-    changed item-title => { root.sources-open = false; page.viewport-y = 0; }
+    private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : 0px) + root.peek;
+    changed item-title => { root.sources-open = false; root.play-soon = false; page.viewport-y = 0; }
 
     // Where the menu comes out of: the Play button, unless an episode was clicked.
     private property <bool> from-card: false;
@@ -426,8 +430,15 @@ export component DetailsPage inherits Rectangle {
             }
         }
     }
+    // Play was pressed before the episodes were there.
+    private property <bool> play-soon: false;
+    changed episodes => {
+        if (root.play-soon && root.episodes.length > 0) { root.play-soon = false; root.play-now(); }
+    }
     function play-now() {
-        if (root.is-series) {
+        if (root.is-series && root.partial && root.episodes.length == 0) {
+            root.play-soon = !root.failed;
+        } else if (root.is-series) {
             if (root.in-stream-view && root.streams.length > 0 && root.active-episode-idx == root.next-episode()) {
                 root.play-stream(root.streams[0].id);
                 return;
@@ -445,15 +456,9 @@ export component DetailsPage inherits Rectangle {
         }
     }
 
-    // The one being watched, else the first not watched yet. Twelve are looked
-    // at: a page that has more shows the rest further along in its row.
-    pure function open-for(index: int) -> bool {
-        return index < root.episodes.length && !root.episodes[index].is-upcoming && !root.episodes[index].is-watched;
-    }
-    pure function next-episode() -> int {
-        return open-for(0) ? 0 : open-for(1) ? 1 : open-for(2) ? 2 : open-for(3) ? 3 : open-for(4) ? 4 : open-for(5) ? 5
-            : open-for(6) ? 6 : open-for(7) ? 7 : open-for(8) ? 8 : open-for(9) ? 9 : open-for(10) ? 10 : open-for(11) ? 11 : 0;
-    }
+    // Which episode Play goes on with (`next_up` in src/models/details.rs).
+    in property <int> next-up: 0;
+    pure function next-episode() -> int { return clamp(root.next-up, 0, max(0, root.episodes.length - 1)); }
     // The pointer rests on an episode, or on Play: time to ask for its sources.
     callback episode-soon(string);
     private property <int> soon: -1;
@@ -482,8 +487,8 @@ export component DetailsPage inherits Rectangle {
     in property <[string]> cast-initials: [];
     in property <[string]> director-initials: [];
     callback related-selected(string, string, string);
-    callback picture-requested(string);
-    private property <bool> has-more: root.related.length > 0 || root.cast.length > 0;
+    callback poster-requested(string);
+    private property <bool> has-more: !root.failed && (root.related.length > 0 || root.cast.length > 0);
     // How far the first row reaches up into the window, to show that it's there.
     private property <length> peek: !root.has-more ? 0px : (root.is-series ? 40 * u : 112 * u);
     private property <length> row-related: root.related.length > 0 ? 318 * u : 0px;
@@ -534,7 +539,7 @@ export component DetailsPage inherits Rectangle {
             SkeletonBlock { height: 40 * u; radius: 20 * u; }
         }
 
-        if (!root.loading) : HorizontalLayout {
+        if (!root.loading && (root.partial || !root.failed)) : HorizontalLayout {
             x: root.edge;
             y: root.height - self.height - root.shelf - 40 * u;
             width: parent.width - 2 * root.edge;
@@ -564,7 +569,7 @@ export component DetailsPage inherits Rectangle {
                         u: root.u;
                         label: root.is-series && root.episodes.length > 0
                             ? @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
-                            : (root.streams.length == 0 && root.stream-loading-count > 0 ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
+                            : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
                         tail: 38 * u;
                         clicked => {
                             root.from-card = false;
@@ -572,6 +577,7 @@ export component DetailsPage inherits Rectangle {
                                 root.play-now();
                             } else {
                                 root.eager = false;
+                                root.play-soon = false;
                                 if (root.is-series) { root.open-episode(root.next-episode()); } else { root.sources-open = true; }
                             }
                         }
@@ -615,7 +621,13 @@ export component DetailsPage inherits Rectangle {
         }
 
         // ---- the episodes
-        if (root.is-series && !root.loading) : Rectangle {
+        if (root.is-series && !root.loading && root.partial && !root.failed) : Rectangle {
+            y: root.height - root.shelf;
+            height: root.shelf - root.peek;
+            clip: true;
+            for i in 10 : SkeletonBlock { x: root.edge + i * 238 * u; y: 36 * u; width: 222 * u; height: 125 * u; radius: 12 * u; }
+        }
+        if (root.is-series && !root.loading && !root.partial) : Rectangle {
             y: root.height - root.shelf;
             height: root.shelf - root.peek;
             SeasonButton {
@@ -634,36 +646,41 @@ export component DetailsPage inherits Rectangle {
                 edge: root.edge;
                 card-width: 222 * u;
                 count: root.episodes.length;
-                for episode[i] in root.episodes : TvEpisode {
-                    x: episodes.place(i);
+                for slot in episodes.slots : TvEpisode {
+                    private property <int> i: episodes.at(slot);
+                    private property <EpisodeItem> episode: root.episodes[self.i];
+                    function ask() { if (self.episode.thumbnail.width == 0 && self.episode.thumbnail-url != "") { root.poster-requested(self.episode.thumbnail-url); } }
+                    init => { self.ask(); }
+                    changed episode => { self.ask(); }
+                    x: episodes.place(self.i);
                     width: 222 * u;
                     y: 8 * u;
                     height: 180 * u;
                     u: root.u;
-                    number: episode.episode-num;
-                    title: episode.title;
-                    note: episode.released;
-                    picture: episode.thumbnail;
+                    number: self.episode.episode-num;
+                    title: self.episode.title;
+                    note: self.episode.released;
+                    picture: self.episode.thumbnail;
                     fallback: root.background-image;
-                    watched: episode.is-watched;
-                    upcoming: episode.is-upcoming;
-                    progress: episode.progress;
+                    watched: self.episode.is-watched;
+                    upcoming: self.episode.is-upcoming;
+                    progress: self.episode.progress;
                     clicked => {
                         root.eager = false;
                         root.card-x = self.absolute-position.x - root.absolute-position.x;
                         root.card-top = self.absolute-position.y - root.absolute-position.y;
                         root.card-bottom = root.card-top + 125 * u;
                         root.from-card = true;
-                        root.open-episode(i);
+                        root.open-episode(self.i);
                     }
-                    pointed(on) => { root.point-at(i, on); }
-                    toggle-watched => { root.toggle-episode-watched(episode.id); }
+                    pointed(on) => { root.point-at(self.i, on); }
+                    toggle-watched => { root.toggle-episode-watched(self.episode.id); }
                 }
             }
         }
 
         // ---- others like it
-        if (root.related.length > 0 && !root.loading) : TvRow {
+        if (root.related.length > 0 && !root.loading && !root.failed) : TvRow {
             x: 0;
             y: root.height - root.peek;
             width: root.width;
@@ -673,11 +690,11 @@ export component DetailsPage inherits Rectangle {
             more: false;
             items: root.related;
             item-selected(id, media-type, video-id) => { root.related-selected(id, media-type, video-id); }
-            picture-requested(url) => { root.picture-requested(url); }
+            poster-requested(url) => { root.poster-requested(url); }
         }
 
         // ---- who is in it
-        if (root.cast.length > 0 && !root.loading) : Rectangle {
+        if (root.cast.length > 0 && !root.loading && !root.failed) : Rectangle {
             x: root.edge;
             y: root.height - root.peek + root.row-related;
             width: root.width - 2 * root.edge;
@@ -694,6 +711,24 @@ export component DetailsPage inherits Rectangle {
                 initials: root.cast-initials[i];
                 role: @tr("Actor");
             }
+        }
+    }
+
+    // ---- nobody has a page for it
+    if (root.failed) : VerticalLayout {
+        private property <bool> alone: !root.partial;
+        x: self.alone ? (parent.width - self.width) / 2 : root.edge;
+        y: self.alone ? (parent.height - self.height) / 2 : root.height - root.shelf;
+        width: 420 * u;
+        height: self.preferred-height;
+        spacing: 6 * u;
+        z: 30;
+        Text { text: @tr("This page couldn’t be loaded"); color: white; font-family: Tv.font; font-size: 17 * u; font-weight: 700; horizontal-alignment: parent.alone ? center : left; }
+        Text { text: @tr("None of your addons has it, or they aren’t answering right now."); color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap; horizontal-alignment: parent.alone ? center : left; }
+        HorizontalLayout {
+            padding-top: 8 * u;
+            alignment: parent.alone ? center : start;
+            TvPill { u: root.u; label: @tr("Try Again"); clicked => { root.retry(); } }
         }
     }
 

@@ -12,6 +12,7 @@ pub(crate) mod related;
 pub mod search;
 pub mod settings;
 
+use crate::image_cache::{self, Size};
 use crate::{
     AddonItem, AppModel, AppModelField, BoardSection, CalendarMediaItem, EpisodeItem, MainWindow,
     MediaCardItem, SearchSuggestion,
@@ -341,7 +342,13 @@ pub(crate) fn project_catalog_section(
             .flatten()
             .take(CATALOG_PREVIEW_SIZE)
         {
-            cards.push(catalog_media_card(item));
+            // Rows below the window are loaded too, and so are their posters: they are
+            // there by the time you get to them.
+            let mut card = catalog_media_card(item);
+            if card.poster.size().width == 0 {
+                card.poster = image_cache::wanted(Size::Card, &card.poster_url);
+            }
+            cards.push(card);
         }
     }
 
@@ -393,7 +400,10 @@ pub(crate) fn catalog_media_card(item: &MetaItemPreview) -> MediaCardItem {
             .map(url::Url::as_str)
             .unwrap_or_default()
             .into(),
-        poster: crate::image_cache::get_cached_image(&item.poster),
+        poster: image_cache::kept(
+            Size::Card,
+            item.poster.as_ref().map(url::Url::as_str).unwrap_or_default(),
+        ),
         description: item.release_info.as_deref().unwrap_or_default().into(),
         show_checkmark: false,
         show_progress: false,
@@ -425,6 +435,121 @@ pub(crate) fn library_details_video_id<'a>(
     }
 }
 
+fn same_section(left: &BoardSection, right: &BoardSection) -> bool {
+    left.is_continue_watching == right.is_continue_watching
+        && left.catalog_id == right.catalog_id
+        && left.r_type == right.r_type
+        && left.addon_base == right.addon_base
+}
+
+/// All that a row shows, apart from its pictures: those come in on their own.
+fn section_fingerprint(section: &BoardSection) -> SyncFingerprint {
+    let mut fingerprint = Fingerprint::new();
+    fingerprint.str(section.title.as_str());
+    fingerprint.usize(section.catalog_index.max(-1).wrapping_add(1) as usize);
+    fingerprint.bool(section.loading);
+    fingerprint.str(section.error_message.as_str());
+    fingerprint.str(section.poster_shape.as_str());
+    fingerprint_cards(&mut fingerprint, &section.items);
+    fingerprint.finish()
+}
+
+fn fingerprint_cards(fingerprint: &mut Fingerprint, cards: &ModelRc<MediaCardItem>) {
+    fingerprint.usize(cards.row_count());
+    for card in cards.iter() {
+        for text in [
+            &card.id,
+            &card.media_type,
+            &card.video_id,
+            &card.title,
+            &card.poster_url,
+            &card.backdrop_url,
+            &card.description,
+        ] {
+            fingerprint.str(text.as_str());
+        }
+        fingerprint.bool(card.show_checkmark);
+        fingerprint.bool(card.show_progress);
+        fingerprint.u64(card.progress_value.to_bits().into());
+        fingerprint.usize(card.new_videos.max(0) as usize);
+        fingerprint.bool(card.can_play);
+    }
+}
+
+/// Brings a page's rows up to date and touches only what differs. The list keeps
+/// its place that way, also when a catalog turns out to be empty and its row goes,
+/// and what is on screen isn't built again.
+///
+/// Gives the rows back when there is nothing to change yet: then they are the list.
+pub(crate) fn patch_sections(
+    shown: &ModelRc<BoardSection>,
+    wanted: Vec<BoardSection>,
+) -> Option<Vec<BoardSection>> {
+    let Some(shown) = shown
+        .as_any()
+        .downcast_ref::<slint::VecModel<BoardSection>>()
+        .filter(|shown| shown.row_count() > 0 && !wanted.is_empty())
+    else {
+        return Some(wanted);
+    };
+    for index in (0..shown.row_count()).rev() {
+        if shown
+            .row_data(index)
+            .is_some_and(|row| !wanted.iter().any(|section| same_section(section, &row)))
+        {
+            shown.remove(index);
+        }
+    }
+    let count = wanted.len();
+    for (index, section) in wanted.into_iter().enumerate() {
+        match shown.row_data(index) {
+            Some(row) if same_section(&row, &section) => {
+                if section_fingerprint(&row) != section_fingerprint(&section) {
+                    shown.set_row_data(index, section);
+                }
+            }
+            _ => shown.insert(index, section),
+        }
+    }
+    // Rows that have moved up leave their old selves at the end.
+    while shown.row_count() > count {
+        shown.remove(shown.row_count() - 1);
+    }
+    None
+}
+
+/// The same for a grid, which is a list of lines of cards: more of them are added
+/// below, and the lines above stay as they are.
+pub(crate) fn patch_grid<T: Clone + 'static>(
+    shown: &ModelRc<T>,
+    wanted: Vec<T>,
+    cards: impl Fn(&T) -> &ModelRc<MediaCardItem>,
+) -> Option<Vec<T>> {
+    let Some(shown) = shown
+        .as_any()
+        .downcast_ref::<slint::VecModel<T>>()
+        .filter(|shown| shown.row_count() > 0 && !wanted.is_empty())
+    else {
+        return Some(wanted);
+    };
+    let look = |line: &T| {
+        let mut fingerprint = Fingerprint::new();
+        fingerprint_cards(&mut fingerprint, cards(line));
+        fingerprint.finish()
+    };
+    while shown.row_count() > wanted.len() {
+        shown.remove(shown.row_count() - 1);
+    }
+    for (index, line) in wanted.into_iter().enumerate() {
+        match shown.row_data(index) {
+            Some(old) if look(&old) == look(&line) => {}
+            Some(_) => shown.set_row_data(index, line),
+            None => shown.push(line),
+        }
+    }
+    None
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct MediaGridMetrics {
     pub columns: usize,
@@ -451,6 +576,31 @@ pub(crate) fn media_grid_metrics(ui: &MainWindow) -> MediaGridMetrics {
     MediaGridMetrics { columns }
 }
 
+/// Lays the grids out again when the window has room for more columns, or for fewer.
+pub(crate) fn fit_grids(ui: &MainWindow) {
+    let columns = media_grid_metrics(ui).columns;
+    let count = i32::try_from(columns).unwrap_or(i32::MAX);
+    let cards = |lines: &mut dyn Iterator<Item = ModelRc<MediaCardItem>>| {
+        lines.flat_map(|line| line.iter().collect::<Vec<_>>()).collect::<Vec<_>>()
+    };
+    if ui.get_discover_column_count() != count {
+        let all = cards(&mut ui.get_discover_rows().iter().map(|row| row.cols));
+        ui.set_discover_column_count(count);
+        discover::show_rows(ui, all, columns);
+    }
+    if ui.get_library_column_count() != count {
+        let all = cards(&mut ui.get_library_rows().iter().map(|row| row.cols));
+        let local = cards(&mut ui.get_local_library_rows().iter().map(|row| row.cols));
+        ui.set_library_column_count(count);
+        library::show_rows(ui, all, columns);
+        let local = chunk_vector_owned(local, columns)
+            .into_iter()
+            .map(|line| crate::LibraryRow { cols: ModelRc::new(slint::VecModel::from(line)) })
+            .collect::<Vec<_>>();
+        ui.set_local_library_rows(ModelRc::new(slint::VecModel::from(local)));
+    }
+}
+
 // Helper to chunk an owned vector into rows of specified size without cloning
 pub fn chunk_vector_owned<T>(items: Vec<T>, chunk_size: usize) -> Vec<Vec<T>> {
     if items.is_empty() {
@@ -468,55 +618,82 @@ pub fn chunk_vector_owned<T>(items: Vec<T>, chunk_size: usize) -> Vec<Vec<T>> {
     rows
 }
 
+/// Pictures that have just come in, by address, for each of the sizes they are kept in.
+#[derive(Default)]
+struct Pictures<'a> {
+    full: HashMap<&'a str, slint::Image>,
+    cards: HashMap<&'a str, slint::Image>,
+    wide: HashMap<&'a str, slint::Image>,
+    icons: HashMap<&'a str, slint::Image>,
+}
+
+impl<'a> Pictures<'a> {
+    fn of(keys: &'a [String]) -> Self {
+        let mut pictures = Self::default();
+        for key in keys {
+            let (size, url) = Size::of(key);
+            let image = image_cache::kept(size, url);
+            if image.size().width == 0 {
+                continue;
+            }
+            match size {
+                Size::Full => &mut pictures.full,
+                Size::Card => &mut pictures.cards,
+                Size::Wide => &mut pictures.wide,
+                Size::Icon => &mut pictures.icons,
+            }
+            .insert(url, image);
+        }
+        pictures
+    }
+}
+
 /// Updates only the cards whose async image requests just completed. Keeping
 /// the existing `ModelRc`s alive avoids rebuilding every catalog row when a
 /// poster becomes available.
-pub(crate) fn refresh_cached_media_images(ui: &MainWindow, urls: &[String]) -> usize {
-    let images = urls
-        .iter()
-        .filter_map(|url| cached_image(url).map(|image| (url.as_str(), image)))
-        .collect::<HashMap<_, _>>();
+pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> usize {
+    let pictures = Pictures::of(keys);
+    let images = &pictures.full;
     let mut updated = 0;
 
-    updated += patch_cards(&ui.get_board_continue_watching(), &images);
-    updated += patch_cards(&ui.get_details_related(), &images);
-    updated += patch_featured(&ui.get_board_featured(), &images);
-    let sections = ui.get_board_sections();
-    for index in 0..sections.row_count() {
-        if let Some(section) = sections.row_data(index) {
-            updated += patch_cards(&section.items, &images);
+    if !(pictures.cards.is_empty() && pictures.wide.is_empty()) {
+        updated += patch_cards(&ui.get_board_continue_watching(), &pictures);
+        updated += patch_cards(&ui.get_details_related(), &pictures);
+        for section in ui.get_board_sections().iter() {
+            updated += patch_cards(&section.items, &pictures);
+        }
+        for row in ui.get_discover_rows().iter() {
+            updated += patch_cards(&row.cols, &pictures);
+        }
+        for row in ui.get_library_rows().iter() {
+            updated += patch_cards(&row.cols, &pictures);
+        }
+        for section in ui.get_search_sections().iter() {
+            updated += patch_cards(&section.items, &pictures);
+        }
+        updated += patch_search_suggestions(&ui.get_search_suggestions(), &pictures.cards);
+        updated += patch_episode_items(&ui.get_detail_episodes(), &pictures.cards);
+        updated += patch_episode_items(&ui.get_player_episodes(), &pictures.cards);
+        for row in ui.get_calendar_rows().iter() {
+            for cell in row.cells.iter() {
+                updated += patch_calendar_items(&cell.items, &pictures.cards);
+            }
         }
     }
-
-    let discover = ui.get_discover_rows();
-    for index in 0..discover.row_count() {
-        if let Some(row) = discover.row_data(index) {
-            updated += patch_cards(&row.cols, &images);
-        }
-    }
-
-    let library = ui.get_library_rows();
-    for index in 0..library.row_count() {
-        if let Some(row) = library.row_data(index) {
-            updated += patch_cards(&row.cols, &images);
-        }
-    }
-
-    let search = ui.get_search_sections();
-    for index in 0..search.row_count() {
-        if let Some(section) = search.row_data(index) {
-            updated += patch_cards(&section.items, &images);
-        }
-    }
-
-    updated += patch_search_suggestions(&ui.get_search_suggestions(), &images);
-    updated += patch_addons(&ui.get_addons_list(), &images);
-    updated += patch_episode_items(&ui.get_detail_episodes(), &images);
-    updated += patch_episode_items(&ui.get_player_episodes(), &images);
+    updated += patch_featured(&ui.get_board_featured(), images);
+    updated += patch_addons(&ui.get_addons_list(), &pictures.icons);
+    updated += patch_addons(&ui.get_addons_community_list(), &pictures.icons);
 
     let mut addon_details = ui.get_addon_details_addon();
-    if let Some(logo) = images.get(addon_details.logo_url.as_str()) {
-        addon_details.logo = logo.clone();
+    let logo = pictures.icons.get(addon_details.logo_url.as_str());
+    let background = images.get(addon_details.background_url.as_str());
+    if logo.is_some() || background.is_some() {
+        if let Some(logo) = logo {
+            addon_details.logo = logo.clone();
+        }
+        if let Some(background) = background {
+            addon_details.background_image = background.clone();
+        }
         ui.set_addon_details_addon(addon_details);
         updated += 1;
     }
@@ -531,8 +708,13 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, urls: &[String]) -> u
         ui.set_detail_logo(logo.clone());
         updated += 1;
     }
-    let detail_background_url = ui.get_detail_background_url();
-    if let Some(background) = images.get(detail_background_url.as_str()) {
+    // (The usual one can come in after the sharp one: it must not take its place.)
+    let shown = ui.get_detail_background().size().width;
+    let background = images
+        .get(ui.get_detail_background_sharp_url().as_str())
+        .or_else(|| images.get(ui.get_detail_background_url().as_str()))
+        .filter(|picture| picture.size().width > shown);
+    if let Some(background) = background {
         ui.set_detail_background(background.clone());
         updated += 1;
     }
@@ -552,35 +734,28 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, urls: &[String]) -> u
         updated += 1;
     }
 
-    let calendar = ui.get_calendar_rows();
-    for row_index in 0..calendar.row_count() {
-        let Some(row) = calendar.row_data(row_index) else {
-            continue;
-        };
-        for cell_index in 0..row.cells.row_count() {
-            let Some(cell) = row.cells.row_data(cell_index) else {
-                continue;
-            };
-            updated += patch_calendar_items(&cell.items, &images);
-        }
+    let hover_poster_url = ui.get_hover_preview_poster_url();
+    if let Some(poster) = images.get(hover_poster_url.as_str()) {
+        ui.set_hover_preview_poster(poster.clone());
+        updated += 1;
+    }
+    let next_poster_url = ui.get_player_next_episode_poster_url();
+    if let Some(poster) = images.get(next_poster_url.as_str()) {
+        ui.set_player_next_episode_poster(poster.clone());
+        updated += 1;
     }
 
     updated
 }
 
-fn cached_image(url: &str) -> Option<slint::Image> {
-    let image = crate::image_cache::get_cached_image_url(url);
-    (image.size().width > 0).then_some(image)
-}
-
-fn patch_cards(model: &ModelRc<MediaCardItem>, images: &HashMap<&str, slint::Image>) -> usize {
+fn patch_cards(model: &ModelRc<MediaCardItem>, pictures: &Pictures) -> usize {
     let mut updated = 0;
     for index in 0..model.row_count() {
         let Some(mut card) = model.row_data(index) else {
             continue;
         };
-        let poster = images.get(card.poster_url.as_str());
-        let backdrop = images.get(card.backdrop_url.as_str());
+        let poster = pictures.cards.get(card.poster_url.as_str());
+        let backdrop = pictures.wide.get(card.backdrop_url.as_str());
         if poster.is_none() && backdrop.is_none() {
             continue;
         }
@@ -739,6 +914,70 @@ mod tests {
             (card.media_type.to_string(), card.video_id.to_string()),
             ("series".to_owned(), "addon-episode-id".to_owned())
         );
+    }
+
+    fn section(id: &str, titles: &[&str]) -> BoardSection {
+        BoardSection {
+            catalog_id: id.into(),
+            title: id.into(),
+            items: ModelRc::new(slint::VecModel::from(
+                titles
+                    .iter()
+                    .map(|title| MediaCardItem { id: (*title).into(), ..Default::default() })
+                    .collect::<Vec<_>>(),
+            )),
+            ..Default::default()
+        }
+    }
+
+    fn ids(rows: &ModelRc<BoardSection>) -> Vec<String> {
+        rows.iter().map(|row| row.catalog_id.to_string()).collect()
+    }
+
+    #[test]
+    fn rows_are_changed_in_place() {
+        let rows = ModelRc::new(slint::VecModel::from(vec![
+            section("a", &["1"]),
+            section("b", &["2"]),
+            section("c", &["3"]),
+        ]));
+        // One goes, one comes, one changes, one stays the very same.
+        let kept = rows.row_data(2).unwrap().items;
+        let wanted = vec![
+            section("new", &["0"]),
+            section("a", &["1", "1b"]),
+            section("c", &["3"]),
+        ];
+        assert!(patch_sections(&rows, wanted).is_none());
+        assert_eq!(ids(&rows), ["new", "a", "c"]);
+        assert_eq!(rows.row_data(1).unwrap().items.row_count(), 2);
+        assert!(rows.row_data(2).unwrap().items == kept);
+        // Another order.
+        let wanted = ["c", "a", "new"].map(|id| section(id, &["x"])).to_vec();
+        assert!(patch_sections(&rows, wanted).is_none());
+        assert_eq!(ids(&rows), ["c", "a", "new"]);
+    }
+
+    #[test]
+    fn an_empty_list_is_replaced_and_not_patched() {
+        let none = ModelRc::new(slint::VecModel::<BoardSection>::default());
+        assert_eq!(patch_sections(&none, vec![section("a", &[])]).map(|rows| rows.len()), Some(1));
+        let some = ModelRc::new(slint::VecModel::from(vec![section("a", &[])]));
+        assert_eq!(patch_sections(&some, Vec::new()).map(|rows| rows.len()), Some(0));
+    }
+
+    #[test]
+    fn a_grid_grows_at_its_end() {
+        let line = |titles: &[&str]| section("", titles);
+        let grid = ModelRc::new(slint::VecModel::from(vec![line(&["1", "2"]), line(&["3"])]));
+        let first = grid.row_data(0).unwrap().items;
+        let more = vec![line(&["1", "2"]), line(&["3", "4"]), line(&["5"])];
+        assert!(patch_grid(&grid, more, |line| &line.items).is_none());
+        assert_eq!(grid.row_count(), 3);
+        assert!(grid.row_data(0).unwrap().items == first);
+        assert_eq!(grid.row_data(1).unwrap().items.row_count(), 2);
+        assert!(patch_grid(&grid, vec![line(&["9"])], |line| &line.items).is_none());
+        assert_eq!(grid.row_count(), 1);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 use crate::models::details::load_meta_details_for_video;
 use crate::models::pagination::{PaginationIdentity, PaginationScope, gate as pagination_gate};
 use crate::models::{
-    Fingerprint, SyncFingerprint, catalog_media_card, clear_sync_fingerprint,
+    Fingerprint, SyncFingerprint, catalog_media_card, clear_sync_fingerprint, patch_grid,
     sync_fingerprint_changed,
 };
 use crate::{AppModel, AppModelField, MainWindow, NavigationController, NavigationIntent};
@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use stremio_core::{
     models::{
         catalog_with_filters::{CatalogWithFilters, Selected as CatalogSelected},
-        common::Loadable,
+        common::{Loadable, ResourceError},
     },
     runtime::{
         Runtime, RuntimeAction,
@@ -436,7 +436,7 @@ pub fn sync(
     discover: &CatalogWithFilters<MetaItemPreview>,
     _ui_weak: &slint::Weak<MainWindow>,
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
-    navigation: &NavigationController,
+    _navigation: &NavigationController,
 ) {
     let pagination_identity = discover
         .selectable
@@ -476,6 +476,21 @@ pub fn sync(
             }
         }
     }
+
+    // Nothing to show is not the same as nothing found: the add-on may not have
+    // answered yet, or have failed to.
+    let is_waiting = |content: &Option<Loadable<_, _>>| {
+        matches!(content, None | Some(Loadable::Loading))
+    };
+    let empty = raw_items.is_empty();
+    ui.set_loading(empty && discover.catalog.iter().any(|page| is_waiting(&page.content)));
+    ui.set_discover_failed(
+        empty
+            && discover
+                .catalog
+                .iter()
+                .any(|page| matches!(&page.content, Some(Loadable::Err(error)) if !matches!(error, ResourceError::EmptyContent))),
+    );
 
     let metrics = crate::models::media_grid_metrics(ui);
     let columns = metrics.columns.max(4);
@@ -655,34 +670,19 @@ pub fn sync(
 
     ui.set_discover_column_count(columns as i32);
 
-    let rows_model = {
-        let _span = tracing::info_span!("chunk_discover_rows").entered();
-        let chunked = crate::models::chunk_vector_owned(visible_items, columns);
-        let mut slint_rows = Vec::with_capacity(chunked.len());
-        for row_items in chunked {
-            let row_model = slint::VecModel::from(row_items);
-            slint_rows.push(DiscoverRow {
-                cols: slint::ModelRc::new(row_model),
-            });
-        }
-        slint::VecModel::from(slint_rows)
-    };
+    show_rows(ui, visible_items, columns);
+}
 
-    ui.set_discover_rows(slint::ModelRc::new(rows_model));
-
-    // Auto-select the first item for preview on catalog load if no item is selected yet (matching web behavior)
-    if navigation.snapshot().discover_preview_id.is_none()
-        && let Some(first_item) = raw_items.first()
-    {
-        let media_id = first_item.id.clone();
-        let media_type = first_item.r#type.clone();
-        let video_id = first_item.behavior_hints.default_video_id.clone();
-        let transition = navigation.dispatch(NavigationIntent::SelectDiscoverPreview {
-            media_id: media_id.clone(),
-        });
-        if transition.changed {
-            load_meta_details_for_video(runtime, media_id, Some(media_type), video_id);
-        }
+/// The cards as lines of the grid. What was there already stays as it is, so that
+/// more of them can come in below without a jump.
+pub(crate) fn show_rows(ui: &MainWindow, cards: Vec<crate::MediaCardItem>, columns: usize) {
+    let _span = tracing::info_span!("chunk_discover_rows").entered();
+    let rows = crate::models::chunk_vector_owned(cards, columns)
+        .into_iter()
+        .map(|line| DiscoverRow { cols: slint::ModelRc::new(slint::VecModel::from(line)) })
+        .collect();
+    if let Some(rows) = patch_grid(&ui.get_discover_rows(), rows, |row| &row.cols) {
+        ui.set_discover_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
     }
 }
 

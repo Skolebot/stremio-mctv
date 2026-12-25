@@ -1,7 +1,7 @@
 use crate::models::details::{load_meta_details_for_video, open_details_route};
 use crate::models::pagination::{PaginationIdentity, PaginationScope, gate as pagination_gate};
 use crate::models::{
-    Fingerprint, SyncFingerprint, clear_sync_fingerprint, library_details_video_id,
+    Fingerprint, SyncFingerprint, clear_sync_fingerprint, library_details_video_id, patch_grid,
     sync_fingerprint_changed,
 };
 use crate::{AppModel, AppModelField, MainWindow, NavigationController};
@@ -364,7 +364,8 @@ pub fn sync<F: LibraryFilter>(
         .map(|q| q.clone())
         .unwrap_or_default();
     let normalized_query = query.to_lowercase();
-    let (authenticated, notification_counts, saved_stream_keys) = runtime
+    // (`playable`: what can go on at once, from the source it was last watched from.)
+    let (authenticated, notification_counts, playable) = runtime
         .model()
         .ok()
         .map(|model| {
@@ -375,14 +376,20 @@ pub fn sync<F: LibraryFilter>(
                 .iter()
                 .map(|(id, items)| (id.clone(), items.len()))
                 .collect::<std::collections::HashMap<_, _>>();
-            let saved_stream_keys = model
-                .ctx
-                .streams
-                .items
-                .keys()
-                .cloned()
+            let playable = library
+                .catalog
+                .iter()
+                .filter(|item| {
+                    item.state.video_id.as_ref().is_some_and(|video_id| {
+                        model.ctx.streams.items.contains_key(&StreamsItemKey {
+                            meta_id: item.id.clone(),
+                            video_id: video_id.clone(),
+                        })
+                    })
+                })
+                .map(|item| item.id.clone())
                 .collect::<std::collections::HashSet<_>>();
-            (model.ctx.profile.auth.is_some(), counts, saved_stream_keys)
+            (model.ctx.profile.auth.is_some(), counts, playable)
         })
         .unwrap_or_default();
     ui.set_library_authenticated(authenticated);
@@ -420,6 +427,7 @@ pub fn sync<F: LibraryFilter>(
         fingerprint.str(&item.r#type);
         fingerprint.optional_str(item.behavior_hints.default_video_id.as_deref());
         fingerprint.bool(item.watched());
+        fingerprint.bool(playable.contains(&item.id));
         fingerprint.u64(item.progress().to_bits());
         fingerprint.str(&item.name);
         fingerprint.optional_str(item.poster.as_ref().map(url::Url::as_str));
@@ -464,7 +472,10 @@ pub fn sync<F: LibraryFilter>(
                     .map(url::Url::as_str)
                     .unwrap_or_default()
                     .into(),
-                poster: crate::image_cache::get_cached_image(&item.poster),
+                poster: crate::image_cache::kept(
+                    crate::image_cache::Size::Card,
+                    item.poster.as_ref().map(url::Url::as_str).unwrap_or_default(),
+                ),
                 description: item.r#type.as_str().into(),
                 show_checkmark: item.watched(),
                 show_progress: progress > 0.0,
@@ -477,12 +488,7 @@ pub fn sync<F: LibraryFilter>(
                         .min(99),
                 )
                 .unwrap_or(99),
-                can_play: item.state.video_id.as_ref().is_some_and(|video_id| {
-                    saved_stream_keys.contains(&StreamsItemKey {
-                        meta_id: item.id.clone(),
-                        video_id: video_id.clone(),
-                    })
-                }),
+                can_play: playable.contains(&item.id),
                 ..Default::default()
             });
         }
@@ -491,18 +497,17 @@ pub fn sync<F: LibraryFilter>(
 
     ui.set_library_column_count(columns as i32);
 
-    let rows_model = {
-        let _span = tracing::info_span!("chunk_library_rows").entered();
-        let chunked = crate::models::chunk_vector_owned(visible_items, columns);
-        let mut slint_rows = Vec::with_capacity(chunked.len());
-        for row_items in chunked {
-            let row_model = slint::VecModel::from(row_items);
-            slint_rows.push(LibraryRow {
-                cols: slint::ModelRc::new(row_model),
-            });
-        }
-        slint::VecModel::from(slint_rows)
-    };
+    show_rows(ui, visible_items, columns);
+}
 
-    ui.set_library_rows(slint::ModelRc::new(rows_model));
+/// The cards as lines of the grid; lines that are the same stay as they are.
+pub(crate) fn show_rows(ui: &MainWindow, cards: Vec<MediaCardItem>, columns: usize) {
+    let _span = tracing::info_span!("chunk_library_rows").entered();
+    let rows = crate::models::chunk_vector_owned(cards, columns)
+        .into_iter()
+        .map(|line| LibraryRow { cols: slint::ModelRc::new(slint::VecModel::from(line)) })
+        .collect();
+    if let Some(rows) = patch_grid(&ui.get_library_rows(), rows, |row| &row.cols) {
+        ui.set_library_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+    }
 }

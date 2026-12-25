@@ -47,6 +47,15 @@ pub fn setup_ui_callbacks(
     models::settings::setup(ui, runtime, config, native_playback_bridge.as_ref());
     models::onboarding::setup(ui, config);
 
+    ui.on_page_resized({
+        let ui_weak = ui_weak.clone();
+        move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                models::fit_grids(&ui);
+            }
+        }
+    });
+
     ui.on_details_ranking_mode_changed({
         let runtime = runtime.clone();
         let playback_selections = playback_selections.clone();

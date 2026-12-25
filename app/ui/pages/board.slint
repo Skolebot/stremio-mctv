@@ -100,6 +100,8 @@ export component BoardPage inherits Rectangle {
     callback catalog-visible(int);
     callback catalog-retry(int);
     callback poster-requested(string);
+    callback wide-requested(string);
+    callback picture-requested(string);
     callback dismiss-server-warning;
     callback reload-server;
     callback open-server-settings;
@@ -170,7 +172,7 @@ export component BoardPage inherits Rectangle {
                 play(id, media-type) => { root.featured-play(id, media-type); }
                 open(id, media-type) => { root.item-selected(id, media-type, ""); }
                 toggle-library(id, media-type) => { root.featured-library(id, media-type); }
-                picture-requested(url) => { root.poster-requested(url); }
+                picture-requested(url) => { root.picture-requested(url); }
             }
 
             row := TvRow {
@@ -198,7 +200,8 @@ export component BoardPage inherits Rectangle {
                 item-selected(id, media-type, video-id) => { root.item-selected(id, media-type, video-id); }
                 play(id) => { root.play-clicked(id); }
                 remove(id) => { root.remove-continue-watching(id); }
-                picture-requested(url) => { root.poster-requested(url); }
+                poster-requested(url) => { root.poster-requested(url); }
+                wide-requested(url) => { root.wide-requested(url); }
             }
         }
     }

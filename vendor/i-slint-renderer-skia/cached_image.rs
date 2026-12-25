@@ -4,7 +4,7 @@
 use crate::PhysicalSize;
 use i_slint_core::graphics::{
     Image, ImageCacheKey, ImageInner, IntRect, IntSize, OpaqueImage, OpaqueImageVTable,
-    SharedImageBuffer, cache as core_cache,
+    Rgba8Pixel, SharedImageBuffer, SharedPixelBuffer, cache as core_cache,
 };
 use i_slint_core::items::ImageFit;
 use i_slint_core::lengths::{LogicalSize, ScaleFactor};
@@ -39,6 +39,11 @@ pub(crate) fn as_skia_image(
     let image_inner: &ImageInner = (&image).into();
     match image_inner {
         ImageInner::None => None,
+        // STREMIO TV PATCH: a card's picture is made once, see `lately`.
+        ImageInner::EmbeddedImage {
+            buffer: SharedImageBuffer::RGBA8(pixels),
+            cache_key: ImageCacheKey::EmbeddedData(address),
+        } if *address == pixels.as_bytes().as_ptr() as usize => lately(pixels),
         ImageInner::EmbeddedImage { buffer, cache_key } => {
             let result = image_buffer_to_skia_image(buffer);
             if let Some(img) = result.as_ref() {
@@ -110,6 +115,68 @@ pub(crate) fn as_skia_image(
         #[allow(unreachable_patterns)]
         _ => None,
     }
+}
+
+/// STREMIO TV PATCH: the pictures drawn lately, of those made with `Image::from_rgba8_kept`.
+///
+/// The renderer keeps an image with the item that shows it. Rows of posters are made anew
+/// each time they scroll into view, so all their pictures were copied and sent to the
+/// graphics card again, in the middle of the scrolling. The same `skia_safe::Image` keeps
+/// its texture, so it is enough to give out the same one again.
+#[derive(Default)]
+struct Lately {
+    images: std::collections::HashMap<usize, Kept>,
+    bytes: usize,
+    clock: u64,
+}
+
+struct Kept {
+    image: skia_safe::Image,
+    /// Held so that no other picture can come to lie at the same address.
+    pixels: SharedPixelBuffer<Rgba8Pixel>,
+    used: u64,
+}
+
+const LATELY_BYTES: usize = 96 * 1024 * 1024;
+
+thread_local! {
+    static LATELY: std::cell::RefCell<Lately> = Default::default();
+}
+
+fn lately(pixels: &SharedPixelBuffer<Rgba8Pixel>) -> Option<skia_safe::Image> {
+    let bytes = pixels.as_bytes().len();
+    if bytes == 0 {
+        return None;
+    }
+    LATELY.with_borrow_mut(|lately| {
+        lately.clock += 1;
+        let (key, clock) = (pixels.as_bytes().as_ptr() as usize, lately.clock);
+        if let Some(kept) = lately.images.get_mut(&key)
+            && kept.pixels.size() == pixels.size()
+        {
+            kept.used = clock;
+            return Some(kept.image.clone());
+        }
+        let image = image_buffer_to_skia_image(&SharedImageBuffer::RGBA8(pixels.clone()))?;
+        let kept = Kept {
+            image: image.clone(),
+            pixels: pixels.clone(),
+            used: clock,
+        };
+        lately.bytes += bytes;
+        if let Some(old) = lately.images.insert(key, kept) {
+            lately.bytes -= old.pixels.as_bytes().len();
+        }
+        if lately.bytes > LATELY_BYTES {
+            // The older half goes, so that this doesn't happen at every picture.
+            let mut ages = lately.images.values().map(|kept| kept.used).collect::<Vec<_>>();
+            ages.sort_unstable();
+            let middle = ages[ages.len() / 2];
+            lately.images.retain(|_, kept| kept.used >= middle);
+            lately.bytes = lately.images.values().map(|kept| kept.pixels.as_bytes().len()).sum();
+        }
+        Some(image)
+    })
 }
 
 fn image_buffer_to_skia_image(buffer: &SharedImageBuffer) -> Option<skia_safe::Image> {

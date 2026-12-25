@@ -807,6 +807,16 @@ impl Image {
         })
     }
 
+    /// STREMIO-NATIVE PATCH: like [`Self::from_rgba8`], for a picture that will be shown again and
+    /// again. A renderer may keep what it makes of it (`lately` in the Skia one).
+    pub fn from_rgba8_kept(buffer: SharedPixelBuffer<Rgba8Pixel>) -> Self {
+        let address = buffer.data.as_ptr() as usize;
+        Image(ImageInner::EmbeddedImage {
+            cache_key: ImageCacheKey::EmbeddedData(address),
+            buffer: SharedImageBuffer::RGBA8(buffer),
+        })
+    }
+
     /// Creates a new Image from the specified shared pixel buffer, where each pixel has four color
     /// channels (red, green, blue and alpha) encoded as u8 and, in contrast to [`Self::from_rgba8`],
     /// the alpha channel is also assumed to be multiplied to the red, green and blue channels.

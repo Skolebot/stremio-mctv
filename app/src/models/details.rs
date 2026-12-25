@@ -1,5 +1,8 @@
+use crate::image_cache::{self, Size};
 use crate::models::{Fingerprint, SyncFingerprint};
-use crate::{AppModel, DetailsPresentation, EpisodeItem, MainWindow, NavigationController};
+use crate::{
+    AppModel, AppModelField, DetailsPresentation, EpisodeItem, MainWindow, NavigationController,
+};
 use core_env::DesktopEnv;
 use slint::ComponentHandle;
 use std::{
@@ -17,7 +20,7 @@ use stremio_core::{
     },
     types::{
         addon::ResourcePath,
-        resource::{MetaItem, Video},
+        resource::{MetaItem, MetaItemPreview, Video},
     },
 };
 
@@ -78,16 +81,18 @@ pub fn open_details_route(
         },
     );
 
+    ui.set_details_failed(false);
+    ui.set_details_partial(false);
     let ready = rt.model().ok().is_some_and(|model| {
-        if !selected_details_are_ready(&model, id) {
-            return false;
-        }
         let is_in_library = model
             .ctx
             .library
             .items
             .get(id)
             .is_some_and(|item| !item.removed);
+        if !selected_details_are_ready(&model, id) {
+            return show_known(ui, &model, id, is_in_library);
+        }
         sync(
             ui,
             &model.meta_details,
@@ -281,6 +286,27 @@ pub fn setup(
                     )),
                 });
             }
+        }
+    });
+
+    ui.on_details_retry({
+        let runtime = runtime.clone();
+        let ui_weak = ui_weak.clone();
+        move || {
+            let path = runtime.model().ok().and_then(|model| {
+                model.meta_details.selected.as_ref().map(|selected| selected.meta_path.clone())
+            });
+            let Some(path) = path else { return };
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_details_failed(false);
+                ui.set_details_loading(!ui.get_details_partial());
+            }
+            // (The same request twice is no request to Core: it has to let go of it first.)
+            runtime.dispatch(RuntimeAction {
+                field: Some(AppModelField::MetaDetails),
+                action: Action::Unload,
+            });
+            load_meta_details_for_video(&runtime, path.id, Some(path.r#type), None);
         }
     });
 
@@ -712,6 +738,22 @@ fn sync_series_details(ui: &MainWindow, meta_item: Option<&MetaItem>, episodes: 
     }
 }
 
+/// The episode Play goes on with: the one being watched, else the first new one
+/// after the last one seen, else any that hasn't been seen, else the first.
+fn next_up(episodes: &[EpisodeItem], resumed: Option<&str>) -> usize {
+    let open = |episode: &EpisodeItem| !episode.is_watched && !episode.is_upcoming;
+    let after = episodes
+        .iter()
+        .rposition(|episode| episode.is_watched)
+        .map_or(0, |last| last + 1);
+    episodes
+        .iter()
+        .position(|episode| open(episode) && Some(episode.id.as_str()) == resumed)
+        .or_else(|| (after..episodes.len()).find(|index| open(&episodes[*index])))
+        .or_else(|| episodes.iter().position(open))
+        .unwrap_or_default()
+}
+
 fn category_matches(category: &str, candidates: &[&str]) -> bool {
     candidates
         .iter()
@@ -736,13 +778,149 @@ fn initials(names: &[slint::SharedString]) -> slint::ModelRc<slint::SharedString
     slint::ModelRc::new(slint::VecModel::from(letters))
 }
 
-fn projected_links(meta: &MetaItem, categories: &[&str]) -> Vec<slint::SharedString> {
-    meta.preview
+fn projected_links(preview: &MetaItemPreview, categories: &[&str]) -> Vec<slint::SharedString> {
+    preview
         .links
         .iter()
         .filter(|link| category_matches(&link.category, categories))
         .map(|link| slint::SharedString::from(&link.name))
         .collect()
+}
+
+/// What a title's page says about it, apart from its episodes and its sources.
+#[derive(Default)]
+struct Facts<'a> {
+    title: &'a str,
+    description: &'a str,
+    year: Cow<'a, str>,
+    runtime: &'a str,
+    rating: &'a str,
+    poster: &'a str,
+    logo: Cow<'a, str>,
+    background: Cow<'a, str>,
+    has_trailer: bool,
+    genres: Vec<slint::SharedString>,
+    cast: Vec<slint::SharedString>,
+    directors: Vec<slint::SharedString>,
+}
+
+impl<'a> Facts<'a> {
+    fn of(preview: &'a MetaItemPreview) -> Self {
+        let poster = preview.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
+        Self {
+            title: &preview.name,
+            description: preview.description.as_deref().unwrap_or_default(),
+            year: preview
+                .release_info
+                .as_deref()
+                .map(Cow::Borrowed)
+                .or_else(|| {
+                    preview.released.map(|date| Cow::Owned(date.format("%Y").to_string()))
+                })
+                .unwrap_or_default(),
+            runtime: preview.runtime.as_deref().unwrap_or_default(),
+            rating: preview
+                .links
+                .iter()
+                .find(|link| category_matches(&link.category, &["imdb"]))
+                .map(|link| link.name.as_str())
+                .unwrap_or_default(),
+            poster,
+            logo: preview.logo.as_ref().map(url::Url::as_str).unwrap_or_default().into(),
+            background: preview.background.as_ref().map(url::Url::as_str).unwrap_or(poster).into(),
+            has_trailer: !preview.trailer_streams.is_empty(),
+            genres: projected_links(preview, &["genre", "genres"]),
+            cast: projected_links(preview, &["actor", "actors", "cast"]),
+            directors: projected_links(preview, &["director", "directors"]),
+        }
+    }
+
+    fn show(self, ui: &MainWindow) {
+        ui.set_detail_title(self.title.into());
+        ui.set_detail_description(self.description.into());
+        ui.set_detail_year(self.year.as_ref().into());
+        ui.set_detail_runtime(self.runtime.into());
+        ui.set_detail_rating(self.rating.into());
+        ui.set_detail_poster_url(self.poster.into());
+        // (Only for the player's screen while it loads: whichever size is there.)
+        let poster = image_cache::wanted(Size::Full, self.poster);
+        ui.set_detail_poster(if poster.size().width > 0 {
+            poster
+        } else {
+            image_cache::kept(Size::Card, self.poster)
+        });
+        ui.set_detail_logo_url(self.logo.as_ref().into());
+        ui.set_detail_logo(image_cache::wanted(Size::Full, &self.logo));
+        // The full-size picture where there is one, and the usual one until it's there.
+        let sharp = super::board::sharper(&self.background).unwrap_or_default();
+        let picture = image_cache::wanted(Size::Full, &sharp);
+        ui.set_detail_background(if picture.size().width > 0 {
+            picture
+        } else {
+            image_cache::wanted(Size::Full, &self.background)
+        });
+        ui.set_detail_background_url(self.background.as_ref().into());
+        ui.set_detail_background_sharp_url(sharp.into());
+        ui.set_detail_has_trailer(self.has_trailer);
+        ui.set_detail_genres(slint::ModelRc::new(slint::VecModel::from(self.genres)));
+        ui.set_details_cast_initials(initials(&self.cast));
+        ui.set_detail_cast(slint::ModelRc::new(slint::VecModel::from(self.cast)));
+        ui.set_details_director_initials(initials(&self.directors));
+        ui.set_detail_directors(slint::ModelRc::new(slint::VecModel::from(self.directors)));
+    }
+}
+
+/// A title's own page takes a moment to come in. Until then this shows what the card that was
+/// clicked already knew. Returns whether that was anything.
+fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) -> bool {
+    let related = super::related::find(id);
+    let item = model.ctx.library.items.get(id);
+    let (mut facts, kind) = if let Some(preview) =
+        crate::playback::find_meta_preview(model, id).or(related.as_ref())
+    {
+        (Facts::of(preview), preview.r#type.as_str())
+    } else if let Some(item) = item {
+        let poster = item.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
+        let facts = Facts {
+            title: &item.name,
+            poster,
+            background: poster.into(),
+            ..Default::default()
+        };
+        (facts, item.r#type.as_str())
+    } else {
+        return false;
+    };
+    // Cards seldom say where the wide picture and the title's lettering are.
+    if facts.background == facts.poster
+        && let Some(picture) = super::board::metahub_picture("background", id)
+    {
+        facts.background = picture.into();
+    }
+    if facts.logo.is_empty()
+        && let Some(picture) = super::board::metahub_picture("logo", id)
+    {
+        facts.logo = picture.into();
+    }
+    facts.show(ui);
+    ui.set_detail_is_series(kind == "series");
+    ui.set_detail_is_in_library(is_in_library);
+    ui.set_detail_is_watched(item.is_some_and(|item| item.watched()));
+    // Nothing of the title that was open before.
+    ui.set_detail_trailer_selection_id("".into());
+    ui.set_detail_in_stream_view(false);
+    ui.set_detail_episodes(Default::default());
+    ui.set_detail_seasons(Default::default());
+    ui.set_detail_next_up(0);
+    LAST_SYNCED_EPISODES.with(|cache| cache.set(None));
+    ui.set_stream_links(Default::default());
+    ui.set_stream_menu(Default::default());
+    ui.set_stream_menu_all(Default::default());
+    ui.set_detail_stream_loading_count(0);
+    super::related::leave(ui, id);
+    crate::ratings::leave(ui, id);
+    ui.set_details_partial(true);
+    true
 }
 
 /// Fingerprint only the details state projected by `sync()`. Stream addon
@@ -911,117 +1089,30 @@ pub fn sync(
                 _ => None,
             })
     else {
+        // Every add-on has said no, or there is none to ask: then nothing more will come.
+        let over = meta_details
+            .meta_items
+            .iter()
+            .all(|resource| matches!(&resource.content, Some(Loadable::Err(_))));
+        if over && presentation == DetailsPresentation::Full {
+            tracing::info!(asked = meta_details.meta_items.len(), "no add-on has this title's page");
+            ui.set_details_loading(false);
+            ui.set_details_failed(true);
+        }
         return;
     };
-    let detail_title = meta_item.preview.name.as_str();
-    let detail_description = meta_item.preview.description.as_deref().unwrap_or_default();
-    let detail_released_date = meta_item
-        .preview
-        .release_info
-        .as_deref()
-        .map(Cow::Borrowed)
-        .or_else(|| {
-            meta_item
-                .preview
-                .released
-                .map(|date| Cow::Owned(date.format("%Y").to_string()))
-        })
-        .unwrap_or(Cow::Borrowed(""));
-    let detail_runtime = meta_item.preview.runtime.as_deref().unwrap_or_default();
-    let detail_rating = meta_item
-        .preview
-        .links
-        .iter()
-        .find(|link| category_matches(&link.category, &["imdb"]))
-        .map(|link| link.name.as_str())
-        .unwrap_or_default();
     drop(_span);
     ui.set_details_loading(false);
+    ui.set_details_partial(false);
+    ui.set_details_failed(false);
 
     // Keep the underlying details state current even while Discover renders
     // the compact preview. Trailer playback and the Show action both reuse
     // these bindings without forcing a second metadata request.
-    ui.set_detail_title(detail_title.into());
-    ui.set_detail_description(detail_description.into());
-    ui.set_detail_year(detail_released_date.as_ref().into());
-    ui.set_detail_runtime(detail_runtime.into());
-    ui.set_detail_rating(detail_rating.into());
-    ui.set_detail_poster_url(
-        meta_item
-            .preview
-            .poster
-            .as_ref()
-            .map(url::Url::as_str)
-            .unwrap_or_default()
-            .into(),
-    );
-    ui.set_detail_poster(crate::image_cache::get_poster_image(
-        &meta_item.preview.poster,
-        ui_weak,
-    ));
-    let logo_url = meta_item
-        .preview
-        .logo
-        .as_ref()
-        .map(url::Url::as_str)
-        .unwrap_or_default();
-    ui.set_detail_logo_url(logo_url.into());
-    ui.set_detail_logo(crate::image_cache::get_poster_image(
-        &meta_item.preview.logo,
-        ui_weak,
-    ));
-    let background = meta_item
-        .preview
-        .background
-        .as_ref()
-        .or(meta_item.preview.poster.as_ref());
-    ui.set_detail_background_url(background.map(url::Url::as_str).unwrap_or_default().into());
-    ui.set_detail_background(crate::image_cache::get_poster_image_ref(
-        background, ui_weak,
-    ));
-    ui.set_detail_has_trailer(!meta_item.preview.trailer_streams.is_empty());
+    Facts::of(&meta_item.preview).show(ui);
 
     if presentation == DetailsPresentation::Preview {
-        let _span = tracing::info_span!("sync_preview_panel").entered();
-        // User is browsing Discover page and has not clicked Play/Show yet:
-        // Update the right-side split screen preview panel instead of navigating!
-        ui.set_discover_preview_title(detail_title.into());
-        ui.set_discover_preview_description(detail_description.into());
-        ui.set_discover_preview_year(detail_released_date.as_ref().into());
-        ui.set_discover_preview_rating(detail_rating.into());
-        ui.set_discover_preview_runtime(detail_runtime.into());
-        ui.set_discover_has_preview(true);
-
-        ui.set_discover_preview_poster_url(
-            meta_item
-                .preview
-                .poster
-                .as_ref()
-                .map(url::Url::as_str)
-                .unwrap_or_default()
-                .into(),
-        );
-        let poster = crate::image_cache::get_poster_image(&meta_item.preview.poster, ui_weak);
-        ui.set_discover_preview_poster(poster);
-        ui.set_discover_preview_logo_url(logo_url.into());
-        let logo = crate::image_cache::get_poster_image(&meta_item.preview.logo, ui_weak);
-        ui.set_discover_preview_logo(logo);
-
-        // Sync genres from links
-        let slint_genres = projected_links(meta_item, &["genre", "genres"]);
-        let genres_model = slint::VecModel::from(slint_genres);
-        ui.set_discover_preview_genres(slint::ModelRc::new(genres_model));
-
-        // Sync cast from links
-        let cast_names = projected_links(meta_item, &["actor", "actors", "cast"]);
-        let cast_model = slint::VecModel::from(cast_names);
-        ui.set_discover_preview_cast(slint::ModelRc::new(cast_model));
-
-        let directors = projected_links(meta_item, &["director", "directors"]);
-        ui.set_discover_preview_directors(slint::ModelRc::new(slint::VecModel::from(directors)));
-        ui.set_discover_preview_has_trailer(!meta_item.preview.trailer_streams.is_empty());
-
-        // Sync Library State for discover preview
+        // User is browsing Discover page and has not clicked Play/Show yet.
         ui.set_discover_preview_is_in_library(is_in_library);
         ui.set_discover_preview_is_watched(
             meta_details
@@ -1032,30 +1123,8 @@ pub fn sync(
         );
     } else {
         let _span = tracing::info_span!("sync_full_details").entered();
-        // Otherwise (Board, Library, or if user clicked play):
-        // Navigate to full details view overlay
-        ui.set_detail_title(detail_title.into());
-        ui.set_detail_description(detail_description.into());
-        ui.set_detail_year(detail_released_date.as_ref().into());
-        ui.set_detail_runtime(detail_runtime.into());
-        ui.set_detail_rating(detail_rating.into());
-
-        let poster = crate::image_cache::get_poster_image(&meta_item.preview.poster, ui_weak);
-        ui.set_detail_poster(poster);
-        let logo = crate::image_cache::get_poster_image(&meta_item.preview.logo, ui_weak);
-        ui.set_detail_logo(logo);
-
-        let genres = projected_links(meta_item, &["genre", "genres"]);
+        let genres = projected_links(&meta_item.preview, &["genre", "genres"]);
         super::related::show(ui, selected_id, &meta_item.preview.r#type, &genres);
-        ui.set_detail_genres(slint::ModelRc::new(slint::VecModel::from(genres)));
-
-        let cast = projected_links(meta_item, &["actor", "actors", "cast"]);
-        ui.set_details_cast_initials(initials(&cast));
-        ui.set_detail_cast(slint::ModelRc::new(slint::VecModel::from(cast)));
-        let directors = projected_links(meta_item, &["director", "directors"]);
-        ui.set_details_director_initials(initials(&directors));
-        ui.set_detail_directors(slint::ModelRc::new(slint::VecModel::from(directors)));
-        ui.set_detail_has_trailer(!meta_item.preview.trailer_streams.is_empty());
 
         // Sync library details
         ui.set_detail_is_in_library(is_in_library);
@@ -1229,7 +1298,6 @@ pub fn sync(
                     .thumbnail
                     .as_ref()
                     .and_then(|url_str| url::Url::parse(url_str).ok());
-                let thumb_img = crate::image_cache::get_poster_image(&thumb_url, ui_weak);
 
                 episode_fingerprint.str(&video.id);
                 episode_fingerprint.str(&video.title);
@@ -1251,7 +1319,11 @@ pub fn sync(
                         .map(url::Url::as_str)
                         .unwrap_or_default()
                         .into(),
-                    thumbnail: thumb_img,
+                    // (Asked for by the episodes on screen: a season can have hundreds.)
+                    thumbnail: crate::image_cache::kept(
+                        crate::image_cache::Size::Card,
+                        thumb_url.as_ref().map(url::Url::as_str).unwrap_or_default(),
+                    ),
                     season: active_season,
                     episode_num: ep_num as i32,
                     is_upcoming,
@@ -1271,6 +1343,13 @@ pub fn sync(
             }
             changed
         });
+
+        let resumed = meta_details
+            .library_item
+            .as_ref()
+            .and_then(|item| item.state.video_id.as_deref());
+        let next_up = next_up(&slint_episodes, resumed);
+        ui.set_detail_next_up(i32::try_from(next_up).unwrap_or_default());
 
         if episodes_changed {
             let episodes_model = slint::VecModel::from(slint_episodes);
@@ -1319,6 +1398,33 @@ mod tests {
         assert_eq!(preferred_series_season(&seasons, Some(3)), Some(3));
         assert_eq!(preferred_series_season(&seasons, Some(9)), Some(1));
         assert_eq!(preferred_series_season(&[0], Some(0)), Some(0));
+    }
+
+    #[test]
+    fn play_goes_on_where_it_was_left() {
+        let season = |seen: &[usize], coming: usize| {
+            (0..24)
+                .map(|index| EpisodeItem {
+                    id: format!("e{index}").into(),
+                    is_watched: seen.contains(&index),
+                    is_upcoming: index >= coming,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>()
+        };
+        let first = |count: usize| (0..count).collect::<Vec<_>>();
+        assert_eq!(next_up(&season(&[], 24), None), 0);
+        // Far into a long season.
+        assert_eq!(next_up(&season(&first(14), 24), None), 14);
+        // The one being watched comes before the first unseen one.
+        assert_eq!(next_up(&season(&first(3), 24), Some("e7")), 7);
+        // One that was seen to the end is done with.
+        assert_eq!(next_up(&season(&first(8), 24), Some("e7")), 8);
+        // One was skipped, nothing after the last is out yet: that one.
+        assert_eq!(next_up(&season(&[0, 1, 3, 4], 5), None), 2);
+        // All seen, or nothing there.
+        assert_eq!(next_up(&season(&first(24), 24), None), 0);
+        assert_eq!(next_up(&[], Some("e1")), 0);
     }
 
     #[test]

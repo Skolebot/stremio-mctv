@@ -922,6 +922,10 @@ pub fn start_event_loop(
                                 ui.set_loading(false);
                             }
 
+                            if profile_sync_needed {
+                                models::board::refresh_kept(&ui, &runtime_for_sync);
+                            }
+
                             if streaming_stats_sync_needed {
                                 if let Some((download, upload, peers, progress)) = &streaming_stats
                                 {
@@ -1002,18 +1006,14 @@ pub fn start_event_loop(
                             if local_search_sync_needed
                                 && let Some(local_search) = &local_search_cloned
                             {
-                                models::search::sync_local_search(
-                                    &ui,
-                                    local_search,
-                                    &ui_weak_for_sync,
-                                );
+                                models::search::sync_local_search(&ui, local_search);
                             }
 
                             if addon_details_sync_needed
                                 && ui.get_addon_details_open()
                                 && let Some(addon_details) = &addon_details_cloned
                             {
-                                models::addons::sync_details(&ui, addon_details, &ui_weak_for_sync);
+                                models::addons::sync_details(&ui, addon_details);
                             }
                             if board_sync_needed && active_tab != 0 {
                                 tracing::warn!(
@@ -1109,7 +1109,7 @@ pub fn start_event_loop(
                                 }
                             } else if active_tab == 5 && calendar_sync_needed {
                                 if let Some(calendar) = &calendar_cloned {
-                                    models::calendar::sync(&ui, calendar, &ui_weak_for_sync);
+                                    models::calendar::sync(&ui, calendar);
                                 }
                             } else if active_tab == 6
                                 && search_sync_needed

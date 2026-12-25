@@ -27,6 +27,7 @@ export component DiscoverPage inherits Page {
     in property <int> column-count: 6;
     in property <bool> loading: false;
     in property <bool> has-next-page: false;
+    in property <bool> failed: false;
 
     in property <[string]> available-types: [];
     in property <string> active-type: "";
@@ -254,6 +255,7 @@ export component DiscoverPage inherits Page {
             if (root.loading) : MediaGridPlaceholder {
                 vertical-stretch: 1;
                 unit: root.unit;
+                column-count: root.column-count;
                 card-width: root.card-width;
                 card-height: root.card-height;
             }
@@ -262,8 +264,8 @@ export component DiscoverPage inherits Page {
                 vertical-stretch: 1;
                 unit: root.unit;
                 icon-source: @image-url("../assets/images/icons/discover.svg");
-                title: @tr("No items found");
-                message: @tr("Try changing the catalog filters.");
+                title: root.failed ? @tr("This catalog isn’t answering") : @tr("No items found");
+                message: root.failed ? @tr("Its addon may be down. Try again in a moment, or choose another catalog.") : @tr("Try changing the catalog filters.");
             }
 
             if (!root.loading && root.rows.length > 0) : catalog-scroll := ListView {

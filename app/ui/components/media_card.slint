@@ -162,7 +162,7 @@ export component MediaCard inherits Rectangle {
         u: root.unit / 14;
         radius: 0.75 * root.unit;
         picture: !root.enable-lazy-loading || root.is-visible ? root.item.poster : @image-url("");
-        hovered: root.enable-hover-scale && (card-button.has-hover || root.menu-open);
+        hovered: root.enable-hover-scale && ((card-button.has-hover && !Motion.scrolling) || root.menu-open);
         pressed: card-button.pressed;
         px: root.mx / max(1px, root.poster-width);
         py: root.my / max(1px, root.poster-height);
