@@ -23,7 +23,7 @@ jobs:
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 harbor.lab`n127.0.0.1 paper.lab`n127.0.0.1 forms.lab"
           $p = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
           New-Item -Force $p | Out-Null
-          Set-ItemProperty $p AppsUseLightTheme 0 -Type DWord; Set-ItemProperty $p SystemUsesLightTheme 0 -Type DWord; Set-ItemProperty $p EnableTransparency 1 -Type DWord
+          Set-ItemProperty $p AppsUseLightTheme 1 -Type DWord; Set-ItemProperty $p SystemUsesLightTheme 1 -Type DWord; Set-ItemProperty $p EnableTransparency 1 -Type DWord
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "no resolution change: $_" }
           Get-ComputerInfo OsName, OsBuildNumber | Format-List
           Get-Content "$env:ProgramFiles\Mozilla Firefox\application.ini" | Select-String '^(Name|Version|BuildID)='

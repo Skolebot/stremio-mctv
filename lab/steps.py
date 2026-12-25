@@ -37,18 +37,18 @@ subprocess.run(['icacls', ASK, '/grant', '*S-1-1-0:(OI)(CI)F'], capture_output=T
 start(); time.sleep(9); say(ask('return [Services.appinfo.version, window.innerWidth, window.devicePixelRatio, document.documentElement.getAttributeNames().join(" ")]')); say(os.listdir(DIR + r'\\defaults\\pref'), 'updated' in os.listdir(DIR))
 ask('document.querySelector("#tab-notification-deck, notification-message, .infobar")?.closest("notification-message, .notificationbox-stack")?.remove(); for (const it of document.querySelectorAll("notification-message")) it.remove();'); time.sleep(.6); shot('2-start'); complaints()
 go('harbor.lab'); strip('3-bar'); complaints()
-combo(CTRL, T); time.sleep(1.2); go('paper.lab'); combo(CTRL, T); time.sleep(.6); go('forms.lab'); complaints()
-press('#gg-groups', wait=.9); shot('13-groups', (40, 30, 640, 330), 1000, 75); key(ESC); time.sleep(.5)
-at = where('#gg-new'); u.SetCursorPos(at[0], at[1]); time.sleep(.2); u.mouse_event(2, 0, 0, 0, 0); time.sleep(.8); u.mouse_event(4, 0, 0, 0, 0); time.sleep(.6); shot('14-closed-tabs', (1240, 30, 1740, 330), 1000, 75); key(ESC); time.sleep(.5)
-NAMED = '=[...document.querySelectorAll("#gg-side .gg-row")].find(e => e.textContent.includes("%s"))'
-press('#sidebar-button', wait=1.4); press(NAMED % 'Bookmarks', wait=1); shot('15-bookmarks', (40, 30, 640, 990), 700, 75)
-say('over the arrow:', ask("const r = document.querySelector('#gg-side .gg-back').getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return [e.localName + '#' + e.id + '.' + e.className, r.top, document.querySelector('#navigator-toolbox').getBoundingClientRect().height, getComputedStyle(document.querySelector('#navigator-toolbox')).getPropertyValue('-moz-window-dragging')]")); press('#gg-side .gg-back', wait=.8); press(NAMED % 'History', wait=1); shot('15-history', (40, 30, 640, 990), 700, 75); press('#gg-side .gg-seek'); write('pap'); time.sleep(.6); shot('15-seek', (40, 30, 640, 330), 700, 75); key(ESC); key(ESC); press('#sidebar-button', wait=1.2); complaints()
-combo(CTRL, SHIFT, 0x50); time.sleep(3); shot('19-private'); say('private:', ask("""const out = [document.documentElement.getAttribute('privatebrowsingmode'), 'over ' + document.querySelector('#navigator-toolbox').getAttribute('gg-over')];
-for (const q of ['#gg-share', '#gg-share > .toolbarbutton-icon', '#back-button > .toolbarbutton-icon', '#navigator-toolbox', '#nav-bar', ':root']) { const e = document.querySelector(q), c = getComputedStyle(e); out.push(q + ' | fill ' + c.fill + ' | color ' + c.color + ' | scheme ' + c.colorScheme + ' | ink ' + c.getPropertyValue('--gg-ink')); }
-const rules = e => InspectorUtils.getMatchingCSSRules(e).filter(r => r.style && (r.style.fill || r.style.colorScheme)).map(r => r.selectorText + ' { fill: ' + r.style.fill + '; color-scheme: ' + r.style.colorScheme + ' } ' + (r.parentStyleSheet?.href || ''));
-for (let e = document.querySelector('#gg-share > .toolbarbutton-icon'); e; e = e.parentElement) { const got = rules(e); if (got.length) out.push('--- ' + e.localName + '#' + e.id, ...got); }
-return out;""")); complaints()
-go('harbor.lab'); shot('20-private-page'); strip('20-bar'); u.SetCursorPos(800, 600); wheel(-3, 3); time.sleep(1.5); shot('21-private-light'); strip('21-bar')
-press('#gg-tabs', wait=1.5); shot('22-private-overview'); key(ESC); time.sleep(.8)
+u.SetCursorPos(800, 600); wheel(-3, 3); time.sleep(1.2); combo(CTRL, T); time.sleep(1.2); go('paper.lab'); combo(CTRL, T); time.sleep(.6); go('forms.lab'); shot('30-light'); strip('30-bar'); complaints()
+press('=gBrowser.tabs[1]', wait=1.2); strip('31-dark-page'); press('=gBrowser.tabs[0]', wait=1.2); strip('31-light-page')
+press('#gg-tabs', wait=1.5); shot('32-overview'); key(ESC); time.sleep(.8)
+press('#sidebar-button', wait=1.4); shot('33-sidebar'); press('#PanelUI-menu-button', wait=1.2); shot('34-app-menu'); key(ESC); time.sleep(.5); press('#sidebar-button', wait=1)
+click(1000, 700, right=True); time.sleep(.9); shot('35-page-menu', (800, 500, 1300, 990), 1000, 75); key(ESC); time.sleep(.5)
+combo(CTRL, F); time.sleep(.5); write('the'); time.sleep(.8); shot('36-find'); key(ESC); time.sleep(.5)
+combo(CTRL, L); time.sleep(.3); write('2+2*8'); time.sleep(1.2); shot('37-sum', (40, 30, 1740, 330), 1300, 70); key(ESC); key(ESC); time.sleep(.5)
+# a download, a page that isn't there, a question of a page, a pinned tab, a muted one, tab groups
+open(os.path.join(HERE, 'www', 'letter.bin'), 'wb').write(os.urandom(3000000)); go('harbor.lab/letter.bin', 3); shot('40-download'); go('nowhere.lab', 3); shot('41-not-there')
+go('forms.lab'); ask("content = null; gBrowser.selectedBrowser.contentPrincipal; return true;"); press('=gBrowser.tabs[1]', wait=.6); ask("gBrowser.pinTab(gBrowser.tabs[1]); return true;"); time.sleep(1); ask("gBrowser.addTabGroup([gBrowser.tabs[1], gBrowser.tabs[2]], {label: 'Places', color: 'blue'}); return true;"); time.sleep(1.5); strip('42-pin-and-group'); shot('42-all')
+# a film in full screen
+go('forms.lab'); press('=gBrowser.selectedBrowser', wait=.5); complaints()
+at = (505, 430); u.SetCursorPos(900, 600); wheel(-3, 6); time.sleep(1); shot('43-film'); 
 log = os.path.join(SKIN, 'log.txt'); print(open(log, encoding='utf-8').read() if os.path.exists(log) else 'no log of the look', flush=True)
 close()
