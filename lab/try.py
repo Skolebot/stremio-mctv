@@ -58,6 +58,17 @@ def config(**k):
     import json; c = sqlite3.connect(os.path.join(DATA, 'stremio.db')); v = json.loads(c.execute("SELECT value FROM settings WHERE key='app_config'").fetchone()[0]); v.update(k); c.execute("UPDATE settings SET value=? WHERE key='app_config'", (json.dumps(v),)); c.commit(); c.close()
 def memory():
     t = subprocess.run(['powershell', '-c', 'Get-Process stremio-native | ForEach-Object { "{0} MB private, {1} MB working, {2} s of cpu, {3} threads, {4} handles" -f [int]($_.PrivateMemorySize64/1MB), [int]($_.WorkingSet64/1MB), [int]$_.CPU, $_.Threads.Count, $_.HandleCount }'], capture_output=True, text=True).stdout.strip(); say(t)
+def flag(words): open(os.path.join(HERE, 'flags'), 'w').write(words)
+def write(text):
+    for ch in text:
+        k = u.VkKeyScanW(ord(ch)); shift, ctrlalt = k & 0x100, (k & 0x600) == 0x600
+        if ctrlalt: u.keybd_event(0x11, 0, 0, 0); u.keybd_event(0x12, 0, 0, 0)
+        if shift: u.keybd_event(0x10, 0, 0, 0)
+        key(k & 0xff); time.sleep(.02)
+        if shift: u.keybd_event(0x10, 0, 2, 0)
+        if ctrlalt: u.keybd_event(0x12, 0, 2, 0); u.keybd_event(0x11, 0, 2, 0)
+def power(code): say(subprocess.run(['powershell', '-c', code], capture_output=True, text=True).stdout.strip())
+def files(d): say('  files in', d, [(f, os.path.getsize(os.path.join(d, f))) for f in sorted(os.listdir(d))])
 def place(w, h):
     x = find(); u.SetWindowPos(x, 0, 0, 0, w, h, 0x14); u.SetForegroundWindow(x); time.sleep(1.5)
 exec(open(os.path.join(HERE, 'steps.py'), encoding='utf-8').read())

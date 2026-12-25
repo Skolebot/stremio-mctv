@@ -108,6 +108,7 @@ class H(BaseHTTPRequestHandler):
             t = it['name'][:25] + ('  s₀₁·ᴇ₀₂' if ':' in cid else '')
             fl = flags(); first = '/media/long.mkv' if 'long' in fl else '/media/trailer.mp4' if 'message' in fl else '/media/cut.mkv' if 'cut' in fl else None
             tail = '' if 'samelink' in fl else '?v=' + cid
+            if 'longlink' in fl: tail += ('&' if tail else '?') + 'key=' + 'k' * 3000
             out = [dict(name=n, description=d.format(t=t), url=BASE + (first if first and k == 0 else f) + tail, behaviorHints=dict(bingeGroup=f'lab|{k}', filename=f'{it["name"][:40]}.mkv', videoSize=10 ** 9)) for k, (n, d, f) in enumerate(FMT)]
             out.append(dict(name='[❌] AIOStreams | lab', description='Failed to get Proxy public IP after 3 attempts: fetch failed', externalUrl='https://example.com'))
             return self.send({'streams': out})
