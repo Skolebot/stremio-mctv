@@ -30,8 +30,18 @@ export class Menus {
     const { localName } = popup;
     if (localName != "menupopup" && localName != "panel") return;
     try {
-      if (localName == "menupopup") this.rows(popup, "menuitem, menu");
-      else this.window.setTimeout(() => this.rows(popup, "toolbarbutton.subviewbutton"), 0);
+      if (localName == "menupopup") {
+        const icons = () => this.rows(popup, "menuitem, menu");
+        icons();
+        // (Some get their rows, or the words on them, only while they open.)
+        const watch = new this.window.MutationObserver(icons);
+        watch.observe(popup, { subtree: true, childList: true, attributeFilter: ["label", "aria-label"] });
+        popup.addEventListener("popuphidden", function gone(event) {
+          if (event.target != popup) return;
+          popup.removeEventListener("popuphidden", gone);
+          watch.disconnect();
+        });
+      } else this.window.setTimeout(() => this.rows(popup, "toolbarbutton.subviewbutton"), 0);
     } catch (e) {
       log("a menu's icons: " + e);
     }
@@ -44,7 +54,7 @@ export class Menus {
     const rows = [...popup.querySelectorAll(which)].filter(row => row.closest("menupopup, panel") == popup);
     let some = false;
     for (const row of rows) {
-      if (row.parentNode.id == "context-navigation" && !row.getAttribute("label") && row.getAttribute("aria-label")) row.setAttribute("label", row.getAttribute("aria-label"));
+      if (row.parentNode.id == "context-navigation" && row.getAttribute("aria-label") && row.getAttribute("label") != row.getAttribute("aria-label")) row.setAttribute("label", row.getAttribute("aria-label"));
       const own = row.parentNode.id != "context-navigation" && (row.hasAttribute("image") || row.classList.contains("menuitem-iconic") || row.classList.contains("menu-iconic") || row.classList.contains("subviewbutton-iconic") || row.classList.contains("bookmark-item") || row.closest(".unified-extensions-item, #appMenu-zoom-controls") || ["checkbox", "radio"].includes(row.getAttribute("type")));
       const icon = own ? "" : iconFor(row.getAttribute("label") || "");
       if (icon) some = true;

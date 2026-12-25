@@ -170,7 +170,18 @@ const LABELS = [
   ["\ue1b7", "turn magnification off|zoom out|zoom ud"],
 ];
 
+const known = new Map();
+
 export function iconFor(label) {
+  let icon = known.get(label);
+  if (icon == null) {
+    if (known.size > 600) known.clear();
+    known.set(label, (icon = look(label)));
+  }
+  return icon;
+}
+
+function look(label) {
   const l = label.toLowerCase().trim().replace(/[\u2026.]+$/, "").trim();
   const fits = p => (p.endsWith("*") ? l.startsWith(p.slice(0, -1)) : p == l);
   return LABELS.find(row => row[1].split("|").some(fits))?.[0] ?? "";

@@ -3,8 +3,11 @@
  * To go back to the ordinary Firefox: delete the "chrome" folder and user.js here, and restart it.
  * The sizes are a Mac's times --z. */
 
+@property --gg-ground { syntax: "<color>"; inherits: true; initial-value: #1c1c1f; }
+
 :root {
   --z: 1.1;
+  --gg-ground: light-dark(#e9e9ee, #1c1c1f);
   --gg-font: "SF Pro Text", "SF Pro Display", "SF Pro", "Segoe UI Variable Text", "Segoe UI", sans-serif;
   --gg-ink: light-dark(rgba(0, 0, 0, 0.85), rgba(255, 255, 255, 0.92));
   --gg-soft-ink: light-dark(rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.55));
@@ -369,6 +372,8 @@
 /* The site's sheet is behind Safari's sign for it; how many trackers were kept out is told in there, not on the bar. */
 #trust-icon-container:is(.secure, .scanning, .has-blocked-trackers):not(.insecure, .breached) { list-style-image: url("icons/page.svg") !important; }
 #trust-icon-tracker-count-longform-wrapper, #trust-icon-tracker-count-shortform-wrapper { display: none !important; }
+/* ("Not Secure" stands before the site's name already.) */
+#urlbar[gg-site]:not([focused]) :is(#trust-label, #identity-icon-label) { display: none !important; }
 #identity-icon-box, #trust-icon-container, .urlbar-page-action { background: none !important; outline: none !important; }
 .urlbar-page-action:hover { background: var(--gg-glass-over) !important; border-radius: 50% !important; }
 
@@ -500,6 +505,9 @@
 .tab-background[selected] { background: var(--tab-background-color-selected) !important; box-shadow: var(--gg-rim) !important; }
 .tab-label { font-size: calc(12px * var(--z)) !important; font-weight: 400 !important; }
 .tabbrowser-tab[selected] .tab-label { font-weight: 500 !important; }
+/* (Said again here: Firefox works its own out at the window's root, so the chosen tab's name stayed white over a light page.) */
+.tab-content { color-scheme: inherit !important; color: var(--gg-soft-ink) !important; }
+.tabbrowser-tab:hover > .tab-stack > .tab-content, .tab-content:is([selected], [multiselected]) { color: var(--gg-ink) !important; }
 /* A hair between two that aren't chosen. */
 #tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], [pinned], :first-child):not([selected] + .tabbrowser-tab):not(:hover)::before {
   content: "";
@@ -704,6 +712,8 @@ tooltip > :is(label, description, .tooltip-label) { margin: 0 !important; font: 
 #gg-under::after { content: ""; position: absolute; inset: 0; background: light-dark(rgba(250, 250, 252, 0.45), rgba(28, 28, 31, 0.4)); transition: background-color 0.25s; }
 /* (What Windows blurs behind the window comes a little through it too.) */
 #navigator-toolbox[gg-page] > #gg-under { opacity: 0.64; }
+:root[gg-over="light"] { --chrome-content-separator-color: rgba(0, 0, 0, 0.12) !important; }
+:root[gg-over="dark"] { --chrome-content-separator-color: rgba(0, 0, 0, 0.32) !important; }
 #navigator-toolbox[gg-over="light"] { color-scheme: light; color: var(--gg-ink); }
 #navigator-toolbox[gg-over="dark"] { color-scheme: dark; color: var(--gg-ink); }
 
@@ -914,10 +924,13 @@ panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !importan
 :root[gg-overview] {
   #tabbrowser-tabbox { position: relative; overflow: clip !important; }
   #tabbrowser-tabpanels { position: relative; z-index: 1; transform-origin: 0 0; pointer-events: none; }
-  #TabsToolbar { opacity: 0 !important; pointer-events: none; }
+  #TabsToolbar { pointer-events: none; }
   :is(#urlbar, #stop-reload-button) { opacity: 0 !important; pointer-events: none !important; }
 }
-#gg-overview-back { position: absolute; inset: 0; z-index: 0; background: light-dark(#e9e9ee, #1c1c1f); }
+/* The tabs' row is a part of the ground meanwhile. */
+#TabsToolbar > * { transition: opacity 0.2s; }
+:root[gg-overview]:not([gg-overview="out"]) #TabsToolbar { background: var(--gg-ground) !important; > * { opacity: 0 !important; } }
+#gg-overview-back { position: absolute; inset: 0; z-index: 0; background: var(--gg-ground); }
 :root[gg-overview="open"] #gg-overview-back { z-index: 2; }
 #gg-overview { position: absolute; inset: 0; z-index: 3; overflow: hidden auto; outline: none; scrollbar-width: thin; font: 400 calc(12px * var(--z)) var(--gg-font); color: var(--gg-ink); }
 #gg-overview > .gg-inner { position: relative; }
@@ -971,7 +984,7 @@ panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !importan
 .gg-tile[group="yellow"] { --dot: #ffd60a; } .gg-tile[group="pink"] { --dot: #ff375f; } .gg-tile[group="green"] { --dot: #30d158; } .gg-tile[group="red"] { --dot: #ff453a; }
 .gg-none { position: absolute; inset: 40% 0 auto; text-align: center; font-size: calc(15px * var(--z)); color: var(--gg-soft-ink); }
 /* In: the page is on its way. Out: the chosen one comes, the rest go. */
-:root[gg-overview="in"] .gg-tile[here] > .gg-shot, .gg-tile[chosen] > .gg-shot { background: none; > * { opacity: 0 !important; animation: none; } }
+:root[gg-overview="in"] .gg-tile[here] > .gg-shot, .gg-tile[chosen] > .gg-shot { background: none; box-shadow: none; > * { opacity: 0 !important; animation: none; } }
 :root[gg-overview="out"] .gg-tile:not([chosen]) { opacity: 0; scale: 0.92; transition-duration: 0.13s; }
 :root[gg-overview="out"] .gg-tile[chosen] > .gg-title { opacity: 0; transition: opacity 0.12s; }
 :root[gg-overview="out"] .gg-tile[chosen] > .gg-shot { box-shadow: none; }

@@ -21,6 +21,7 @@ export class Glass {
   constructor(window) {
     this.window = window;
     const doc = window.document;
+    this.root = doc.documentElement;
     this.toolbox = doc.getElementById("navigator-toolbox");
     const make = (name, id) => {
       const it = doc.createElementNS("http://www.w3.org/1999/xhtml", name);
@@ -67,7 +68,10 @@ export class Glass {
     }
     if (turn != this.turn) return;
     if (now) this.heard(browser, now);
-    else if (!this.now) this.toolbox.removeAttribute("gg-page"), this.toolbox.removeAttribute("gg-over");
+    else if (!this.now) {
+      this.toolbox.removeAttribute("gg-page");
+      for (const it of [this.toolbox, this.root]) it.removeAttribute("gg-over");
+    }
   }
 
   drop() {
@@ -293,6 +297,7 @@ export class Glass {
     const light = sum / n / 255;
     const was = this.toolbox.getAttribute("gg-over");
     const is = light > 0.65 ? "light" : light < 0.5 ? "dark" : was || "dark";
-    if (is != was) this.toolbox.setAttribute("gg-over", is);
+    // (The window's root has it for the line between the bar and the page.)
+    if (is != was) for (const it of [this.toolbox, this.root]) it.setAttribute("gg-over", is);
   }
 }
