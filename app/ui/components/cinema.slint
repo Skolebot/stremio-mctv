@@ -794,7 +794,8 @@ export component TvRow inherits Rectangle {
     private property <length> now: min(root.to, root.most);
     in property <bool> titled;
     in property <string> place: root.wide ? "continue" : "row";
-    out property <length> tall: 34 * u + card-h + (root.titled ? 54 * u : 30 * u);
+    // (A row that has only something to say doesn't take a row's room.)
+    out property <length> tall: !root.loading && root.items.length == 0 && root.note != "" ? 84 * u : 34 * u + card-h + (root.titled ? 54 * u : 30 * u);
     // Whether there is a page with the rest.
     in property <bool> more: true;
     callback see-all;

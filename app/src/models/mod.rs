@@ -30,7 +30,7 @@ use stremio_core::{
         common::{Loadable, ResourceError},
     },
     runtime::{
-        Runtime, RuntimeAction,
+        EnvError, Runtime, RuntimeAction,
         msg::{Action, ActionCatalogsWithExtra},
     },
     types::{addon::Descriptor, resource::MetaItemPreview},
@@ -355,6 +355,22 @@ fn row_title(name: &str, kind: &str) -> String {
     }
 }
 
+/// What went wrong with an add-on, for people. (The log has it word for word.)
+pub(crate) fn in_words(error: &ResourceError) -> &'static str {
+    match error {
+        ResourceError::EmptyContent => "There’s nothing here.",
+        ResourceError::Env(error) => trouble_in_words(error),
+        ResourceError::UnexpectedResponse(_) => "This addon has a problem.",
+    }
+}
+
+pub(crate) fn trouble_in_words(error: &EnvError) -> &'static str {
+    match error {
+        EnvError::Fetch(_) => "This addon isn’t answering. It may be down, or you’re offline.",
+        _ => "This addon has a problem.",
+    }
+}
+
 /// Projects exactly one lightweight Slint row for one Core catalog. Unloaded
 /// catalogs remain in the model as placeholders so ListView virtualization can
 /// request them as they approach the viewport.
@@ -370,7 +386,7 @@ pub(crate) fn project_catalog_section(
         None | Some(Loadable::Loading) => (true, String::new(), false),
         Some(Loadable::Ready(_)) => (false, String::new(), true),
         Some(Loadable::Err(ResourceError::EmptyContent)) => return None,
-        Some(Loadable::Err(error)) => (false, error.to_string(), false),
+        Some(Loadable::Err(error)) => (false, in_words(error).to_owned(), false),
     };
 
     let mut cards = Vec::with_capacity(most.min(HOME_ROW));

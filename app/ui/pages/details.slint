@@ -389,6 +389,9 @@ export component DetailsPage inherits Rectangle {
             root.waited += 1;
             if (!root.panel-shown || root.waited > 150) {
                 root.eager = false;
+            } else if (root.stream-loading-count == 0 && root.streams.length == 0 && root.waited > (root.streams-for != "" ? 5 : 25)) {
+                // They have all answered, and there is nothing.
+                root.eager = false;
             } else if (root.fresh && root.enough()) {
                 root.eager = false;
                 // (An add-on that only has something to say isn't played: the list shows it.)
@@ -840,7 +843,7 @@ export component DetailsPage inherits Rectangle {
                         height: 30 * u;
                         font-size: 13 * u;
                         font-weight: 400;
-                        text: root.eager ? @tr("Finding the best source…") : root.stream-loading-count > 0 || !root.looked ? @tr("Looking for sources…") : @tr("NO_STREAM" => "No streams were found");
+                        text: root.eager ? @tr("Finding the best source…") : root.stream-loading-count > 0 || !root.looked ? @tr("Looking for sources…") : @tr("NO_STREAM" => "No Sources Found");
                     }
                 }
                 if (root.menu-short.length > 0 && root.stream-loading-count > 0) : HorizontalLayout {
@@ -855,7 +858,7 @@ export component DetailsPage inherits Rectangle {
                     clicked => { root.rewind(); root.play-now(); }
                 }
                 if (root.menu-all.length > 0) : MenuRow { u: root.u; label: @tr("All Sources"); value: root.menu-all.length; arrow: true; clicked => { root.eager = false; root.menu-page = 1; } }
-                if (root.menu-all.length == 0 && root.looked && root.stream-loading-count == 0) : MenuRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("ADDON_CATALOGUE_MORE" => "Install more addons"); clicked => { root.open-addons(); } }
+                if (root.menu-all.length == 0 && root.looked && root.stream-loading-count == 0) : MenuRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("ADDON_CATALOGUE_MORE" => "Install More Addons"); clicked => { root.open-addons(); } }
                 // A show that doesn't list its episodes: say which one.
                 if (root.is-series && root.episodes.length == 0) : HorizontalLayout {
                     height: 3.75 * root.unit;

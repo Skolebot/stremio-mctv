@@ -3,6 +3,7 @@ import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { Slider } from "slider.slint";
 import { ToggleSwitch } from "toggle.slint";
+import { Tv } from "cinema.slint";
 
 export component OnboardingModal inherits Rectangle {
     in-out property <bool> open: false;
@@ -62,31 +63,16 @@ export component OnboardingModal inherits Rectangle {
         y: (parent.height - self.height) / 2;
         width: min(680px, parent.width * 0.95);
         height: min(520px, parent.height * 0.9);
-        border-radius: 20px;
-        background: Theme.modal-color;
-        border-width: 1px;
-        border-color: Theme.card-border;
-        drop-shadow-blur: Theme.outer-glow-blur;
-        drop-shadow-color: Theme.outer-glow-color;
-        // (The picture behind it had square corners.)
+        border-radius: 26px;
+        // (Drawn in pixels: as large as everything else on a big screen.)
+        transform-scale: max(1, min(root.unit / 16px, 0.95 * root.width / self.width, 0.95 * root.height / self.height));
+        background: Tv.glass-panel;
+        // (No shadow when it's enlarged: that would be seen through the glass, in its old size.)
+        drop-shadow-blur: self.transform-scale > 1.001 ? 0px : 50px;
+        drop-shadow-offset-y: self.transform-scale > 1.001 ? 0px : 16px;
+        drop-shadow-color: self.transform-scale > 1.001 ? transparent : #00000080;
         clip: true;
         TouchArea { } // Prevent click-through
-
-        // Auth-style Ambient Background Image & Gradient Overlay
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: @image-url("../assets/images/intro-background.png");
-            image-fit: cover;
-            opacity: 0.65;
-        }
-
-        Rectangle {
-            width: parent.width;
-            height: parent.height;
-            background: Theme.main-gradient;
-            opacity: 0.85;
-        }
 
         // Top Step Indicator Dots & Pills
         HorizontalLayout {

@@ -578,7 +578,8 @@ pub fn sync_details(ui: &MainWindow, details: &AddonDetails) {
             Loadable::Err(load_error) => {
                 loading = false;
                 if descriptor.is_none() {
-                    error = format!("Failed to load addon manifest: {load_error:?}");
+                    tracing::warn!(error = %load_error, "an addon's manifest didn't load");
+                    error = super::trouble_in_words(load_error).to_owned();
                 }
             }
         }
