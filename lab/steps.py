@@ -21,32 +21,29 @@ user_pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "n
 user_pref("try.folder", "C:\\\\fftry");
 """
 open(P + r'\prefs.js', 'a', encoding='utf-8').write(QUIET)
-LOC = P.replace(os.environ['APPDATA'], os.environ['LOCALAPPDATA'])
-def kept(when): print(when, subprocess.run('dir /s /b "' + LOC + '\\startupCache" 2>nul & type "' + P + '\\compatibility.ini"', shell=True, capture_output=True, text=True).stdout.replace(LOC, '...'), flush=True)
-start('http://harbor.lab/'); time.sleep(45); shot('1-without'); kept('while it runs'); close(); time.sleep(1); kept('closed')
+DIR = os.path.dirname(FOX); LOC = P.replace(os.environ['APPDATA'], os.environ['LOCALAPPDATA'])
+# While it's open, Firefox fetches its newest version, which then waits for the next start. That's when the look is put in.
+start('http://harbor.lab/'); t = time.time()
+while time.time() - t < 150 and not os.path.exists(DIR + r'\\updated\\firefox.exe'): time.sleep(1)
+say('an update waits after', round(time.time() - t), 's:', os.path.exists(DIR + r'\\updated\\firefox.exe')); time.sleep(20); shot('1-without'); close(); time.sleep(2); say(os.listdir(DIR))
 # The look, as a person puts it in. (Nobody is there to answer questions.)
 r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SKIN + r'\install.ps1'], capture_output=True, text=True, stdin=subprocess.DEVNULL); print(r.stdout[-2500:], r.stderr[-1500:], flush=True)
 shutil.copy(os.path.join(HERE, 'try.sys.mjs'), P + r'\chrome\goldengate')
-cfg = os.path.join(os.path.dirname(FOX), 'goldengate.cfg'); say('cfg there:', os.path.exists(cfg))
-print(open(cfg, encoding='utf-8').read()[:300], flush=True); print(subprocess.run('dir "C:\\Program Files\\Mozilla Firefox\\defaults\\pref" & dir "' + P + '\\chrome\\goldengate" & type "' + P + '\\user.js" | findstr goldengate & type "C:\\Program Files\\Mozilla Firefox\\defaults\\pref\\*.js"', shell=True, capture_output=True, text=True).stdout, flush=True)
-NOTE = """
-try {
-  const say = text => { const f = Components.classes["@mozilla.org/file/local;1"].createInstance(Components.interfaces.nsIFile); f.initWithPath("C:\\\\fftry\\\\cfg.txt"); const o = Components.classes["@mozilla.org/network/file-output-stream;1"].createInstance(Components.interfaces.nsIFileOutputStream); o.init(f, 0x02 | 0x08 | 0x10, 0o666, 0); o.write(text + "\\n", text.length + 1); o.close(); };
-  say("the start script runs");
-  try { ChromeUtils.importESModule("chrome://goldengate/content/start.sys.mjs"); say("start is in"); } catch (e) { say("start: " + e); }
-  try { ChromeUtils.importESModule("chrome://goldengate/content/try.sys.mjs"); say("try is in"); } catch (e) { say("try: " + e); }
-} catch (e) { Components.utils.reportError(e); }
-"""
-open(cfg, 'a').write(NOTE)
+for d in (DIR, DIR + r'\\updated'):
+    c = d + r'\\goldengate.cfg'; say(c, os.path.exists(c), d + r'\\defaults\\pref', os.listdir(d + r'\\defaults\\pref') if os.path.exists(d + r'\\defaults\\pref') else None)
+    if os.path.exists(c): open(c, 'a').write('\ntry { ChromeUtils.importESModule("chrome://goldengate/content/try.sys.mjs"); } catch (e) { Components.utils.reportError(e); }\n')
 subprocess.run(['icacls', ASK, '/grant', '*S-1-1-0:(OI)(CI)F'], capture_output=True); subprocess.run(['icacls', SKIN, '/grant', '*S-1-1-0:(OI)(CI)F', '/t', '/q'], capture_output=True)
-def variant(name, args=[], env={}, how=None):
-    for f in glob.glob(r'C:\\fftry\\*') + [os.path.join(SKIN, 'log.txt')]:
-        if os.path.exists(f): os.remove(f)
-    say('---', name); subprocess.Popen(how or [FOX, *args], env={**os.environ, **env}); time.sleep(11); strip(name, 80)
-    for f in glob.glob(r'C:\\fftry\\*'):
-        if os.path.getsize(f): print('  ', f, '|', open(f, encoding='utf-8', errors='replace').read()[:600].replace('\n', ' / '), flush=True)
-    l = os.path.join(SKIN, 'log.txt'); print('   its log:', open(l, encoding='utf-8').read().replace('\n', ' / ')[:300] if os.path.exists(l) else 'none', flush=True)
-    print(subprocess.run(['powershell', '-c', "Get-CimInstance Win32_Process -Filter \"name='firefox.exe'\" | Sort-Object CreationDate | Select-Object -First 3 ProcessId,ParentProcessId,CommandLine | Format-Table -Wrap -AutoSize"], capture_output=True, text=True).stdout.strip()[:900], flush=True)
-    close(); time.sleep(1.5)
-kept('after the install')
-variant('a-first-after-long-use'); kept('after the first start'); variant('b-second'); variant('c-third')
+start(); time.sleep(9); say(ask('return [Services.appinfo.version, window.innerWidth, window.devicePixelRatio, document.documentElement.getAttributeNames().join(" ")]')); say(os.listdir(DIR + r'\\defaults\\pref'), 'updated' in os.listdir(DIR))
+ask('document.querySelector("#tab-notification-deck, notification-message, .infobar")?.closest("notification-message, .notificationbox-stack")?.remove(); for (const it of document.querySelectorAll("notification-message")) it.remove();'); time.sleep(.6); shot('2-start'); weigh(); complaints()
+go('harbor.lab'); shot('3-page'); strip('3-bar'); weigh(); complaints()
+over('.titlebar-close'); strip('4-window-buttons')
+u.SetCursorPos(800, 600); wheel(-3, 3); time.sleep(1.2); shot('5-scrolled'); strip('5-bar')
+combo(CTRL, T); time.sleep(1.2); shot('6-new-tab'); go('paper.lab'); combo(CTRL, T); time.sleep(.6); go('forms.lab'); shot('7-three-tabs'); strip('7-bar'); complaints()
+press('#gg-tabs', wait=1.4); shot('8-overview'); key(ESC); time.sleep(1); shot('8-back'); complaints()
+u.SetCursorPos(900, 500); time.sleep(.2); click(1000, 700, right=True); time.sleep(.9); shot('9-page-menu'); key(ESC); time.sleep(.5)
+press('.tabbrowser-tab[selected]', right=True, wait=.9); shot('10-tab-menu'); key(ESC); time.sleep(.5)
+press('#PanelUI-menu-button', wait=1.2); shot('11-app-menu'); key(ESC); time.sleep(.6)
+press('#gg-share', wait=.9); shot('12-share'); key(ESC); time.sleep(.6)
+press('#sidebar-button', wait=1.4); shot('13-sidebar'); complaints()
+log = os.path.join(SKIN, 'log.txt'); print(open(log, encoding='utf-8').read() if os.path.exists(log) else 'no log of the look', flush=True)
+close()

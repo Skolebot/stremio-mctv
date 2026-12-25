@@ -71,14 +71,19 @@ if (-not $exe) {
   $dir = Split-Path -Parent $exe
   $pref = "$dir\defaults\pref"
   $same = { param($a, $b) (Test-Path $b) -and ((Get-FileHash $a).Hash -eq (Get-FileHash $b).Hash) }
+  # (An update that waits for Firefox's next start is a whole new folder, "updated": the files have to be in there too,
+  # or they are gone after it.)
+  $dirs = @(@($dir, "$dir\updated") | Where-Object { Test-Path "$_\firefox.exe" })
+  $missing = @($dirs | Where-Object { -not ((& $same "$from\program\goldengate.cfg" "$_\goldengate.cfg") -and (& $same "$from\program\goldengate-prefs.js" "$_\defaults\pref\goldengate-prefs.js")) })
   $others = @(Get-ChildItem "$pref\*.js" -ErrorAction SilentlyContinue | Where-Object { $_.Name -ne 'goldengate-prefs.js' -and (Select-String -Path $_.FullName -Pattern 'general.config.filename' -SimpleMatch -Quiet) })
   if ($others.Count) {
     Write-Host "(Firefox already runs another start script, $($others[0].Name), so the page's blur was not put in.)"
-  } elseif (-not ((& $same "$from\program\goldengate.cfg" "$dir\goldengate.cfg") -and (& $same "$from\program\goldengate-prefs.js" "$pref\goldengate-prefs.js"))) {
+  } elseif ($missing.Count) {
     Write-Host "Putting two small files into $dir"
     Write-Host 'Windows asks for permission, because it is a program folder.'
     $q = { param($t) "'" + $t.Replace("'", "''") + "'" }
-    $do = "New-Item -ItemType Directory -Force $(& $q $pref) | Out-Null; Copy-Item -LiteralPath $(& $q "$from\program\goldengate.cfg") $(& $q "$dir\goldengate.cfg") -Force; Copy-Item -LiteralPath $(& $q "$from\program\goldengate-prefs.js") $(& $q "$pref\goldengate-prefs.js") -Force"
+    # (Short, because Windows cuts long commands off here.)
+    $do = '$a = {0}; foreach ($d in {1}) {{ New-Item -ItemType Directory -Force "$d\defaults\pref" | Out-Null; Copy-Item -LiteralPath "$a\goldengate.cfg" $d -Force; Copy-Item -LiteralPath "$a\goldengate-prefs.js" "$d\defaults\pref" -Force }}' -f (& $q "$from\program"), (@($missing | ForEach-Object { & $q $_ }) -join ', ')
     try {
       Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($do)))
     } catch { Write-Host '(No permission given.)' }

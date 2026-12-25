@@ -26,9 +26,10 @@ foreach ($profile in @($places | Where-Object { Test-Path $_ } | ForEach-Object 
   $done = $true
 }
 foreach ($dir in "$env:ProgramFiles\Mozilla Firefox", "$env:LOCALAPPDATA\Mozilla Firefox") {
-  if (-not (Test-Path "$dir\goldengate.cfg")) { continue }
+  if (-not (Test-Path "$dir\goldengate.cfg") -and -not (Test-Path "$dir\updated\goldengate.cfg")) { continue }
   Write-Host "Windows asks for permission to take two small files out of $dir"
-  $do = "Remove-Item -LiteralPath '$dir\goldengate.cfg', '$dir\defaults\pref\goldengate-prefs.js' -Force -ErrorAction SilentlyContinue"
+  # ("updated" is an update that waits for Firefox's next start.)
+  $do = "Remove-Item -LiteralPath '$dir\goldengate.cfg', '$dir\defaults\pref\goldengate-prefs.js', '$dir\updated\goldengate.cfg', '$dir\updated\defaults\pref\goldengate-prefs.js' -Force -ErrorAction SilentlyContinue"
   try { Start-Process powershell -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile', '-EncodedCommand', ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($do))) } catch { Write-Host '(No permission given: they stay, but do nothing without the rest.)' }
   $done = $true
 }
