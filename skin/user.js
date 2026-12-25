@@ -39,11 +39,13 @@ user_pref("ui.scrollArrowStyle", 0);
 user_pref("gfx.font_rendering.cleartype_params.cleartype_level", 0);
 user_pref("gfx.font_rendering.cleartype_params.rendering_mode", 5);
 user_pref("general.smoothScroll.msdPhysics.enabled", true);
-// Finding a word: all of them are marked in pale yellow, the one you're at in strong yellow.
+// Finding a word: all of them are marked in pale yellow, the one you're at in strong yellow. (2, 0, 0, 0 is Firefox's way
+// of saying "the letters keep their colour". With a colour of their own, Firefox turned the two round on white pages: black
+// boxes with yellow letters.)
 user_pref("findbar.highlightAll", true);
-user_pref("ui.textHighlightBackground", "#fff1a8");
-user_pref("ui.textHighlightForeground", "#000000");
-user_pref("ui.textSelectAttentionBackground", "#ffd60a");
-user_pref("ui.textSelectAttentionForeground", "#000000");
+user_pref("ui.textHighlightBackground", "rgba(255, 214, 10, 0.42)");
+user_pref("ui.textHighlightForeground", "rgba(2, 0, 0, 0)");
+user_pref("ui.textSelectAttentionBackground", "rgba(255, 184, 0, 0.85)");
+user_pref("ui.textSelectAttentionForeground", "rgba(2, 0, 0, 0)");
 // No card with a picture under a tab you point at: Safari has the overview for that.
 user_pref("browser.tabs.hoverPreview.enabled", false);
