@@ -21,7 +21,6 @@ user_pref("browser.newtabpage.activity-stream.asrouter.providers.onboarding", "n
 user_pref("try.folder", "C:\\\\fftry");
 """
 open(P + r'\prefs.js', 'a', encoding='utf-8').write(QUIET)
-start('http://harbor.lab/'); time.sleep(20); shot('1-without'); weigh(20); close(); time.sleep(1)
 # The look, as a person puts it in. (Nobody is there to answer questions.)
 r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SKIN + r'\install.ps1'], capture_output=True, text=True, stdin=subprocess.DEVNULL); print(r.stdout[-2500:], r.stderr[-1500:], flush=True)
 shutil.copy(os.path.join(HERE, 'try.sys.mjs'), P + r'\chrome\goldengate')
@@ -36,7 +35,7 @@ try {
 } catch (e) { Components.utils.reportError(e); }
 """
 open(cfg, 'a').write(NOTE)
-env = {**os.environ, 'MOZ_LOG': 'MCD:5,timestamp', 'MOZ_LOG_FILE': r'C:\\fftry\\moz.log'}
+env = {**os.environ, 'MOZ_REMOTE_ALLOW_SYSTEM_ACCESS': '1', 'MOZ_LOG': 'MCD:5,sync', 'MOZ_LOG_FILE': r'C:\\fftry\\moz.log'}
 subprocess.Popen([FOX, '-marionette', '-remote-allow-system-access'], env=env); time.sleep(12); shot('2-start')
 for f in glob.glob(r'C:\\fftry\\*'): print('==', f, os.path.getsize(f)); print(open(f, encoding='utf-8', errors='replace').read()[:1500], flush=True)
 from marionette_driver.marionette import Marionette
