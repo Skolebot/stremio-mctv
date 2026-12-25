@@ -1,6 +1,6 @@
 // What has scrolled up under the bar, blurred, as in Safari.
 //
-// A picture of the page from a little above the bar to a little below it is taken at an eighth of the size
+// A picture of the page from a little above the bar to well below it is taken at an eighth of the size
 // (it's blurred anyway), and moved as the page scrolls. A new one is only taken when the page has come near its end,
 // or has come to rest. Where only a part of the page scrolls there's nothing above it to take a picture of: then
 // what's just below the bar is mirrored up into it. The colour is what's really seen at the page's upper edge.
@@ -8,8 +8,12 @@ import { log } from "chrome://goldengate/content/log.sys.mjs";
 import { sound } from "chrome://goldengate/content/parent.sys.mjs";
 
 const SMALL = 1 / 8;
-const SPARE = 480; // how much of the page is in the picture, above and below
-const NEAR = 160; // how near its end a new one is taken
+// How much of the page is in the picture: far ahead the way it's scrolling, a little the other way. (As much both ways
+// made the page paint three times as much as went by.)
+const AHEAD = 1400;
+const BEHIND = 200;
+const NEAR = 300; // how near its end a new one is taken
+const BACK = 100; // the same at its other end
 const EDGE = 48; // round the bar, for the blur to take from
 const REST = 220; // ms
 const OFTEN = 90; // ms, between pictures for the mirror
@@ -82,6 +86,7 @@ export class Glass {
     this.now = null;
     this.colour = null;
     this.failed = false;
+    this.up = false;
     this.turn = (this.turn ?? 0) + 1;
   }
 
@@ -92,6 +97,7 @@ export class Glass {
     const wide = this.now?.wide;
     if (now.scrolled && !now.inner && this.now && now.y == this.now.y && now.x == this.now.x && now.wide == wide) return;
     const inner = now.inner || (this.now?.inner && now.y == this.now.y);
+    if (this.now && now.y != this.now.y) this.up = now.y < this.now.y;
     this.now = { ...now, inner };
     if (now.wide != wide) this.place();
     if (now.scrolled) log(now.inner ? "a part of a page scrolls by itself" : "a page scrolls");
@@ -114,7 +120,9 @@ export class Glass {
       }, OFTEN);
     } else {
       const p = this.picture;
-      if (now.y > 0 && (!p || p.wide != now.wide || p.x != now.x || (p.from > 0 && now.y - this.tall() < p.from + NEAR) || now.y > p.to - NEAR)) this.take();
+      const above = p?.from > 0 ? now.y - this.tall() - p.from : Infinity;
+      const below = p ? p.to - now.y : 0;
+      if (now.y > 0 && (!p || p.wide != now.wide || p.x != now.x || above < (this.up ? NEAR : BACK) || below < (this.up ? BACK : NEAR))) this.take();
     }
     window.clearTimeout(this.resting);
     this.resting = window.setTimeout(() => {
@@ -229,8 +237,8 @@ export class Glass {
       return;
     }
     const { now, turn } = this;
-    const from = Math.max(0, Math.floor(now.y - this.tall() - SPARE));
-    const to = Math.ceil(now.y + SPARE);
+    const from = Math.max(0, Math.floor(now.y - this.tall() - (this.up ? AHEAD : BEHIND)));
+    const to = Math.ceil(now.y + (this.up ? BEHIND : AHEAD));
     this.taking = true;
     try {
       const picture = await this.shot(now.x, from, now.wide, to - from);
