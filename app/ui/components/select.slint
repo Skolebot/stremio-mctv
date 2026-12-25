@@ -8,7 +8,14 @@ import { Tv } from "cinema.slint";
 // Multiselect, while the string model preserves the native page API.
 export component SelectField inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
-    in-out property <string> value;
+    // (Never written to here: that would cut it from what it follows, and a genre
+    // would go on being shown after the page has gone back to all of them.)
+    in property <string> value;
+    // What was just picked shows at once, until the owner says something new.
+    private property <string> picked;
+    private property <bool> ahead: false;
+    changed value => { root.ahead = false; }
+    private property <string> now: root.ahead ? root.picked : root.value;
     in property <string> placeholder: @tr("SELECT" => "Select");
     in property <[string]> options: [];
     // Empty keeps every option enabled, preserving existing callers.
@@ -90,7 +97,7 @@ export component SelectField inherits Rectangle {
         height: parent.height;
         border-radius: parent.border-radius;
         enabled: root.enabled;
-        accessible-name: root.value == "" ? translate-option(root.placeholder) : translate-option(root.value);
+        accessible-name: root.now == "" ? translate-option(root.placeholder) : translate-option(root.now);
         clicked => {
             root.toggle();
             if (popup.is-open) {
@@ -108,9 +115,9 @@ export component SelectField inherits Rectangle {
 
             Text {
                 horizontal-stretch: 1;
-                text: root.value == "" ? translate-option(root.placeholder) : translate-option(root.value);
+                text: root.now == "" ? translate-option(root.placeholder) : translate-option(root.now);
                 color: Theme.primary-foreground;
-                opacity: root.value == "" ? 0.6 : 1;
+                opacity: root.now == "" ? 0.6 : 1;
                 font-size: 13 / 14 * root.unit;
                 font-weight: 500;
                 vertical-alignment: center;
@@ -200,7 +207,8 @@ export component SelectField inherits Rectangle {
                             ? Theme.primary-accent
                             : transparent;
                         clicked => {
-                            root.value = option;
+                            root.picked = option;
+                            root.ahead = true;
                             root.selected(option);
                             popup.close();
                         }
@@ -212,7 +220,7 @@ export component SelectField inherits Rectangle {
 
                             Rectangle {
                                 width: 1 * root.unit;
-                                if (option == root.value) : Image { width: 0.95 * root.unit; height: 0.95 * root.unit; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
+                                if (option == root.now) : Image { width: 0.95 * root.unit; height: 0.95 * root.unit; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
                             }
                             Text {
                                 horizontal-stretch: 1;

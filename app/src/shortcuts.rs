@@ -557,6 +557,14 @@ fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mu
             }
         }
     }
+    // (The sound has its own strip of glass: the player's buttons needn't come out for it.)
+    if matches!(
+        action,
+        HotkeyAction::VolumeUp | HotkeyAction::VolumeDown | HotkeyAction::ToggleMute
+    ) && !ui.get_player_controls_visible()
+    {
+        return;
+    }
     ui.invoke_player_activity();
 }
 

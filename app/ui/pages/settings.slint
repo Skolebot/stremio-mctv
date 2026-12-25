@@ -82,7 +82,7 @@ export struct OmniphonyAudioSettings {
 
 component SettingsSlider inherits Rectangle {
     in property <length> unit: 16px;
-    in-out property <float> value;
+    in property <float> value;
     in property <float> minimum: 0;
     in property <float> maximum: 100;
     in property <float> step: 1;
@@ -96,15 +96,15 @@ component SettingsSlider inherits Rectangle {
         spacing: 0.25 * root.unit;
         Text {
             height: root.unit;
-            text: root.value + root.suffix;
+            text: bar.now + root.suffix;
             color: Theme.text-secondary;
             font-size: 0.82 * root.unit;
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        Slider {
+        bar := Slider {
             width: parent.width;
-            value <=> root.value;
+            value: root.value;
             minimum: root.minimum;
             maximum: root.maximum;
             step: root.step;
@@ -564,7 +564,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.discord-rpc-enabled;
-                            toggled => { root.change-discord-rpc-enabled(self.checked); }
+                            toggled => { root.change-discord-rpc-enabled(self.on); }
                         }
                     }
                     SettingsOption {
@@ -747,22 +747,22 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_GAMEPAD" => "Gamepad support");
-                        ToggleSwitch { unit: root.unit; checked: root.gamepad-support; toggled => { root.change-gamepad-support(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.gamepad-support; toggled => { root.change-gamepad-support(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_BLUR_UNWATCHED_IMAGE" => "Blur pictures of unwatched episodes");
-                        ToggleSwitch { unit: root.unit; checked: root.hide-spoilers; toggled => { root.change-hide-spoilers(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.hide-spoilers; toggled => { root.change-hide-spoilers(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_QUIT_ON_CLOSE" => "Quit when the window is closed");
-                        ToggleSwitch { unit: root.unit; checked: root.quit-on-close; toggled => { root.change-quit-on-close(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.quit-on-close; toggled => { root.change-quit-on-close(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_FULLSCREEN_EXIT" => "Escape key exits full screen");
-                        ToggleSwitch { unit: root.unit; checked: root.esc-exit-fullscreen; toggled => { root.change-esc-exit-fullscreen(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.esc-exit-fullscreen; toggled => { root.change-esc-exit-fullscreen(self.on); } }
                     }
                 }
 
@@ -793,7 +793,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_SUBTITLES_AUTO_SELECT" => "Choose subtitles automatically");
-                        ToggleSwitch { unit: root.unit; checked: root.subtitles-auto-select; toggled => { root.change-subtitles-auto-select(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.subtitles-auto-select; toggled => { root.change-subtitles-auto-select(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
@@ -834,7 +834,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Bold subtitles");
-                        ToggleSwitch { unit: root.unit; checked: root.subtitles-bold; toggled => { root.change-subtitles-bold(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.subtitles-bold; toggled => { root.change-subtitles-bold(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
@@ -1114,7 +1114,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.omniphony-audio.air-absorption;
-                            toggled => { root.change-omniphony-bool("air_absorption", self.checked); }
+                            toggled => { root.change-omniphony-bool("air_absorption", self.on); }
                         }
                     }
 
@@ -1125,7 +1125,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.omniphony-audio.reflections-enabled;
-                            toggled => { root.change-omniphony-bool("reflections_enabled", self.checked); }
+                            toggled => { root.change-omniphony-bool("reflections_enabled", self.on); }
                         }
                     }
 
@@ -1192,7 +1192,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.omniphony-audio.reverb-enabled;
-                            toggled => { root.change-omniphony-bool("reverb_enabled", self.checked); }
+                            toggled => { root.change-omniphony-bool("reverb_enabled", self.on); }
                         }
                     }
 
@@ -1293,7 +1293,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.omniphony-audio.tracking-invert;
-                            toggled => { root.change-omniphony-bool("tracking_invert", self.checked); }
+                            toggled => { root.change-omniphony-bool("tracking_invert", self.on); }
                         }
                     }
 
@@ -1331,12 +1331,12 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("AUTO_PLAY" => "Play the next episode automatically");
-                        ToggleSwitch { unit: root.unit; checked: root.binge-watching; toggled => { root.change-binge-watching(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.binge-watching; toggled => { root.change-binge-watching(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_PLAY_IN_BACKGROUND" => "Play in background");
-                        ToggleSwitch { unit: root.unit; checked: root.play-in-background; toggled => { root.change-play-in-background(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.play-in-background; toggled => { root.change-play-in-background(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
@@ -1413,7 +1413,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_PAUSE_MINIMIZED" => "Pause when minimized");
-                        ToggleSwitch { unit: root.unit; checked: root.pause-on-minimize; toggled => { root.change-pause-on-minimize(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.pause-on-minimize; toggled => { root.change-pause-on-minimize(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
@@ -1421,7 +1421,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.ass-subtitles-styling;
-                            toggled => { root.change-ass-subtitles-styling(self.checked); }
+                            toggled => { root.change-ass-subtitles-styling(self.on); }
                         }
                     }
                     SettingsOption {
@@ -1431,7 +1431,7 @@ export component SettingsPage inherits Page {
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.hardware-acceleration;
-                            toggled => { root.change-hardware-acceleration(self.checked); }
+                            toggled => { root.change-hardware-acceleration(self.on); }
                         }
                     }
                     SettingsOption {
@@ -1443,8 +1443,8 @@ export component SettingsPage inherits Page {
                             unit: root.unit;
                             checked: root.thumbnail-previews;
                             toggled => {
-                                root.thumbnail-previews = self.checked;
-                                root.change-thumbnail-previews(self.checked);
+                                root.thumbnail-previews = self.on;
+                                root.change-thumbnail-previews(self.on);
                             }
                         }
                     }
@@ -1462,22 +1462,22 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Show Skip Intro");
-                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-intro; toggled => { root.change-tidb-show-intro(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-intro; toggled => { root.change-tidb-show-intro(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Show Skip Recap");
-                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-recap; toggled => { root.change-tidb-show-recap(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-recap; toggled => { root.change-tidb-show-recap(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Show Skip Credits");
-                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-credits; toggled => { root.change-tidb-show-credits(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-credits; toggled => { root.change-tidb-show-credits(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Show Skip Preview");
-                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-preview; toggled => { root.change-tidb-show-preview(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.tidb-show-preview; toggled => { root.change-tidb-show-preview(self.on); } }
                     }
                 }
 
@@ -1524,14 +1524,14 @@ export component SettingsPage inherits Page {
                             }
                         }
                     }
-                    SettingsOption { unit: root.unit; label: @tr("DHT"); ToggleSwitch { unit: root.unit; checked: root.streaming-dht; toggled => { root.change-dht-enabled(self.checked); } } }
-                    SettingsOption { unit: root.unit; label: @tr("Peer exchange"); ToggleSwitch { unit: root.unit; checked: root.streaming-pex; toggled => { root.change-pex-enabled(self.checked); } } }
-                    SettingsOption { unit: root.unit; label: @tr("Local peer discovery"); ToggleSwitch { unit: root.unit; checked: root.streaming-lsd; toggled => { root.change-lsd-enabled(self.checked); } } }
+                    SettingsOption { unit: root.unit; label: @tr("DHT"); ToggleSwitch { unit: root.unit; checked: root.streaming-dht; toggled => { root.change-dht-enabled(self.on); } } }
+                    SettingsOption { unit: root.unit; label: @tr("Peer exchange"); ToggleSwitch { unit: root.unit; checked: root.streaming-pex; toggled => { root.change-pex-enabled(self.on); } } }
+                    SettingsOption { unit: root.unit; label: @tr("Local peer discovery"); ToggleSwitch { unit: root.unit; checked: root.streaming-lsd; toggled => { root.change-lsd-enabled(self.on); } } }
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Torrent seeding");
                         description: @tr("Upload downloaded pieces while streaming.");
-                        ToggleSwitch { unit: root.unit; checked: root.streaming-seeding; toggled => { root.change-seeding-enabled(self.checked); } }
+                        ToggleSwitch { unit: root.unit; checked: root.streaming-seeding; toggled => { root.change-seeding-enabled(self.on); } }
                     }
                 }
 

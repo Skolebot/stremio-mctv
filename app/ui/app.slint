@@ -1359,18 +1359,15 @@ export component MainWindow inherits Window {
             width: 100%;
             height: parent.height;
             unit: root.ui-unit;
-            error-message: root.debug-preview-enabled && root.debug-preview-page == -1
+            answer: root.debug-preview-enabled && root.debug-preview-page == -1
                 ? (root.debug-preview-state == "auth-error" ? "The email or password is incorrect." : "")
-                : error-message;
+                : root.error-message;
+            answer-read => { root.error-message = ""; }
             loading: root.debug-preview-enabled && root.debug-preview-page == -1
                 ? root.debug-preview-state == "auth-loading"
                 : loading;
             register-mode: root.debug-preview-enabled && root.debug-preview-page == -1
                 && root.debug-preview-state == "register";
-            mail-icon: mail-icon;
-            lock-icon: lock-icon;
-            facebook-icon: facebook-icon;
-            apple-icon: apple-icon;
             submit-login(email, pass) => { submit-login(email, pass); }
             submit-register(email, pass, tos, priv, mkt) => { submit-register(email, pass, tos, priv, mkt); }
             facebook-login => { facebook-login(); }
@@ -1378,6 +1375,7 @@ export component MainWindow inherits Window {
             cancel-auth => { cancel-auth(); }
             request-password-reset(email) => { request-password-reset(email); }
             guest-login => { guest-login(); }
+            open-url(url) => { root.open-external-url(url); }
         }
 
         if (root.show-main-shell) : VerticalLayout {
@@ -1642,8 +1640,8 @@ export component MainWindow inherits Window {
                         loading: root.debug-preview-enabled && root.debug-preview-page == 2
                             ? root.debug-preview-state == "loading"
                             : loading;
-                        active-type: library-active-type;
-                        active-sort: library-active-sort;
+                        active-type <=> root.library-active-type;
+                        active-sort <=> root.library-active-sort;
                         authenticated: library-authenticated;
                         continue-watching-mode: root.library-continue-watching-mode;
                         type-open: root.debug-preview-enabled && root.debug-preview-page == 2
@@ -1692,7 +1690,7 @@ export component MainWindow inherits Window {
                         community-owner-pin <=> addons-community-owner-pin;
                         has-next-page: addons-has-next-page;
                         scroll-y <=> addons-scroll-y;
-                        search-query: addons-search-query;
+                        search-query <=> root.addons-search-query;
                         loading: root.debug-preview-enabled && root.debug-preview-page == 3
                             ? root.debug-preview-state == "loading"
                             : loading;
@@ -1756,14 +1754,14 @@ export component MainWindow inherits Window {
                                 root.settings-active-category = self.active-category;
                             }
                         }
-                        torrent-cache-size: torrent-cache-size;
+                        torrent-cache-size <=> root.torrent-cache-size;
                         server-url: server-url;
-                        interface-language: settings-interface-language;
+                        interface-language <=> root.settings-interface-language;
                         interface-language-options: settings-interface-language-options;
-                        subtitles-language: settings-subtitles-language;
-                        torrent-profile: settings-torrent-profile;
+                        subtitles-language <=> root.settings-subtitles-language;
+                        torrent-profile <=> root.settings-torrent-profile;
                         hardware-acceleration: settings-hardware-acceleration;
-                        thumbnail-previews: settings-thumbnail-previews;
+                        thumbnail-previews <=> root.settings-thumbnail-previews;
                         thumbnail-preview-status: settings-thumbnail-preview-status;
                         binge-watching: settings-binge-watching;
                         discord-rpc-enabled: settings-discord-rpc-enabled;
@@ -1776,23 +1774,23 @@ export component MainWindow inherits Window {
                         gamepad-support: settings-gamepad-support;
                         play-in-background: settings-play-in-background;
                         subtitles-auto-select: settings-subtitles-auto-select;
-                        subtitles-font: settings-subtitles-font;
-                        subtitles-size: settings-subtitles-size;
+                        subtitles-font <=> root.settings-subtitles-font;
+                        subtitles-size <=> root.settings-subtitles-size;
                         subtitles-bold: settings-subtitles-bold;
-                        subtitles-offset: settings-subtitles-offset;
-                        seek-duration: settings-seek-duration;
-                        seek-short-duration: settings-seek-short-duration;
-                        next-video-popup-duration: settings-next-video-popup-duration;
-                        external-player: settings-external-player;
-                        audio-language: settings-audio-language;
-                        spatial-audio-mode: settings-spatial-audio-mode;
+                        subtitles-offset <=> root.settings-subtitles-offset;
+                        seek-duration <=> root.settings-seek-duration;
+                        seek-short-duration <=> root.settings-seek-short-duration;
+                        next-video-popup-duration <=> root.settings-next-video-popup-duration;
+                        external-player <=> root.settings-external-player;
+                        audio-language <=> root.settings-audio-language;
+                        spatial-audio-mode <=> root.settings-spatial-audio-mode;
                         spatial-audio-status: settings-spatial-audio-status;
                         omniphony-audio-available: settings-omniphony-audio-available;
                         omniphony-audio: settings-omniphony-audio;
                         ass-subtitles-styling: settings-ass-subtitles-styling;
-                        subtitles-text-color: settings-subtitles-text-color;
-                        subtitles-background-color: settings-subtitles-background-color;
-                        subtitles-outline-color: settings-subtitles-outline-color;
+                        subtitles-text-color <=> root.settings-subtitles-text-color;
+                        subtitles-background-color <=> root.settings-subtitles-background-color;
+                        subtitles-outline-color <=> root.settings-subtitles-outline-color;
                         user-email: root.username;
                         user-id: settings-user-id;
                         user-avatar: root.avatar-image;
@@ -1835,16 +1833,16 @@ export component MainWindow inherits Window {
                         local-profiles: root.local-profiles;
                         active-profile-id: root.profile-picker-selected-id;
                         profile-error-message: root.profile-manager-error != "" ? root.profile-manager-error : root.profile-picker-error;
-                        profile-owner-pin: root.profile-manager-owner-pin;
+                        profile-owner-pin <=> root.profile-manager-owner-pin;
                         configured-integrations: root.configured-integrations;
                         integrations-status: root.integrations-status;
                         operations-status: root.operations-status;
                         operations-restore-ready: root.operations-restore-ready;
-                        operations-backup-path: root.operations-backup-path;
-                        operations-diagnostic-path: root.operations-diagnostic-path;
-                        operations-region: root.operations-region;
-                        operations-bandwidth-mbps: root.operations-bandwidth-mbps;
-                        operations-layout-preset: root.home-layout-preset;
+                        operations-backup-path <=> root.operations-backup-path;
+                        operations-diagnostic-path <=> root.operations-diagnostic-path;
+                        operations-region <=> root.operations-region;
+                        operations-bandwidth-mbps <=> root.operations-bandwidth-mbps;
+                        operations-layout-preset <=> root.home-layout-preset;
 
                         profile-picker-selected(id, pin) => { root.profile-picker-selected(id, pin); }
                         profile-manager-create(name, role, pin, owner-pin) => { root.profile-manager-create(name, role, pin, owner-pin); }
@@ -2260,7 +2258,7 @@ export component MainWindow inherits Window {
             paused: root.debug-preview-enabled && root.debug-preview-page == 8
                 ? (root.debug-preview-state == "paused" || root.debug-preview-state == "player-error")
                 : player-paused;
-            volume: player-volume;
+            volume <=> player-volume;
             muted: player-muted;
             progress: player-progress;
             duration-seconds: player-duration-seconds;
@@ -2308,7 +2306,7 @@ export component MainWindow inherits Window {
                     ? "The stream stopped unexpectedly. Select another stream and try again."
                     : "")
                 : player-error;
-            status-message: player-status-message;
+            status-message <=> root.player-status-message;
             last-capture-path: player-last-capture-path;
             ab-loop-a: player-ab-loop-a;
             ab-loop-b: player-ab-loop-b;
@@ -2714,7 +2712,7 @@ export component MainWindow inherits Window {
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate History"); keys: "Backspace / Alt + ← →"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Full Screen"); keys: "F"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show Shortcuts"); keys: "Ctrl + /"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad guide"); keys: "Ctrl + G"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad Guide"); keys: "Ctrl + G"; }
                     }
 
                     VerticalLayout {
@@ -2730,10 +2728,10 @@ export component MainWindow inherits Window {
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_SUBTITLES_DELAY" => "Subtitle Delay"); keys: "G / H"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAYBACK_SPEED" => "Playback Speed"); keys: "[ / ]"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_TOGGLE_SUBTITLES" => "Subtitles On, Off"); keys: "C"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Subtitles"); keys: "S"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_AUDIO" => "Audio"); keys: "A"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Info"); keys: "I"; }
-                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Playback Speed"); keys: "R"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Subtitles Menu"); keys: "S"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_AUDIO" => "Audio Menu"); keys: "A"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Info Menu"); keys: "I"; }
+                        GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Playback Speed Menu"); keys: "R"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_MENU_STATISTICS" => "Statistics"); keys: "D"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_PLAY_NEXT" => "Play Next"); keys: "Shift + N"; }
                         GuideRow { unit: root.ui-unit; label: @tr("SETTINGS_SHORTCUT_EXIT_BACK" => "Exit Full Screen, Go Back"); keys: "Esc"; }
@@ -2807,21 +2805,21 @@ export component MainWindow inherits Window {
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NAVIGATE" => "Navigate"); keys: "L stick"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SELECT" => "Select"); keys: "A / ✕"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_BACK" => "Back"); keys: "B / ○"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_FULLSCREEN" => "Fullscreen"); keys: "Y / △"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_FULLSCREEN" => "Full Screen"); keys: "Y / △"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Guide"); keys: "X / □"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PREV_TAB" => "Previous tab"); keys: "LB / L1"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NEXT_TAB" => "Next tab"); keys: "RB / R1"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PREV_TAB" => "Previous Tab"); keys: "LB / L1"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NEXT_TAB" => "Next Tab"); keys: "RB / R1"; }
                         }
 
                         VerticalLayout {
                             horizontal-stretch: 1;
                             spacing: 0px;
                             GuideSectionTitle { unit: root.ui-unit; text: @tr("GAMEPAD_SECTION_PLAYER" => "Player"); }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PLAY_PAUSE" => "Play / Pause"); keys: "X / □"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_BACK" => "Seek backward"); keys: "R stick ←"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_FWD" => "Seek forward"); keys: "R stick →"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_VOL_UP" => "Volume up"); keys: "R stick ↑"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_VOL_DOWN" => "Volume down"); keys: "R stick ↓"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PLAY_PAUSE" => "Play, Pause"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_BACK" => "Seek Backward"); keys: "R stick ←"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_FWD" => "Seek Forward"); keys: "R stick →"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_VOL_UP" => "Volume Up"); keys: "R stick ↑"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_VOL_DOWN" => "Volume Down"); keys: "R stick ↓"; }
                         }
                     }
                 }
@@ -2928,12 +2926,12 @@ export component MainWindow inherits Window {
             selected-upscaler-preset: root.player-active-shader-preset;
             upscaler-preset-available: root.player-shader-preset-available;
             upscaler-status: root.player-shader-status;
-            hardware-acceleration-enabled: root.settings-hardware-acceleration;
-            auto-subtitles-enabled: root.settings-subtitles-auto-select;
-            discord-rpc-enabled: root.settings-discord-rpc-enabled;
-            background-playback-enabled: root.settings-play-in-background;
-            seeding-enabled: root.settings-streaming-seeding;
-            pause-on-minimize-enabled: root.settings-pause-on-minimize;
+            hardware-acceleration-enabled <=> root.settings-hardware-acceleration;
+            auto-subtitles-enabled <=> root.settings-subtitles-auto-select;
+            discord-rpc-enabled <=> root.settings-discord-rpc-enabled;
+            background-playback-enabled <=> root.settings-play-in-background;
+            seeding-enabled <=> root.settings-streaming-seeding;
+            pause-on-minimize-enabled <=> root.settings-pause-on-minimize;
             completed => {
                 root.onboarding-dialog-open = false;
                 root.onboarding-completed();

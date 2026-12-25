@@ -1,277 +1,77 @@
 import { Theme, IconData } from "../theme.slint";
-import { PillButton } from "../components/button.slint";
+import { ButtonSurface } from "../components/button.slint";
 import { Checkbox } from "../components/checkbox.slint";
-import { NativeTextField } from "../components/text_input.slint";
+import { NativeTextField, StremioTextInput } from "../components/text_input.slint";
+import { ModalDialog } from "../components/overlays.slint";
+import { Tv } from "../components/cinema.slint";
 
-component BrandHeader inherits Rectangle {
-    in property <length> unit: 16px;
-    in property <bool> left-aligned: false;
-
-    height: 13.9 * root.unit;
-    background: transparent;
-
-    Image {
-        x: root.left-aligned ? 0px : (parent.width - self.width) / 2;
-        y: 0px;
-        width: 17.18 * root.unit;
-        height: 5 * root.unit;
-        source: @image-url("../assets/images/logo.png");
-        image-fit: contain;
-        opacity: 0.9;
-    }
-
-    Text {
-        x: 0px;
-        y: 8 * root.unit;
-        width: parent.width;
-        height: 3.6 * root.unit;
-        text: @tr("WEBSITE_FREEDOM_TO_STREAM" => "Freedom to Stream");
-        color: #ffffff;
-        font-size: 3 * root.unit;
-        font-weight: 600;
-        horizontal-alignment: root.left-aligned ? left : center;
-    }
-
-    Text {
-        x: 0px;
-        y: 12.1 * root.unit;
-        width: parent.width;
-        height: 1.8 * root.unit;
-        text: @tr("All the video content you enjoy in one place");
-        color: #ffffff99;
-        font-size: 1.5 * root.unit;
-        font-weight: 400;
-        horizontal-alignment: root.left-aligned ? left : center;
-    }
-}
-
-component FormSection inherits VerticalLayout {
-    in-out property <string> email;
-    in-out property <string> password;
-    in-out property <string> confirm-password;
-    in-out property <bool> tos-accepted;
-    in-out property <bool> privacy-accepted;
-    in-out property <bool> marketing-accepted;
-    in property <bool> register-mode: false;
-    in property <string> error-message;
-    in property <bool> loading: false;
-    in property <length> unit: 16px;
-
-    callback submit;
-    callback forgot-password;
+// One line of the box that is typed in.
+component Line inherits Rectangle {
+    in property <length> u: 1px;
+    in-out property <string> text;
+    in property <string> name;
+    in property <bool> secret;
+    in property <bool> last;
+    callback accepted;
     callback edited;
-
-    spacing: root.unit;
-    alignment: start;
-
-    NativeTextField {
-        unit: root.unit;
-        height: 3.2 * root.unit;
-        border-radius: 0.75 * root.unit;
-        surface-color: #ffffff14;
-        focus-color: #ffffff40;
-        text-color: #ffffff;
-        text <=> root.email;
-        placeholder-text: @tr("EMAIL" => "Email");
-        accepted => { password-input.focus-input(); }
+    public function focus-input() { field.focus-input(); }
+    height: 44 * u;
+    field := StremioTextInput {
+        width: 100%;
+        height: 100%;
+        text <=> root.text;
+        placeholder-text: root.name;
+        text-color: white;
+        input-type: root.secret ? InputType.password : InputType.text;
+        content-left: 14 * u;
+        content-right: 14 * u;
+        font-size: 14 * u;
+        accepted => { root.accepted(); }
         edited => { root.edited(); }
     }
+    if (!root.last) : Rectangle { x: 14 * u; y: parent.height - 1px; width: parent.width - 14 * u; height: 1px; background: #ffffff1f; }
+}
 
-    password-input := NativeTextField {
-        unit: root.unit;
-        height: 3.2 * root.unit;
-        border-radius: 0.75 * root.unit;
-        surface-color: #ffffff14;
-        focus-color: #ffffff40;
-        text-color: #ffffff;
-        text <=> root.password;
-        placeholder-text: @tr("Password");
-        input-type: InputType.password;
-        accepted => {
-            if (!root.register-mode) {
-                root.submit();
-            }
-        }
-        edited => { root.edited(); }
-    }
-
-    if (root.register-mode) : confirm-input := NativeTextField {
-        unit: root.unit;
-        height: 3.2 * root.unit;
-        border-radius: 0.75 * root.unit;
-        surface-color: #ffffff14;
-        focus-color: #ffffff40;
-        text-color: #ffffff;
-        text <=> root.confirm-password;
-        placeholder-text: @tr("Confirm password");
-        input-type: InputType.password;
-        accepted => { root.submit(); }
-        edited => { root.edited(); }
-    }
-
-    if (!root.register-mode) : Rectangle {
-        height: 2.2 * root.unit;
-
-        Text {
-            x: parent.width - self.width;
-            height: parent.height;
-            text: @tr("Forgot password?");
-            color: #ffffffcc;
-            font-size: root.unit;
-            vertical-alignment: center;
-
-            TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.forgot-password(); }
-            }
-        }
-    }
-
-    if (root.register-mode) : VerticalLayout {
-        spacing: 0px;
-
-        Checkbox {
-            unit: root.unit;
-            checked <=> root.tos-accepted;
-            text-color: #ffffffcc;
-            label: @tr("I have read and agree with the Stremio");
-            link-label: @tr("Terms and Conditions");
-            has-link: true;
-            toggled(_checked) => { root.edited(); }
-        }
-
-        Checkbox {
-            unit: root.unit;
-            checked <=> root.privacy-accepted;
-            text-color: #ffffffcc;
-            label: @tr("I have read and agree with the Stremio");
-            link-label: @tr("PRIVACY_POLICY" => "Privacy Policy");
-            has-link: true;
-            toggled(_checked) => { root.edited(); }
-        }
-
-        Checkbox {
-            unit: root.unit;
-            checked <=> root.marketing-accepted;
-            text-color: #ffffffcc;
-            label: @tr("I agree to receive marketing communications from Stremio");
-            toggled(_checked) => { root.edited(); }
-        }
-    }
-
-    if (root.error-message != "") : Text {
-        text: root.error-message;
-        color: Theme.warning;
-        font-size: root.unit;
-        horizontal-alignment: center;
-        wrap: word-wrap;
-    }
-
-    PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: root.register-mode ? @tr("Sign up") : @tr("Log in");
-        enabled: !root.loading;
-        outlined: true;
-        surface-color: transparent;
-        hover-color: #ffffff;
-        foreground-color: #ffffff;
-        hover-foreground-color: #0c0b11;
-        outline-color: #ffffff40;
-        clicked => { root.submit(); }
+component Wide inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <string> label;
+    in property <image> icon;
+    in property <bool> main;
+    height: 38 * u;
+    border-radius: 19 * u;
+    swell: 0.02;
+    give: 0.04;
+    opacity: self.enabled ? 1 : 0.45;
+    background: root.main ? (self.has-hover ? Tv.accent.brighter(12%) : Tv.accent) : (self.has-hover ? #ffffff33 : #ffffff1f);
+    accessible-name: root.label;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8 * u;
+        if (root.icon.width > 0) : VerticalLayout { alignment: center; Image { width: 16 * u; height: 16 * u; source: root.icon; image-fit: contain; colorize: white; } }
+        Text { text: root.label; color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; vertical-alignment: center; }
     }
 }
 
-component OptionsSection inherits VerticalLayout {
-    in property <bool> register-mode: false;
-    in property <bool> loading: false;
-    in property <length> unit: 16px;
-    in property <IconData> facebook-icon;
-    in property <IconData> apple-icon;
-
-    callback toggle-mode;
-    callback facebook-login;
-    callback apple-login;
-    callback guest-login;
-
-    spacing: root.unit;
-    alignment: start;
-
-    PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: @tr("Continue with Facebook");
-        enabled: !root.loading;
-        show-icon: true;
-        icon: root.facebook-icon;
-        icon-source: @image-url("../assets/images/icons/facebook.svg");
-        surface-color: Theme.facebook;
-        hover-color: transparent;
-        outline-color: Theme.facebook;
-        hover-outline-color: Theme.facebook;
-        foreground-color: #ffffff;
-        hover-foreground-color: Theme.facebook;
-        clicked => { root.facebook-login(); }
-    }
-
-    PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: @tr("Continue with Apple");
-        enabled: !root.loading;
-        show-icon: true;
-        icon: root.apple-icon;
-        icon-source: @image-url("../assets/images/icons/macos.svg");
-        surface-color: #ffffff1f;
-        hover-color: #ffffff;
-        outline-color: #ffffff40;
-        hover-outline-color: #ffffff;
-        foreground-color: #ffffff;
-        hover-foreground-color: #000000;
-        clicked => { root.apple-login(); }
-    }
-
-    PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: root.register-mode ? @tr("Log in") : @tr("Sign up with email");
-        enabled: !root.loading;
-        outlined: true;
-        surface-color: transparent;
-        hover-color: #ffffff;
-        foreground-color: #ffffff;
-        hover-foreground-color: #0c0b11;
-        outline-color: #ffffff40;
-        clicked => { root.toggle-mode(); }
-    }
-
-    if (root.register-mode) : PillButton {
-        unit: root.unit;
-        height: 4 * root.unit;
-        label: @tr("Guest login");
-        enabled: !root.loading;
-        outlined: true;
-        surface-color: transparent;
-        hover-color: #ffffff;
-        foreground-color: #ffffff;
-        hover-foreground-color: #0c0b11;
-        outline-color: #ffffff40;
-        clicked => { root.guest-login(); }
-    }
+component Link inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <string> label;
+    width: words.preferred-width;
+    height: 20 * u;
+    background: transparent;
+    accessible-name: root.label;
+    words := Text { text: root.label; color: root.has-hover ? Tv.accent.brighter(25%) : Tv.accent; font-family: Tv.text-font; font-size: 13 * u; font-weight: 500; }
 }
 
 export component AuthPage inherits Rectangle {
-    width: 1280px;
-    height: 720px;
-    in-out property <string> error-message: "";
+    // What Stremio answered; and what's wrong with what was typed. (Never write to the
+    // first one here: it would stop following what it is bound to.)
+    in property <string> answer: "";
+    private property <string> error-message: "";
+    callback answer-read;
+    function quiet() { root.error-message = ""; root.answer-read(); }
     in property <bool> loading: false;
-    in property <IconData> mail-icon;
-    in property <IconData> lock-icon;
-    in property <IconData> facebook-icon;
-    in property <IconData> apple-icon;
+    in property <length> unit: Theme.root-font-size;
 
-    out property <string> email: email-text;
-    out property <string> password: password-text;
     in-out property <bool> tos-accepted: false;
     in-out property <bool> privacy-accepted: false;
     in-out property <bool> marketing-accepted: false;
@@ -284,297 +84,180 @@ export component AuthPage inherits Rectangle {
     callback cancel-auth();
     callback request-password-reset(string);
     callback guest-login();
+    callback open-url(string);
 
-    property <string> email-text: "";
-    property <string> password-text: "";
-    property <string> confirm-password-text: "";
-    property <bool> reset-open: false;
-    property <string> reset-email: "";
-    property <string> reset-error: "";
-    property <bool> is-wide: root.width > 1000px;
-    in property <length> unit: Theme.root-font-size;
-    property <length> compact-height: root.register-mode ? 74 * root.unit : 60 * root.unit;
+    private property <string> email-text: "";
+    private property <string> password-text: "";
+    private property <string> confirm-password-text: "";
+    private property <bool> reset-open: false;
+    private property <string> reset-email: "";
+    private property <string> reset-error: "";
+    private property <length> u: root.unit / 14;
 
-    background: Theme.background;
-
-    Image {
-        width: parent.width;
-        height: parent.height;
-        // Pre-rasterized from intro-background.svg so FemtoVG never evaluates
-        // the 6rem Gaussian blur during hover, input, or layout frames.
-        source: @image-url("../assets/images/intro-background.png");
-        image-fit: cover;
+    background: Tv.page;
+    // A little light behind the sheet.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 - 90 * u;
+        width: 1500 * u;
+        height: 1500 * u;
+        background: @radial-gradient(circle, #0091ff40 0%, #0091ff1c 26%, #0091ff00 52%);
     }
 
-    auth-scroll := Flickable {
-        width: parent.width;
-        height: parent.height;
-        viewport-width: root.width;
-        viewport-height: root.is-wide ? root.height :
-            (root.height > root.compact-height ? root.height : root.compact-height);
+    Flickable {
+        interactive: false;
+        viewport-width: self.width;
+        viewport-height: max(self.height, sheet.height + 40 * u);
 
-        if (root.is-wide) : VerticalLayout {
-            width: root.width;
-            height: root.height;
-            spacing: 0px;
-            alignment: center;
-
-            BrandHeader {
-                width: root.width;
-                unit: root.unit;
-            }
-            Rectangle { height: 5 * root.unit; }
-
-            Rectangle {
-                width: root.width;
-                height: wide-content.preferred-height;
-                background: transparent;
-
-                wide-content := HorizontalLayout {
-                    x: (parent.width - self.width) / 2;
-                    width: 48 * root.unit;
-                    spacing: 4 * root.unit;
-                    alignment: start;
-
-                    FormSection {
-                        width: 22 * root.unit;
-                        unit: root.unit;
-                        email <=> root.email-text;
-                        password <=> root.password-text;
-                        confirm-password <=> root.confirm-password-text;
-                        tos-accepted <=> root.tos-accepted;
-                        privacy-accepted <=> root.privacy-accepted;
-                        marketing-accepted <=> root.marketing-accepted;
-                        register-mode: root.register-mode;
-                        error-message: root.error-message;
-                        loading: root.loading;
-                        edited => { root.error-message = ""; }
-                        forgot-password => {
-                            root.reset-email = root.email-text;
-                            root.reset-error = "";
-                            root.reset-open = true;
-                        }
-                        submit => { root.submit-current-form(); }
-                    }
-
-                    OptionsSection {
-                        width: 22 * root.unit;
-                        unit: root.unit;
-                        register-mode: root.register-mode;
-                        loading: root.loading;
-                        facebook-icon: root.facebook-icon;
-                        apple-icon: root.apple-icon;
-                        toggle-mode => { root.switch-form(); }
-                        facebook-login => { root.facebook-login(); }
-                        apple-login => { root.apple-login(); }
-                        guest-login => { root.guest-login(); }
-                    }
-                }
-            }
-        }
-
-        if (!root.is-wide) : VerticalLayout {
-            width: root.width;
-            height: auth-scroll.viewport-height;
-            padding-top: 3 * root.unit;
-            padding-bottom: 3 * root.unit;
-            padding-left: 1.5 * root.unit;
-            padding-right: 1.5 * root.unit;
-            spacing: 0px;
-            alignment: start;
-
-            BrandHeader {
-                width: root.width - 3 * root.unit;
-                unit: root.unit;
-                left-aligned: true;
-            }
-            Rectangle { height: 4 * root.unit; }
-
-            OptionsSection {
-                width: root.width <= 640px ? root.width - 3 * root.unit : 0.5 * (root.width - 3 * root.unit);
-                unit: root.unit;
-                register-mode: root.register-mode;
-                loading: root.loading;
-                facebook-icon: root.facebook-icon;
-                apple-icon: root.apple-icon;
-                toggle-mode => { root.switch-form(); }
-                facebook-login => { root.facebook-login(); }
-                apple-login => { root.apple-login(); }
-                guest-login => { root.guest-login(); }
-            }
-            Rectangle { height: 4 * root.unit; }
-
-            FormSection {
-                width: root.width <= 640px ? root.width - 3 * root.unit : 0.5 * (root.width - 3 * root.unit);
-                unit: root.unit;
-                email <=> root.email-text;
-                password <=> root.password-text;
-                confirm-password <=> root.confirm-password-text;
-                tos-accepted <=> root.tos-accepted;
-                privacy-accepted <=> root.privacy-accepted;
-                marketing-accepted <=> root.marketing-accepted;
-                register-mode: root.register-mode;
-                error-message: root.error-message;
-                loading: root.loading;
-                edited => { root.error-message = ""; }
-                forgot-password => {
-                    root.reset-email = root.email-text;
-                    root.reset-error = "";
-                    root.reset-open = true;
-                }
-                submit => { root.submit-current-form(); }
-            }
-        }
-    }
-
-    if (root.reset-open) : Rectangle {
-        background: transparent;
-
-        TouchArea { clicked => { } }
-
-        dialog := Rectangle {
-            width: root.width <= 640px ? 0.9 * root.width : 34 * root.unit;
-            height: 19 * root.unit;
+        sheet := Rectangle {
+            private property <float> out: 0;
+            init => { self.out = 1; email.focus-input(); }
+            animate out { duration: 420ms; easing: cubic-bezier(0.2, 1.05, 0.35, 1); }
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
-            border-radius: 0.75 * root.unit;
-            background: Theme.modal-background;
+            width: 380 * u;
+            height: column.preferred-height;
+            border-radius: 28 * u;
+            opacity: self.out;
+            transform-scale: 0.96 + 0.04 * self.out;
+            background: Tv.glass-panel;
+            drop-shadow-blur: 60 * u;
+            drop-shadow-offset-y: 20 * u;
+            drop-shadow-color: #00000066;
 
-            VerticalLayout {
-                padding-left: 2 * root.unit;
-                padding-right: 2 * root.unit;
-                spacing: 0px;
-
-                Text {
-                    height: 4.5 * root.unit;
-                    text: @tr("Password reset");
-                    color: Theme.text-primary;
-                    font-size: 1.2 * root.unit;
-                    font-weight: 500;
-                    vertical-alignment: center;
-                }
-
-                Rectangle { height: 2 * root.unit; }
-
-                NativeTextField {
-                    unit: root.unit;
-                    height: 3.2 * root.unit;
-                    border-radius: 0.75 * root.unit;
-                    surface-color: Theme.overlay;
-                    focus-color: Theme.overlay;
-                    text <=> root.reset-email;
-                    placeholder-text: @tr("EMAIL" => "Email");
-                    edited => { root.reset-error = ""; }
-                    accepted => { root.send-password-reset(); }
-                }
-
-                if (root.reset-error != "") : Text {
-                    height: 2 * root.unit;
-                    text: root.reset-error;
-                    color: Theme.warning;
-                    font-size: 1.1 * root.unit;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-
-                Rectangle { vertical-stretch: 1; }
-
-                HorizontalLayout {
-                    height: 3.5 * root.unit;
-                    spacing: root.unit;
-
-                    PillButton {
-                        unit: root.unit;
-                        height: 3.5 * root.unit;
-                        label: @tr("BUTTON_CANCEL" => "Cancel");
-                        outlined: true;
-                        surface-color: transparent;
-                        hover-color: Theme.text-primary;
-                        foreground-color: Theme.text-primary;
-                        hover-foreground-color: Theme.background;
-                        outline-color: Theme.text-primary;
-                        clicked => { root.reset-open = false; }
-                    }
-                    PillButton {
-                        unit: root.unit;
-                        height: 3.5 * root.unit;
-                        label: @tr("BUTTON_SEND" => "Send");
-                        surface-color: Theme.accent;
-                        hover-color: transparent;
-                        outline-color: Theme.accent;
-                        hover-outline-color: Theme.accent;
-                        foreground-color: Theme.text-primary;
-                        hover-foreground-color: Theme.accent;
-                        clicked => { root.send-password-reset(); }
-                    }
-                }
-
-                Rectangle { height: 2 * root.unit; }
-            }
-
-            Text {
-                x: parent.width - 3.5 * root.unit;
-                y: 0.5 * root.unit;
-                width: 3 * root.unit;
-                height: 3 * root.unit;
-                text: "×";
-                color: Theme.text-secondary;
-                font-size: 2 * root.unit;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-                TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.reset-open = false; }
-                }
-            }
-        }
-    }
-
-    if (root.loading) : Rectangle {
-        background: transparent;
-
-        Rectangle {
-            width: 16 * root.unit;
-            height: 19 * root.unit;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: 0.75 * root.unit;
-            background: Theme.modal-background;
-
-            VerticalLayout {
-                padding: 2.5 * root.unit;
-                spacing: root.unit;
-                alignment: center;
+            column := VerticalLayout {
+                width: parent.width;
+                padding: 32 * u;
+                padding-top: 30 * u;
+                padding-bottom: 24 * u;
+                spacing: 14 * u;
+                alignment: start;
 
                 HorizontalLayout {
                     alignment: center;
-                    Image {
-                        width: 5 * root.unit;
-                        height: 5 * root.unit;
-                        source: @image-url("../assets/images/anonymous.png");
-                        image-fit: contain;
-                        opacity: 0.8;
+                    Image { width: 68 * u; height: 68 * u; source: @image-url("../assets/images/stremio_symbol.png"); image-fit: contain; }
+                }
+                VerticalLayout {
+                    spacing: 4 * u;
+                    Text { text: root.register-mode ? @tr("Create a Stremio Account") : @tr("Sign In to Stremio"); color: white; font-family: Tv.font; font-size: 22 * u; font-weight: 700; horizontal-alignment: center; }
+                    Text { text: @tr("Your library and addons come along."); color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; horizontal-alignment: center; wrap: word-wrap; }
+                }
+
+                Rectangle {
+                    height: root.register-mode ? 132 * u : 88 * u;
+                    border-radius: 14 * u;
+                    background: #0000003d;
+                    border-width: 1px;
+                    border-color: #ffffff1a;
+                    VerticalLayout {
+                        email := Line {
+                            u: root.u; name: @tr("EMAIL" => "Email"); text <=> root.email-text;
+                            accepted => { password.focus-input(); }
+                            edited => { root.quiet(); }
+                        }
+                        password := Line {
+                            u: root.u; name: @tr("Password"); secret: true; last: !root.register-mode; text <=> root.password-text;
+                            accepted => { if (!root.register-mode) { root.submit-current-form(); } }
+                            edited => { root.quiet(); }
+                        }
+                        if (root.register-mode) : Line {
+                            u: root.u; name: @tr("Confirm password"); secret: true; last: true; text <=> root.confirm-password-text;
+                            accepted => { root.submit-current-form(); }
+                            edited => { root.quiet(); }
+                        }
                     }
                 }
-                Text {
-                    text: @tr("AUTHENTICATING" => "Authenticating...");
-                    color: Theme.text-primary;
-                    font-size: 1.5 * root.unit;
-                    horizontal-alignment: center;
+
+                if (root.register-mode) : VerticalLayout {
+                    Checkbox {
+                        unit: root.unit; checked <=> root.tos-accepted;
+                        label: @tr("I agree with the"); link-label: @tr("Terms and Conditions"); has-link: true;
+                        toggled(_checked) => { root.quiet(); }
+                        link-clicked => { root.open-url("https://www.stremio.com/tos"); }
+                    }
+                    Checkbox {
+                        unit: root.unit; checked <=> root.privacy-accepted;
+                        label: @tr("I agree with the"); link-label: @tr("PRIVACY_POLICY" => "Privacy Policy"); has-link: true;
+                        toggled(_checked) => { root.quiet(); }
+                        link-clicked => { root.open-url("https://www.stremio.com/privacy"); }
+                    }
+                    Checkbox { unit: root.unit; checked <=> root.marketing-accepted; label: @tr("Stremio may send me news by email"); }
                 }
-                Rectangle { height: root.unit; }
-                PillButton {
-                    unit: root.unit;
-                    height: 4 * root.unit;
-                    label: @tr("BUTTON_CANCEL" => "Cancel");
-                    outlined: true;
-                    surface-color: transparent;
-                    hover-color: Theme.text-primary;
-                    foreground-color: Theme.text-primary;
-                    hover-foreground-color: Theme.background;
-                    outline-color: Theme.text-primary;
-                    clicked => { root.cancel-auth(); }
+
+                if (root.error-message != "" || root.answer != "") : Text { text: root.error-message != "" ? root.error-message : root.answer; color: #ff6961; font-family: Tv.text-font; font-size: 13 * u; font-weight: 500; horizontal-alignment: center; wrap: word-wrap; }
+
+                if (!root.loading) : Wide {
+                    u: root.u; main: true;
+                    label: root.register-mode ? @tr("Create Account") : @tr("Sign In");
+                    enabled: root.email-text != "" && root.password-text != "";
+                    clicked => { root.submit-current-form(); }
                 }
+                // The browser may be asked to do it, which can take its time.
+                if (root.loading) : HorizontalLayout {
+                    height: 38 * u;
+                    spacing: 10 * u;
+                    alignment: center;
+                    VerticalLayout { alignment: center; Rectangle { width: 18 * u; height: 18 * u; Image { width: 100%; height: 100%; source: @image-url("../assets/images/icons/tv/loader-circle.svg"); colorize: #ffffffcc; transform-rotation: mod(animation-tick(), 900ms) / 900ms * 360deg; } } }
+                    Text { text: @tr("Signing In…"); color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 500; vertical-alignment: center; }
+                    VerticalLayout { alignment: center; Link { u: root.u; label: @tr("BUTTON_CANCEL" => "Cancel"); clicked => { root.cancel-auth(); } } }
+                }
+
+                HorizontalLayout {
+                    spacing: 10 * u;
+                    Wide { u: root.u; horizontal-stretch: 1; enabled: !root.loading; label: "Facebook"; accessible-name: @tr("Continue with Facebook"); icon: @image-url("../assets/images/icons/facebook.svg"); clicked => { root.facebook-login(); } }
+                    Wide { u: root.u; horizontal-stretch: 1; enabled: !root.loading; label: "Apple"; accessible-name: @tr("Continue with Apple"); icon: @image-url("../assets/images/icons/macos.svg"); clicked => { root.apple-login(); } }
+                }
+
+                VerticalLayout {
+                    padding-top: 4 * u;
+                    spacing: 6 * u;
+                    if (!root.register-mode) : HorizontalLayout {
+                        alignment: center;
+                        Link {
+                            u: root.u; label: @tr("Forgot Password?");
+                            clicked => { root.reset-email = root.email-text; root.reset-error = ""; root.reset-open = true; }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 5 * u;
+                        Text { text: root.register-mode ? @tr("Have an account?") : @tr("New to Stremio?"); color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; }
+                        Link { u: root.u; label: root.register-mode ? @tr("Sign In") : @tr("Create Account"); clicked => { root.switch-form(); } }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        Link { u: root.u; label: @tr("Continue Without an Account"); clicked => { root.guest-login(); } }
+                    }
+                }
+            }
+        }
+    }
+
+    reset := ModalDialog {
+        width: 100%;
+        height: 100%;
+        z: 100;
+        unit: root.unit;
+        open: root.reset-open;
+        title: @tr("Reset Password");
+        dialog-width: 26 * root.unit;
+        dialog-height: 15.5 * root.unit;
+        actions: [
+            { id: "cancel", label: @tr("BUTTON_CANCEL" => "Cancel"), has-icon: false, enabled: true, primary: false },
+            { id: "send", label: @tr("BUTTON_SEND" => "Send"), has-icon: false, enabled: root.reset-email != "", primary: true },
+        ];
+        close-requested => { root.reset-open = false; }
+        action-triggered(action) => { if (action == "send") { root.send-password-reset(); } else { root.reset-open = false; } }
+        VerticalLayout {
+            width: reset.across;
+            spacing: 0.7 * root.unit;
+            Text { text: root.reset-error != "" ? root.reset-error : @tr("Stremio sends you a link by email."); color: root.reset-error != "" ? #ff6961 : Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap; }
+            NativeTextField {
+                unit: root.unit;
+                text <=> root.reset-email;
+                placeholder-text: @tr("EMAIL" => "Email");
+                edited => { root.reset-error = ""; }
+                accepted => { root.send-password-reset(); }
             }
         }
     }
@@ -587,10 +270,11 @@ export component AuthPage inherits Rectangle {
         root.tos-accepted = false;
         root.privacy-accepted = false;
         root.marketing-accepted = false;
-        root.error-message = "";
+        root.quiet();
     }
 
     function submit-current-form() {
+        root.quiet();
         if (root.email-text == "") {
             root.error-message = @tr("INVALID_EMAIL" => "Please enter a valid email address");
             return;
