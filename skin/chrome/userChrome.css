@@ -904,6 +904,9 @@ panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !importan
   --gg-bar-plain: #17171a !important;
   --gg-glass: rgba(255, 255, 255, 0.085) !important;
 }
+/* (Firefox calls each toolbar of a window with a theme light, and a private window has one, until it finds bright letters
+   on it. So the signs were black on black. They go by the bar instead, which goes by the page under it.) */
+:root[privatebrowsingmode="temporary"] > body, #navigator-toolbox > toolbar { color-scheme: inherit !important; }
 #TabsToolbar > .private-browsing-indicator-button { display: none !important; }
 :root[privatebrowsingmode="temporary"] #nav-bar > .private-browsing-indicator-button {
   display: flex !important;
