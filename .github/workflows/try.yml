@@ -42,6 +42,9 @@ jobs:
           Get-Content "$env:LOCALAPPDATA\stremio-mctv\logs\stremio.log" -Tail 25 -ErrorAction SilentlyContinue
           Get-ChildItem "$env:LOCALAPPDATA\Programs\stremio-mctv" | Format-Table LastWriteTime,Length,Name
           Copy-Item mesa/x64/*.dll "$env:LOCALAPPDATA\Programs\stremio-mctv"
+          # (A server has no Vulkan, which mpv is linked to; every PC with a graphics card has. Chrome brings one along.)
+          $v = Get-ChildItem "$env:ProgramFiles\Google\Chrome\Application" -Recurse -Filter vulkan-1.dll | Select-Object -First 1
+          $v.FullName; Copy-Item $v.FullName "$env:LOCALAPPDATA\Programs\stremio-mctv"
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 films.lab"
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "no resolution change: $_" }
       - name: Use it
