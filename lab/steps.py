@@ -19,10 +19,11 @@ def news(words, n=14):
 h = start(); time.sleep(12); place(W, H); news('start', 1)
 # (A film that's been played before goes on at once, from the library too.)
 def again(): click(72, 202); time.sleep(2.2); click(319, 207)
-flag('tls resolve'); film(1050); time.sleep(12); shot('tls', (0, 0, W, H), 640); news('https, sent on'); asked('https')
+flag('real resolve'); film(1050); time.sleep(13); shot('tls', (0, 0, W, H), 640); news('https with a real certificate, sent on', 16); asked('https')
 back(2); flag('headers'); film(502); time.sleep(12); shot('headers', (0, 0, W, H), 640); news('a source with headers of its own'); asked('headers')
 back(2); flag('stamp1'); film(867); time.sleep(9); news('for later', 4); back(2); flag('stamp2'); again(); time.sleep(12); shot('old-link', (0, 0, W, H), 640); news('from the library, with an old link'); asked('an old link')
 back(2); flag('hls'); film(1417); time.sleep(12); shot('hls', (0, 0, W, H), 640); news('one in pieces')
+back(2); flag('real'); film(1600); time.sleep(13); shot('real', (0, 0, W, H), 640); news('https with a real certificate, straight', 16)
 back(2); flag('resolve busy'); again(); time.sleep(3.2); click(700, 500); time.sleep(10); shot('busy', (0, 0, W, H), 640); u.SetCursorPos(600, 500); time.sleep(.2); u.SetCursorPos(620, 520); time.sleep(4.5); shot('busy-2', (0, 0, W, H), 640); news('too many requests'); asked('busy')
 click(34, 27); time.sleep(2); shot('back', (0, 0, W, H), 640)
 C = os.path.join(DATA, 'logs', 'crashes'); files(C) if os.path.isdir(C) else None
