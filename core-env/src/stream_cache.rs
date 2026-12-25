@@ -91,7 +91,9 @@ async fn ask(
     client: &reqwest::Client,
 ) -> Result<Arc<Vec<u8>>, EnvError> {
     let log_url = sanitized_url_for_log(url);
-    let mut request = client.get(url);
+    // An addon that asks many others waits for the slowest of them, often fifteen seconds:
+    // giving up just then would throw all their sources away.
+    let mut request = client.get(url).timeout(Duration::from_secs(60));
     for (name, value) in &parts.headers {
         request = request.header(name.as_str(), value.as_bytes());
     }

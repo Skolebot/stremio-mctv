@@ -10,7 +10,6 @@ import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { SelectField, SeasonSelectField } from "../components/select.slint";
 import { SearchBar } from "../components/text_input.slint";
 import { ToggleSwitch } from "../components/toggle.slint";
-import { ContextMenuSurface, ContextMenuOption } from "../components/overlays.slint";
 import { NumberInput } from "../components/number_input.slint";
 
 export struct StreamLink {
@@ -941,68 +940,40 @@ export component DetailsPage inherits Rectangle {
         root.stream-context-open = true;
     }
 
-    // Anchored on window coordinates taken from the row's `absolute-position`,
-    // so it has to span the page to clamp correctly. It also must not be a child
-    // of the drawer's VerticalLayout: an overlay still claims a layout slot
-    // there, which is what left a blank band under the list.
-    if (!root.loading) : ContextMenuSurface {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        z: 100;
-        unit: root.unit;
-        open <=> root.stream-context-open;
-        requested-x: root.stream-context-x;
-        requested-y: root.stream-context-y;
-        menu-width: 22 * root.unit;
-        menu-height: 16 * root.unit;
-        close-requested => { root.stream-context-open = false; }
-
-        VerticalLayout {
-            padding: 0.5 * root.unit;
-            spacing: 0.25 * root.unit;
-
-            ContextMenuOption {
-                unit: root.unit;
-                label: @tr("CTX_PLAY" => "Play");
-                show-icon: true;
-                icon-source: @image-url("../assets/images/icons/play.svg");
-                clicked => {
-                    root.stream-context-open = false;
-                    root.play-stream(root.stream-context-id);
-                }
-            }
-            ContextMenuOption {
-                unit: root.unit;
-                label: @tr("CTX_COPY_STREAM_LINK" => "Copy Stream Link");
-                show-icon: true;
-                icon-source: @image-url("../assets/images/icons/link.svg");
-                clicked => {
-                    root.stream-context-open = false;
-                    root.copy-stream-link(root.stream-context-id);
-                }
-            }
-            ContextMenuOption {
-                unit: root.unit;
-                label: @tr("CTX_COPY_MAGNET_LINK" => "Copy Magnet Link");
-                show-icon: true;
-                icon-source: @image-url("../assets/images/icons/magnet-link.svg");
-                clicked => {
-                    root.stream-context-open = false;
-                    root.copy-magnet-link(root.stream-context-id);
-                }
-            }
-            ContextMenuOption {
-                unit: root.unit;
-                label: @tr("CTX_COPY_VIDEO_DOWNLOAD_LINK" => "Copy video download link");
-                show-icon: true;
-                icon-source: @image-url("../assets/images/icons/download.svg");
-                clicked => {
-                    root.stream-context-open = false;
-                    root.copy-download-link(root.stream-context-id);
-                }
-            }
+    // A source's own menu, where the right button was pressed.
+    if (root.stream-context-open) : TouchArea { z: 100; clicked => { root.stream-context-open = false; } pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { root.stream-context-open = false; } } scroll-event => { return accept; } }
+    if (root.stream-context-open) : MenuPanel {
+        z: 101;
+        u: root.u;
+        width: 196 * u;
+        up: root.stream-context-y + self.height > root.height - 10 * u;
+        from-x: clamp(root.stream-context-x - self.x, 0px, self.width);
+        x: clamp(root.stream-context-x, 10 * u, root.width - self.width - 10 * u);
+        y: self.up ? max(10 * u, root.stream-context-y - self.height) : root.stream-context-y;
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/play.svg");
+            label: @tr("CTX_PLAY" => "Play");
+            clicked => { root.stream-context-open = false; root.play-stream(root.stream-context-id); }
+        }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/download.svg");
+            label: @tr("Download");
+            clicked => { root.stream-context-open = false; root.copy-download-link(root.stream-context-id); }
+        }
+        MenuLine { u: root.u; }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/link.svg");
+            label: @tr("CTX_COPY_STREAM_LINK" => "Copy Link");
+            clicked => { root.stream-context-open = false; root.copy-stream-link(root.stream-context-id); }
+        }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/copy.svg");
+            label: @tr("CTX_COPY_MAGNET_LINK" => "Copy Magnet Link");
+            clicked => { root.stream-context-open = false; root.copy-magnet-link(root.stream-context-id); }
         }
     }
 

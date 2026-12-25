@@ -23,6 +23,30 @@ use stremio_core::{
     },
 };
 
+/// What a download from a title's page is called: "Name", or "Name S1E3 - Episode".
+fn title_of_download(model: &AppModel) -> String {
+    use stremio_core::models::common::Loadable;
+    let details = &model.meta_details;
+    let Some(meta) = details.meta_items.iter().find_map(|item| match &item.content {
+        Some(Loadable::Ready(meta)) => Some(meta),
+        _ => None,
+    }) else {
+        return "Download".to_owned();
+    };
+    let video = details
+        .selected
+        .as_ref()
+        .and_then(|selected| selected.stream_path.as_ref())
+        .and_then(|path| meta.videos.iter().find(|video| video.id == path.id));
+    match video.and_then(|video| Some((video, video.series_info.as_ref()?))) {
+        Some((video, at)) => {
+            let name = format!("{} S{}E{}", meta.preview.name, at.season, at.episode);
+            if video.title.is_empty() { name } else { format!("{name} - {}", video.title) }
+        }
+        None => meta.preview.name.clone(),
+    }
+}
+
 /// Says that something went well, as a small message over the page.
 pub(crate) fn good_news(ui: &MainWindow, words: &str) {
     ui.set_good_news(words.into());
@@ -428,16 +452,11 @@ pub fn setup_ui_callbacks(
                     (
                         model.ctx.profile.settings.clone(),
                         model.streaming_server.base_url.clone(),
-                        model
-                            .meta_details
-                            .selected
-                            .as_ref()
-                            .map(|selected| selected.meta_path.id.clone())
-                            .unwrap_or_else(|| "Stremio download".to_owned()),
+                        title_of_download(&model),
                     )
                 };
 
-                if let Some((selected, stream_name)) = playback_selections.resolve(&selection_id) {
+                if let Some((selected, _)) = playback_selections.resolve(&selection_id) {
                     let sdl = stremio_core::deep_links::StreamDeepLinks::from((
                         &selected.stream,
                         streaming_server_url.as_ref(),
@@ -460,7 +479,7 @@ pub fn setup_ui_callbacks(
                         match download_manager
                             .enqueue(
                                 profile_id.as_str(),
-                                &stream_name,
+                                &title,
                                 &filename,
                                 crate::paths::get().downloads(),
                                 source,
@@ -469,6 +488,9 @@ pub fn setup_ui_callbacks(
                         {
                             Ok(_) => {
                                 crate::downloads::project_active_profile(ui_weak.clone()).await;
+                                let _ = ui_weak.upgrade_in_event_loop(|ui| {
+                                    good_news(&ui, "Downloading. It’s in Downloads.");
+                                });
                             }
                             Err(error) => show_download_error(&ui_weak, error.to_string()),
                         }

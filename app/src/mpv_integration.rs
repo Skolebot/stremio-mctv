@@ -2286,24 +2286,6 @@ impl NativePlaybackBridge {
             }
         });
 
-        ui.on_player_download_subs({
-            let session = self.session.clone();
-            move || {
-                let subtitle_url = lock_session(&session)
-                    .loaded_subtitle_urls
-                    .iter()
-                    .next()
-                    .cloned();
-                let Some(subtitle_url) = subtitle_url else {
-                    tracing::warn!("no downloadable external subtitle is loaded");
-                    return;
-                };
-                if let Err(error) = open::that(&subtitle_url) {
-                    tracing::error!(%error, %subtitle_url, "failed to open subtitle URL");
-                }
-            }
-        });
-
         ui.on_player_open_external_player({
             let session = self.session.clone();
             move || {
@@ -2313,7 +2295,7 @@ impl NativePlaybackBridge {
                     return;
                 };
                 if let Err(error) = open::that(&url) {
-                    tracing::error!(%error, %url, "failed to open stream in an external player");
+                    tracing::error!(%error, "failed to open stream in an external player");
                 }
             }
         });
@@ -2349,20 +2331,6 @@ impl NativePlaybackBridge {
                         },
                     )),
                 });
-            }
-        });
-
-        ui.on_player_download_video({
-            let session = self.session.clone();
-            move || {
-                let url = lock_session(&session).url.clone();
-                let Some(url) = url else {
-                    tracing::warn!("cannot download video before a stream is loaded");
-                    return;
-                };
-                if let Err(error) = open::that(&url) {
-                    tracing::error!(%error, %url, "failed to open video download URL");
-                }
             }
         });
 

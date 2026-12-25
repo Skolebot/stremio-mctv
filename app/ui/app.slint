@@ -11,7 +11,7 @@ import { RadioButton } from "components/radio_button.slint";
 import { NumberInput } from "components/number_input.slint";
 import { StremioTextInput, NativeTextField, SearchBar, SearchField } from "components/text_input.slint";
 import { Slider } from "components/slider.slint";
-import { PopupMenuSurface, ModalDialog, BottomSheet, ContextMenuSurface } from "components/overlays.slint";
+import { PopupMenuSurface, ModalDialog, BottomSheet } from "components/overlays.slint";
 import { OnboardingModal } from "components/onboarding.slint";
 import { EventModal } from "components/event_modal.slint";
 import { ActionsGroup } from "components/action_group.slint";
@@ -1128,6 +1128,7 @@ export component MainWindow inherits Window {
     callback downloads-pause(string);
     callback downloads-resume(string);
     callback downloads-cancel(string);
+    callback downloads-remove(string);
     callback downloads-play(string);
     callback downloads-reveal(string);
     callback downloads-refresh();
@@ -1989,6 +1990,7 @@ export component MainWindow inherits Window {
                         pause(id) => { root.downloads-pause(id); }
                         resume(id) => { root.downloads-resume(id); }
                         cancel(id) => { root.downloads-cancel(id); }
+                        remove(id) => { root.downloads-remove(id); }
                         play(id) => { root.downloads-play(id); }
                         reveal(id) => { root.downloads-reveal(id); }
                         retry => { root.downloads-refresh(); }
@@ -3028,25 +3030,30 @@ export component MainWindow inherits Window {
             }
             if (root.debug-preview-page == 9) {
                 root.downloads-loading = state == "downloads-loading";
-                root.downloads-error = state == "downloads-error" ? "download database operation failed" : "";
+                root.downloads-error = state == "downloads-error" ? "The list of downloads can’t be opened." : "";
                 if (state == "downloads-active") {
                     root.download-items = [
-                        { id: "mock-1", title: "Spider-Man: Far from Home", filename: "Spider-Man_ Far from Home.mp4", destination: "C:/Downloads", status: "2.4 GB / 8.5 GB (14.2 MB/s)", progress: 0.28, can-pause: true, can-resume: false, can-play: false, can-cancel: true, can-delete: false }
+                        { id: "mock-1", title: "The Paper Fox", status: "2.4 GB of 8.5 GB · 7 minutes left", progress: 0.28, running: true, finished: false, can-play: false, subtitles: false },
+                        { id: "mock-2", title: "The Lighthouse Keepers S1E3 - Low Water", status: "Waiting…", progress: 0, running: true, finished: false, can-play: false, subtitles: false },
+                        { id: "mock-3", title: "Winter Parade", status: "4.7 GB", progress: 1, running: false, finished: true, can-play: true, subtitles: false },
                     ];
                 }
                 if (state == "downloads-paused") {
                     root.download-items = [
-                        { id: "mock-1", title: "Spider-Man: Far from Home", filename: "Spider-Man_ Far from Home.mp4", destination: "C:/Downloads", status: "Paused", progress: 0.45, can-pause: false, can-resume: true, can-play: false, can-cancel: true, can-delete: false }
+                        { id: "mock-1", title: "The Paper Fox", status: "Paused · 3.8 GB of 8.5 GB", progress: 0.45, running: false, finished: false, can-play: false, subtitles: false },
+                        { id: "mock-3", title: "Winter Parade", status: "4.7 GB", progress: 1, running: false, finished: true, can-play: true, subtitles: false },
                     ];
                 }
                 if (state == "downloads-completed") {
                     root.download-items = [
-                        { id: "mock-1", title: "Spider-Man: Far from Home", filename: "Spider-Man_ Far from Home.mp4", destination: "C:/Downloads", status: "Completed", progress: 1.0, can-pause: false, can-resume: false, can-play: true, can-cancel: false, can-delete: true }
+                        { id: "mock-3", title: "Winter Parade", status: "4.7 GB", progress: 1, running: false, finished: true, can-play: true, subtitles: false },
+                        { id: "mock-4", title: "Winter Parade", status: "0.1 MB", progress: 1, running: false, finished: true, can-play: false, subtitles: true },
                     ];
                 }
                 if (state == "downloads-cancelled") {
                     root.download-items = [
-                        { id: "mock-1", title: "Spider-Man: Far from Home", filename: "Spider-Man_ Far from Home.mp4", destination: "C:/Downloads", status: "Cancelled", progress: 0.15, can-pause: false, can-resume: true, can-play: false, can-cancel: false, can-delete: true }
+                        { id: "mock-5", title: "The Paper Fox", status: "The link has expired. Choose the source again on the title’s page.", progress: 0.15, running: false, finished: false, can-play: false, subtitles: false },
+                        { id: "mock-6", title: "Nine Doors", status: "The file was moved or deleted.", progress: 1, running: false, finished: true, can-play: false, subtitles: false },
                     ];
                 }
                 if (state == "downloads-empty" || state == "downloads-loading" || state == "downloads-error") {
