@@ -34,7 +34,12 @@ jobs:
         shell: pwsh
         run: |
           $setup = (Get-ChildItem setup/*.exe)[0]; $setup.Name
-          Start-Process -Wait $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          # (Not -Wait: the installer starts the app, and that would be waited for as well.)
+          $p = Start-Process -PassThru $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          $p.WaitForExit(120000); "installer ended with $($p.ExitCode)"
+          Start-Sleep 5; Get-Process stremio-native -ErrorAction SilentlyContinue | Format-Table Id,MainWindowTitle,WorkingSet64
+          Get-Process stremio-native -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-Content "$env:LOCALAPPDATA\stremio-mctv\logs\stremio.log" -Tail 25 -ErrorAction SilentlyContinue
           Get-ChildItem "$env:LOCALAPPDATA\Programs\stremio-mctv" | Format-Table LastWriteTime,Length,Name
           Copy-Item mesa/x64/*.dll "$env:LOCALAPPDATA\Programs\stremio-mctv"
           Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 films.lab"
