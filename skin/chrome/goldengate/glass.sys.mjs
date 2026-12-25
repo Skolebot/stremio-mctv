@@ -20,6 +20,7 @@ const OFTEN = 90; // ms, between pictures for the mirror
 const LATE = 3000; // ms
 const AGAIN = 1000; // ms: at rest, no new picture of the same place sooner than this
 const BLUR = 1.7; // small pixels
+const STEP = 12; // ms: what's this soft needn't follow a fast screen's every picture
 
 export class Glass {
   constructor(window) {
@@ -79,8 +80,9 @@ export class Glass {
   }
 
   drop() {
-    for (const timer of [this.resting, this.soon, this.later]) this.window.clearTimeout(timer);
+    for (const timer of [this.resting, this.soon, this.later, this.following]) this.window.clearTimeout(timer);
     this.soon = null;
+    this.following = null;
     this.picture = null;
     this.mirror = null;
     this.now = null;
@@ -100,8 +102,10 @@ export class Glass {
     if (this.now && now.y != this.now.y) this.up = now.y < this.now.y;
     this.now = { ...now, inner };
     if (now.wide != wide) this.place();
-    if (now.scrolled) log(now.inner ? "a part of a page scrolls by itself" : "a page scrolls");
-    this.paint();
+    if (now.scrolled) {
+      log(now.inner ? "a part of a page scrolls by itself" : "a page scrolls");
+      this.follow();
+    } else this.paint();
     if (!now.scrolled) {
       // A page often only gets its colours after a while.
       this.look();
@@ -134,6 +138,16 @@ export class Glass {
       const p = this.picture;
       if (this.now.y > 0 && !this.mirrored() && !(p && time - p.time < AGAIN && Math.abs(p.y - this.now.y) < 80)) this.take();
     }, REST);
+  }
+
+  follow() {
+    if (this.following) return;
+    const due = STEP - (this.window.performance.now() - (this.painted ?? -1e9));
+    if (due <= 0) return this.paint();
+    this.following = this.window.setTimeout(() => {
+      this.following = null;
+      this.paint();
+    }, due);
   }
 
   mirrored() {
@@ -262,6 +276,7 @@ export class Glass {
 
   paint(surely) {
     if (!this.now) return;
+    this.painted = this.window.performance.now();
     const { ink, sheet, now } = this;
     const colour = this.colour;
     if (!colour) return;
