@@ -59,8 +59,8 @@ export component ProfileManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("New Profile Name");
-        description: @tr("Enter a name for the new local profile.");
+        label: @tr("Name");
+        description: @tr("For a new profile on this PC.");
         NativeTextField {
             unit: root.unit;
             width: 16 * root.unit;
@@ -71,8 +71,8 @@ export component ProfileManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Profile Role");
-        description: @tr("Select whether this profile is Standard or Kids.");
+        label: @tr("Role");
+        description: @tr("Standard, or for children.");
         SelectField {
             width: 16 * root.unit;
             unit: root.unit;
@@ -90,21 +90,21 @@ export component ProfileManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Profile PIN (Optional)");
-        description: @tr("Optional 4-digit PIN for profile access.");
+        label: @tr("PIN");
+        description: @tr("Four numbers to open it with, if you like.");
         NativeTextField {
             unit: root.unit;
             width: 16 * root.unit;
             text <=> root.new-pin;
             input-type: InputType.password;
-            placeholder-text: @tr("Optional PIN");
+            placeholder-text: @tr("No PIN");
         }
     }
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Add Local Profile");
-        description: root.error-message != "" ? root.error-message : @tr("Create a new profile with the options above.");
+        label: @tr("New profile");
+        description: root.error-message != "" ? root.error-message : @tr("With the name, role and PIN above.");
         PillButton {
             width: 16 * root.unit;
             unit: root.unit;

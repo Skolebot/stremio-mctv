@@ -225,6 +225,18 @@ component SideTitle inherits Text {
     vertical-alignment: bottom;
 }
 
+// Who's signed in: their picture, or the first letter of their name.
+export component Portrait inherits Rectangle {
+    in property <image> picture;
+    in property <string> letter: "?";
+    height: self.width;
+    border-radius: self.width / 2;
+    clip: true;
+    background: @linear-gradient(180deg, #a5abb8 0%, #858993 100%);
+    if (root.picture.width == 0) : Text { text: root.letter; color: white; font-family: Tv.font; font-size: root.width / 2; font-weight: 600; }
+    if (root.picture.width > 0) : Image { width: 100%; height: 100%; source: root.picture; image-fit: cover; }
+}
+
 export component TvSidebar inherits Rectangle {
     in property <length> unit: Theme.root-font-size;
     in property <int> active-tab;
@@ -371,16 +383,7 @@ export component TvSidebar inherits Rectangle {
         height: 42 * u;
         border-radius: 10 * u;
         background: account.has-hover ? #ffffff14 : transparent;
-        Rectangle {
-            x: 7 * u;
-            width: 28 * u;
-            height: 28 * u;
-            border-radius: 14 * u;
-            clip: true;
-            background: @linear-gradient(180deg, #a5abb8 0%, #858993 100%);
-            if (root.avatar.width == 0) : Text { text: root.username == "" ? "?" : root.initial; color: white; font-family: Tv.font; font-size: 14 * u; font-weight: 600; }
-            if (root.avatar.width > 0) : Image { width: 100%; height: 100%; source: root.avatar; image-fit: cover; }
-        }
+        Portrait { x: 7 * u; width: 28 * u; picture: root.avatar; letter: root.username == "" ? "?" : root.initial; }
         Text {
             x: 44 * u;
             width: parent.width - 52 * u;

@@ -40,8 +40,8 @@ export component OperationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Backup Application Data");
-        description: @tr("Export an encrypted backup ZIP of settings and library.");
+        label: @tr("Back up settings and library");
+        description: @tr("Makes one encrypted file of both.");
         PillButton {
             width: 16 * root.unit;
             unit: root.unit;
@@ -53,12 +53,12 @@ export component OperationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Restore Backup Archive");
-        description: @tr("Restore local application state from a backup ZIP.");
+        label: @tr("Restore a backup");
+        description: @tr("Brings back what was saved in one.");
         PillButton {
             width: 16 * root.unit;
             unit: root.unit;
-            label: @tr("Apply Restore");
+            label: @tr("Restore");
             outlined: true;
             clicked => { root.apply-restore(root.restore-path, root.passphrase); }
         }
@@ -66,12 +66,12 @@ export component OperationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Network Speed Test");
-        description: @tr("Test connection throughput against Cloudflare speed endpoint.");
+        label: @tr("Connection speed");
+        description: @tr("Downloads a test file from Cloudflare.");
         PillButton {
             width: 16 * root.unit;
             unit: root.unit;
-            label: @tr("Run Speed Test");
+            label: @tr("Test Speed");
             outlined: true;
             clicked => { root.run-speed-test(root.speed-endpoint); }
         }
@@ -79,30 +79,14 @@ export component OperationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("System Diagnostics");
-        description: @tr("Generate redacted diagnostic archive for troubleshooting.");
+        label: @tr("Diagnostics");
+        description: @tr("A file about this app for finding faults, without keys.");
         PillButton {
             width: 16 * root.unit;
             unit: root.unit;
-            label: @tr("Create Diagnostics");
+            label: @tr("Create File");
             outlined: true;
             clicked => { root.create-diagnostics(root.diagnostic-path); }
-        }
-    }
-
-    SettingsOption {
-        unit: root.unit;
-        label: @tr("Navigation Layout");
-        description: @tr("Select navigation interface preset.");
-        SelectField {
-            width: 100%;
-            field-width: 16 * root.unit;
-            unit: root.unit;
-            value: root.layout-preset;
-            options: ["Side Rail", "Top Bar", "Minimal", "Classic Home"];
-            open: root.layout-open;
-            toggle => { root.layout-open = !root.layout-open; }
-            selected(value) => { root.layout-preset = value; root.layout-open = false; }
         }
     }
 

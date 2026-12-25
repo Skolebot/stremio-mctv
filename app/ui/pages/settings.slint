@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { Page, Motion } from "../components/motion.slint";
-import { Tv, TvHeading } from "../components/cinema.slint";
+import { Tv, TvHeading, Portrait } from "../components/cinema.slint";
 import { IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { SettingsOption } from "../components/settings_option.slint";
 import { SelectField } from "../components/select.slint";
@@ -118,8 +118,10 @@ component SettingsSlider inherits Rectangle {
 component SettingsSection inherits VerticalLayout {
     in property <length> unit: 16px;
     in property <string> title;
+    // How much there is of the page beside the list.
+    in property <length> room: 48 * root.unit;
 
-    width: 48 * root.unit;
+    width: min(48 * root.unit, root.room);
     padding-top: 1.6 * root.unit;
     padding-bottom: 1 * root.unit;
     spacing: 0.7 * root.unit;
@@ -234,9 +236,8 @@ export component SettingsPage inherits Page {
     in property <string> user-email: "";
     in property <string> user-id: "";
     in property <image> user-avatar;
-    in property <image> anonymous-avatar;
-    in property <image> default-avatar;
-    in property <bool> has-avatar: false;
+    in property <string> avatar-letter: "?";
+    callback request-login;
     in property <bool> authenticated: false;
     in property <bool> trakt-authenticated: false;
     in-out property <color> subtitles-text-color: #ffffffff;
@@ -394,6 +395,14 @@ export component SettingsPage inherits Page {
     private property <length> operations-pos: operations-sec.y;
     private property <length> shortcuts-pos: shortcuts-sec.y;
 
+    // Chosen in the list: it stays lit, also when the page can't go down that far.
+    private property <bool> picked: false;
+    function go-to(category: int, y: length) {
+        root.picked = true;
+        // (Its title stays clear of the top edge, and the page doesn't go past its end.)
+        scroll.viewport-y = min(0px, max(scroll.visible-height - scroll.viewport-height, 2.4 * root.unit - y));
+        root.active-category = category;
+    }
     function update-active-category(offset: length) {
         if (root.profiles-pos == 0px) {
             return;
@@ -407,25 +416,43 @@ export component SettingsPage inherits Page {
             ((offset < root.shortcuts-pos - 10px) ? 6 : 7))))));
     }
 
+    // A narrow window: a narrower list, and less around the rows.
+    private property <bool> narrow: root.width < 74 * root.unit;
+    private property <length> aside: root.narrow ? 16 * root.unit : 20 * root.unit;
+    private property <length> margin: root.narrow ? 1.5 * root.unit : 3 * root.unit;
+    private property <length> room: root.width - root.aside - 2 * root.margin;
+
+    // The rows fade out under the top edge, where the window's buttons are.
+    Rectangle {
+        private property <length> u: root.unit / 14;
+        x: root.aside;
+        y: 0;
+        z: 5;
+        width: root.width - root.aside;
+        height: 60 * u;
+        opacity: clamp(-scroll.viewport-y / (40 * u), 0, 1);
+        background: @linear-gradient(180deg, Tv.page.with-alpha(0.97) 0%, Tv.page.with-alpha(0.86) 45%, Tv.page.with-alpha(0.4) 74%, Tv.page.with-alpha(0) 100%);
+    }
+
     HorizontalLayout {
         spacing: 0px;
 
         VerticalLayout {
-            width: 20 * root.unit;
+            width: root.aside;
             padding-top: 3 * root.unit;
             padding-bottom: 3 * root.unit;
             padding-left: 1.5 * root.unit;
             padding-right: 1.5 * root.unit;
             spacing: 0.5 * root.unit;
 
-            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_GENERAL" => "General"); selected: root.active-category == 0; clicked => { scroll.viewport-y = 0px; root.active-category = 0; } }
-            SettingsTab { unit: root.unit; label: @tr("PROFILES_TITLE" => "Account & Profiles"); selected: root.active-category == 1; clicked => { scroll.viewport-y = -profiles-sec.y; root.active-category = 1; } }
-            SettingsTab { unit: root.unit; label: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons"); selected: root.active-category == 2; clicked => { scroll.viewport-y = -integrations-sec.y; root.active-category = 2; } }
-            SettingsTab { unit: root.unit; label: @tr("INTERFACE" => "Interface"); selected: root.active-category == 3; clicked => { scroll.viewport-y = -interface-sec.y; root.active-category = 3; } }
-            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_PLAYER" => "Player"); selected: root.active-category == 4; clicked => { scroll.viewport-y = -player-sec.y; root.active-category = 4; } }
-            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_STREAMING" => "Streaming"); selected: root.active-category == 5; clicked => { scroll.viewport-y = -streaming-sec.y; root.active-category = 5; } }
-            SettingsTab { unit: root.unit; label: @tr("OPERATIONS_TITLE" => "Backup & Diagnostics"); selected: root.active-category == 6; clicked => { scroll.viewport-y = -operations-sec.y; root.active-category = 6; } }
-            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts"); selected: root.active-category == 7; clicked => { scroll.viewport-y = -shortcuts-sec.y; root.active-category = 7; } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_GENERAL" => "General"); selected: root.active-category == 0; clicked => { root.go-to(0, 0px); } }
+            SettingsTab { unit: root.unit; label: @tr("PROFILES_TITLE" => "Account & Profiles"); selected: root.active-category == 1; clicked => { root.go-to(1, profiles-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons"); selected: root.active-category == 2; clicked => { root.go-to(2, integrations-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("INTERFACE" => "Interface"); selected: root.active-category == 3; clicked => { root.go-to(3, interface-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_PLAYER" => "Player"); selected: root.active-category == 4; clicked => { root.go-to(4, player-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_STREAMING" => "Streaming"); selected: root.active-category == 5; clicked => { root.go-to(5, streaming-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("OPERATIONS_TITLE" => "Backup & Diagnostics"); selected: root.active-category == 6; clicked => { root.go-to(6, operations-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts"); selected: root.active-category == 7; clicked => { root.go-to(7, shortcuts-sec.y); } }
             Rectangle { vertical-stretch: 1; }
             VerticalLayout {
                 spacing: 0.5 * root.unit;
@@ -466,18 +493,19 @@ export component SettingsPage inherits Page {
 
         scroll := ScrollView {
             horizontal-stretch: 1;
-            scrolled => {
-                root.update-active-category(-self.viewport-y);
-            }
+            // (Its way there is animated: the list follows all of it, not only the first step.)
+            scrolled => { root.picked = false; }
+            changed viewport-y => { if (!root.picked) { root.update-active-category(-self.viewport-y + 0.2 * self.height); } }
 
             VerticalLayout {
-                padding-left: 3 * root.unit;
-                padding-right: 3 * root.unit;
+                padding-left: root.margin;
+                padding-right: root.margin;
                 spacing: 0px;
                 alignment: start;
 
                 general-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("SETTINGS_NAV_GENERAL" => "General");
 
                     Rectangle {
@@ -490,22 +518,9 @@ export component SettingsPage inherits Page {
                             padding-right: root.unit;
                             spacing: root.unit;
 
-                            Rectangle {
-                                width: 3.4 * root.unit;
-                                height: 3.4 * root.unit;
-                                y: 1 * root.unit;
-                                border-radius: self.width / 2;
-                                background: Theme.overlay;
-                                clip: true;
-
-                                Image {
-                                    width: parent.width;
-                                    height: parent.height;
-                                    source: root.authenticated
-                                        ? (root.has-avatar ? root.user-avatar : root.default-avatar)
-                                        : root.anonymous-avatar;
-                                    image-fit: cover;
-                                }
+                            VerticalLayout {
+                                alignment: center;
+                                Portrait { width: 3.4 * root.unit; picture: root.user-avatar; letter: root.avatar-letter; }
                             }
 
                             VerticalLayout {
@@ -535,7 +550,7 @@ export component SettingsPage inherits Page {
                                         if (root.authenticated) {
                                             root.logout();
                                         } else {
-                                            root.open-external-url("https://web.stremio.com/#/intro");
+                                            root.request-login();
                                         }
                                     }
                                 }
@@ -555,7 +570,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_TRAKT" => "Trakt Scrobbling");
+                        label: @tr("SETTINGS_TRAKT" => "Trakt scrobbling");
                         PillButton {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -572,7 +587,7 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("Application updates") + " · v" + root.application-version;
                         description: root.update-state == 1
-                            ? @tr("Checking GitHub for updates…")
+                            ? @tr("Looking for updates…")
                             : (root.update-state == 2
                                 ? @tr("Version {} is available.", root.update-version)
                                 : (root.update-state == 3
@@ -586,8 +601,8 @@ export component SettingsPage inherits Page {
                             label: root.update-action-kind == 1
                                 ? @tr("Checking…")
                                 : (root.update-action-kind == 2
-                                    ? @tr("View update")
-                                    : (root.update-action-kind == 3 ? @tr("Check again") : @tr("Check now")));
+                                    ? @tr("View Update")
+                                    : (root.update-action-kind == 3 ? @tr("Check Again") : @tr("Check Now")));
                             outlined: true;
                             enabled: root.update-action-enabled;
                             clicked => { root.update-action(); }
@@ -619,12 +634,12 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("STREMIO_TV_SEARCH_HISTORY_CLEAR" => "Clear Search History");
-                        description: @tr("Delete all recent search queries stored locally.");
+                        label: @tr("STREMIO_TV_SEARCH_HISTORY_CLEAR" => "Search history");
+                        description: @tr("What you searched for is kept on this PC only.");
                         PillButton {
                             width: 16 * root.unit;
                             unit: root.unit;
-                            label: @tr("CLEAR_HISTORY" => "Clear history");
+                            label: @tr("CLEAR_HISTORY" => "Clear History");
                             outlined: true;
                             clicked => { root.clear-search-history(); }
                         }
@@ -632,31 +647,31 @@ export component SettingsPage inherits Page {
 
                     SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_REQ_EXPORT" => "Request data export");
+                        label: @tr("SETTINGS_REQ_EXPORT" => "Request Data Export");
                         clicked => { root.export-data(); }
                     }
                     if (root.authenticated) : SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBSCRIBE_CALENDAR" => "Subscribe to calendar");
+                        label: @tr("SETTINGS_SUBSCRIBE_CALENDAR" => "Subscribe to Calendar");
                         clicked => {
                             root.open-external-url("https://www.strem.io/calendar/" + root.user-id + ".ics");
                         }
                     }
                     if (root.authenticated) : SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_CHANGE_PASSWORD" => "Change password");
+                        label: @tr("SETTINGS_CHANGE_PASSWORD" => "Change Password");
                         clicked => {
                             root.open-external-url("https://www.strem.io/reset-password/" + root.user-email);
                         }
                     }
                     SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUPPORT" => "Contact support");
+                        label: @tr("SETTINGS_SUPPORT" => "Contact Support");
                         clicked => { root.open-external-url("https://stremio.zendesk.com/hc/en-us"); }
                     }
                     SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SOURCE_CODE" => "Source code");
+                        label: @tr("SETTINGS_SOURCE_CODE" => "Source Code");
                         clicked => { root.open-external-url("https://github.com/stremio/stremio-native"); }
                     }
                     SettingsLink {
@@ -671,13 +686,14 @@ export component SettingsPage inherits Page {
                     }
                     SettingsLink {
                         unit: root.unit;
-                        label: @tr("SETTINGS_ACC_DELETE" => "Request account deletion");
+                        label: @tr("SETTINGS_ACC_DELETE" => "Request Account Deletion");
                         clicked => { root.open-external-url("https://stremio.zendesk.com/hc/en-us/articles/360021428911-How-to-delete-my-account"); }
                     }
                 }
 
                 profiles-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("PROFILES_TITLE" => "Account & Profiles");
                     ProfileManager {
                         width: 100%;
@@ -693,6 +709,7 @@ export component SettingsPage inherits Page {
 
                 integrations-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons");
                     IntegrationsManager {
                         width: 100%;
@@ -708,10 +725,11 @@ export component SettingsPage inherits Page {
 
                 interface-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("INTERFACE" => "Interface");
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_UI_LANGUAGE" => "UI Language");
+                        label: @tr("SETTINGS_UI_LANGUAGE" => "Language");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -729,23 +747,23 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_GAMEPAD" => "Enable gamepad support");
+                        label: @tr("SETTINGS_GAMEPAD" => "Gamepad support");
                         ToggleSwitch { unit: root.unit; checked: root.gamepad-support; toggled => { root.change-gamepad-support(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_BLUR_UNWATCHED_IMAGE" => "Blur unwatched episodes image");
+                        label: @tr("SETTINGS_BLUR_UNWATCHED_IMAGE" => "Blur pictures of unwatched episodes");
                         ToggleSwitch { unit: root.unit; checked: root.hide-spoilers; toggled => { root.change-hide-spoilers(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_QUIT_ON_CLOSE" => "Quit on close");
+                        label: @tr("SETTINGS_QUIT_ON_CLOSE" => "Quit when the window is closed");
                         ToggleSwitch { unit: root.unit; checked: root.quit-on-close; toggled => { root.change-quit-on-close(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Theme Customization & Colors");
-                        description: @tr("Customize UI colors, theme presets, and component styles.");
+                        label: @tr("Theme and colors");
+                        description: @tr("Choose a theme, or your own colors.");
                         PillButton {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -756,19 +774,20 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_FULLSCREEN_EXIT" => "Escape key exit full screen");
+                        label: @tr("SETTINGS_FULLSCREEN_EXIT" => "Escape key exits full screen");
                         ToggleSwitch { unit: root.unit; checked: root.esc-exit-fullscreen; toggled => { root.change-esc-exit-fullscreen(self.checked); } }
                     }
                 }
 
                 player-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("SETTINGS_NAV_PLAYER" => "Player");
 
                     // Subtitles Settings
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_LANGUAGE" => "Default Subtitles Language");
+                        label: @tr("SETTINGS_SUBTITLES_LANGUAGE" => "Subtitle language");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -786,12 +805,12 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_AUTO_SELECT" => "Automatic subtitles selection");
+                        label: @tr("SETTINGS_SUBTITLES_AUTO_SELECT" => "Choose subtitles automatically");
                         ToggleSwitch { unit: root.unit; checked: root.subtitles-auto-select; toggled => { root.change-subtitles-auto-select(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_FONT" => "Subtitles font");
+                        label: @tr("SETTINGS_SUBTITLES_FONT" => "Subtitle font");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -809,7 +828,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_SIZE" => "Default Subtitles Size");
+                        label: @tr("SETTINGS_SUBTITLES_SIZE" => "Subtitle size");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -832,7 +851,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_COLOR" => "Subtitles color");
+                        label: @tr("SETTINGS_SUBTITLES_COLOR" => "Subtitle color");
                         ColorInput {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -847,7 +866,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_COLOR_BACKGROUND" => "Subtitles background color");
+                        label: @tr("SETTINGS_SUBTITLES_COLOR_BACKGROUND" => "Subtitle background color");
                         ColorInput {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -862,7 +881,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SUBTITLES_COLOR_OUTLINE" => "Subtitles outline color");
+                        label: @tr("SETTINGS_SUBTITLES_COLOR_OUTLINE" => "Subtitle outline color");
                         ColorInput {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -877,7 +896,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("PLAYER_SUBTITLES_VERTICAL_POSITION" => "Vertical Position");
+                        label: @tr("PLAYER_SUBTITLES_VERTICAL_POSITION" => "Subtitle height");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -895,7 +914,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_DEFAULT_AUDIO_TRACK" => "Default Audio Track");
+                        label: @tr("SETTINGS_DEFAULT_AUDIO_TRACK" => "Audio language");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -913,7 +932,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Spatial Audio Mode");
+                        label: @tr("Spatial audio");
                         description: root.spatial-audio-status;
                         SelectField {
                             width: 16 * root.unit;
@@ -1330,7 +1349,7 @@ export component SettingsPage inherits Page {
                     // Advanced Settings
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("AUTO_PLAY" => "Auto-Play Next Episode");
+                        label: @tr("AUTO_PLAY" => "Play the next episode automatically");
                         ToggleSwitch { unit: root.unit; checked: root.binge-watching; toggled => { root.change-binge-watching(self.checked); } }
                     }
                     SettingsOption {
@@ -1340,7 +1359,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SEEK_KEY" => "Arrow keys seek time");
+                        label: @tr("SETTINGS_SEEK_KEY" => "Arrow keys skip");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -1358,7 +1377,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_SEEK_KEY_SHIFT" => "Arrow keys seek time when Shift key is held");
+                        label: @tr("SETTINGS_SEEK_KEY_SHIFT" => "Arrow keys with Shift skip");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -1376,7 +1395,7 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_NEXT_VIDEO_POPUP_DURATION" => "Next video popup duration");
+                        label: @tr("SETTINGS_NEXT_VIDEO_POPUP_DURATION" => "Show Up Next before the end");
                         SelectField {
                             width: 16 * root.unit;
                             unit: root.unit;
@@ -1412,12 +1431,12 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_PAUSE_MINIMIZED" => "Pause playback when minimized");
+                        label: @tr("SETTINGS_PAUSE_MINIMIZED" => "Pause when minimized");
                         ToggleSwitch { unit: root.unit; checked: root.pause-on-minimize; toggled => { root.change-pause-on-minimize(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("SETTINGS_ASS_SUBTITLES_STYLING" => "Style ASS subtitles");
+                        label: @tr("SETTINGS_ASS_SUBTITLES_STYLING" => "Keep the style of ASS subtitles");
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.ass-subtitles-styling;
@@ -1427,7 +1446,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_HWDEC" => "Hardware-accelerated decoding");
-                        description: @tr("Use the GPU for video decoding. A restart may be required.");
+                        description: @tr("Your graphics card unpacks the film. May need a restart.");
                         ToggleSwitch {
                             unit: root.unit;
                             checked: root.hardware-acceleration;
@@ -1436,8 +1455,8 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Timeline thumbnail previews");
-                        description: @tr("Keeps a lightweight paused decoder ready while a video is open.")
+                        label: @tr("Pictures over the timeline");
+                        description: @tr("Shows the film where the pointer is.")
                             + " " + root.thumbnail-preview-status;
                         ToggleSwitch {
                             unit: root.unit;
@@ -1450,39 +1469,40 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: "TheIntroDB API Key";
-                        description: @tr("Optional API Key for TheIntroDB Premium.");
+                        label: "TheIntroDB API key";
+                        description: @tr("Only needed with TheIntroDB Premium.");
                         SavedField {
                             unit: root.unit;
                             text: root.tidb-api-key;
-                            placeholder-text: @tr("Leave empty for free tier");
+                            placeholder-text: @tr("Leave empty");
                             save(value) => { root.change-tidb-api-key(value); }
                         }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Show Skip Intro Button");
+                        label: @tr("Show Skip Intro");
                         ToggleSwitch { unit: root.unit; checked: root.tidb-show-intro; toggled => { root.change-tidb-show-intro(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Show Skip Recap Button");
+                        label: @tr("Show Skip Recap");
                         ToggleSwitch { unit: root.unit; checked: root.tidb-show-recap; toggled => { root.change-tidb-show-recap(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Show Skip Credits Button");
+                        label: @tr("Show Skip Credits");
                         ToggleSwitch { unit: root.unit; checked: root.tidb-show-credits; toggled => { root.change-tidb-show-credits(self.checked); } }
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Show Skip Preview Button");
+                        label: @tr("Show Skip Preview");
                         ToggleSwitch { unit: root.unit; checked: root.tidb-show-preview; toggled => { root.change-tidb-show-preview(self.checked); } }
                     }
                 }
 
                 streaming-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("SETTINGS_NAV_STREAMING" => "Streaming");
                     SettingsOption {
                         unit: root.unit;
@@ -1523,12 +1543,12 @@ export component SettingsPage inherits Page {
                             }
                         }
                     }
-                    SettingsOption { unit: root.unit; label: @tr("Enable DHT"); ToggleSwitch { unit: root.unit; checked: root.streaming-dht; toggled => { root.change-dht-enabled(self.checked); } } }
-                    SettingsOption { unit: root.unit; label: @tr("Enable peer exchange"); ToggleSwitch { unit: root.unit; checked: root.streaming-pex; toggled => { root.change-pex-enabled(self.checked); } } }
-                    SettingsOption { unit: root.unit; label: @tr("Enable local peer discovery"); ToggleSwitch { unit: root.unit; checked: root.streaming-lsd; toggled => { root.change-lsd-enabled(self.checked); } } }
+                    SettingsOption { unit: root.unit; label: @tr("DHT"); ToggleSwitch { unit: root.unit; checked: root.streaming-dht; toggled => { root.change-dht-enabled(self.checked); } } }
+                    SettingsOption { unit: root.unit; label: @tr("Peer exchange"); ToggleSwitch { unit: root.unit; checked: root.streaming-pex; toggled => { root.change-pex-enabled(self.checked); } } }
+                    SettingsOption { unit: root.unit; label: @tr("Local peer discovery"); ToggleSwitch { unit: root.unit; checked: root.streaming-lsd; toggled => { root.change-lsd-enabled(self.checked); } } }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Enable torrent seeding");
+                        label: @tr("Torrent seeding");
                         description: @tr("Upload downloaded pieces while streaming.");
                         ToggleSwitch { unit: root.unit; checked: root.streaming-seeding; toggled => { root.change-seeding-enabled(self.checked); } }
                     }
@@ -1536,6 +1556,7 @@ export component SettingsPage inherits Page {
 
                 operations-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("OPERATIONS_TITLE" => "Backup & Diagnostics");
                     OperationsManager {
                         width: 100%;
@@ -1564,6 +1585,7 @@ export component SettingsPage inherits Page {
 
                 shortcuts-sec := SettingsSection {
                     unit: root.unit;
+                    room: root.room;
                     title: @tr("SETTINGS_NAV_SHORTCUTS" => "Shortcuts");
                     if (root.hotkey-items.length > 0) : HotkeyEditor {
                         width: 100%;
@@ -1582,7 +1604,7 @@ export component SettingsPage inherits Page {
                             { label: @tr("SETTINGS_SHORTCUT_NAVIGATE_MENUS" => "Navigate Between Menus"), value: "1 – 6" },
                             { label: @tr("SETTINGS_SHORTCUT_GO_TO_SEARCH" => "Go to Search"), value: "Ctrl + F" },
                             { label: @tr("SETTINGS_SHORTCUT_NAVIGATE_HISTORY" => "Navigate History"), value: "Backspace" },
-                            { label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Toggle Fullscreen"), value: "F" },
+                            { label: @tr("SETTINGS_SHORTCUT_FULLSCREEN" => "Full Screen"), value: "F" },
                             { label: @tr("SETTINGS_SHORTCUT_SHORTCUTS" => "Show Shortcuts"), value: "Ctrl + /" },
                             { label: @tr("GAMEPAD_ACTION_GUIDE" => "Gamepad Guide"), value: "Ctrl + G" },
                         ] : SettingsOption {
@@ -1597,16 +1619,16 @@ export component SettingsPage inherits Page {
                         // ── Player group ──
                         Text { x: root.unit; height: 2.6 * root.unit; vertical-alignment: bottom; text: @tr("Player"); color: Tv.second; font-size: 11.5 / 14 * root.unit; font-weight: 600; }
                         for shortcut in [
-                            { label: @tr("SETTINGS_SHORTCUT_PLAY_PAUSE" => "Play / Pause"), value: "Space" },
+                            { label: @tr("SETTINGS_SHORTCUT_PLAY_PAUSE" => "Play, Pause"), value: "Space" },
                             { label: @tr("SETTINGS_SHORTCUT_SEEK_FORWARD" => "Seek Forward"), value: "→" },
                             { label: @tr("SETTINGS_SHORTCUT_SEEK_BACKWARD" => "Seek Backward"), value: "←" },
-                            { label: @tr("SETTINGS_SHORTCUT_VOLUME" => "Adjust Volume"), value: "↑  ↓" },
-                            { label: @tr("SETTINGS_SHORTCUT_MUTE" => "Toggle Mute"), value: "M" },
-                            { label: @tr("SETTINGS_SHORTCUT_SUBTITLES_SIZE" => "Adjust Subtitles Size"), value: "−  =" },
-                            { label: @tr("SETTINGS_SHORTCUT_SUBTITLES_DELAY" => "Adjust Subtitles Delay"), value: "G  H" },
-                            { label: @tr("SETTINGS_SHORTCUT_PLAYBACK_SPEED" => "Adjust Playback Speed"), value: "[  ]" },
+                            { label: @tr("SETTINGS_SHORTCUT_VOLUME" => "Volume"), value: "↑  ↓" },
+                            { label: @tr("SETTINGS_SHORTCUT_MUTE" => "Mute"), value: "M" },
+                            { label: @tr("SETTINGS_SHORTCUT_SUBTITLES_SIZE" => "Subtitle Size"), value: "−  =" },
+                            { label: @tr("SETTINGS_SHORTCUT_SUBTITLES_DELAY" => "Subtitle Delay"), value: "G  H" },
+                            { label: @tr("SETTINGS_SHORTCUT_PLAYBACK_SPEED" => "Playback Speed"), value: "[  ]" },
                             { label: @tr("SETTINGS_SHORTCUT_PLAY_NEXT" => "Play Next"), value: "Shift + N" },
-                            { label: @tr("SETTINGS_SHORTCUT_EXIT_BACK" => "Exit Fullscreen / Go Back"), value: "Esc" },
+                            { label: @tr("SETTINGS_SHORTCUT_EXIT_BACK" => "Exit Full Screen, Go Back"), value: "Esc" },
                         ] : SettingsOption {
                             unit: root.unit;
                             label: shortcut.label;
@@ -1619,12 +1641,12 @@ export component SettingsPage inherits Page {
                         // ── Player Menus group ──
                         Text { x: root.unit; height: 2.6 * root.unit; vertical-alignment: bottom; text: @tr("Player Menus"); color: Tv.second; font-size: 11.5 / 14 * root.unit; font-weight: 600; }
                         for shortcut in [
-                            { label: @tr("SETTINGS_SHORTCUT_TOGGLE_SUBTITLES" => "Toggle Subtitles"), value: "C" },
-                            { label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Toggle Subtitles Menu"), value: "S" },
-                            { label: @tr("SETTINGS_SHORTCUT_MENU_AUDIO" => "Toggle Audio Menu"), value: "A" },
-                            { label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Toggle Info Menu"), value: "I" },
-                            { label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Toggle Playback Speed Menu"), value: "R" },
-                            { label: @tr("SETTINGS_SHORTCUT_MENU_STATISTICS" => "Toggle Statistics Menu"), value: "D" },
+                            { label: @tr("SETTINGS_SHORTCUT_TOGGLE_SUBTITLES" => "Subtitles On, Off"), value: "C" },
+                            { label: @tr("SETTINGS_SHORTCUT_MENU_SUBTITLES" => "Subtitles"), value: "S" },
+                            { label: @tr("SETTINGS_SHORTCUT_MENU_AUDIO" => "Audio"), value: "A" },
+                            { label: @tr("SETTINGS_SHORTCUT_MENU_INFO" => "Info"), value: "I" },
+                            { label: @tr("SETTINGS_SHORTCUT_MENU_PLAYBACK_SPEED" => "Playback Speed"), value: "R" },
+                            { label: @tr("SETTINGS_SHORTCUT_MENU_STATISTICS" => "Statistics"), value: "D" },
                         ] : SettingsOption {
                             unit: root.unit;
                             label: shortcut.label;
@@ -1643,7 +1665,7 @@ export component SettingsPage inherits Page {
         unit: root.unit;
         open: root.color-dialog-open;
         background: transparent;
-        title: @tr("Choose color");
+        title: @tr("Choose a Color");
         dialog-width: 32 * root.unit;
         dialog-height: 34 * root.unit;
         actions: [

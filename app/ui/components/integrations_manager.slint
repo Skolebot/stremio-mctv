@@ -37,8 +37,8 @@ export component IntegrationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Add Integration");
-        description: @tr("Select Debrid, metadata, or notification provider.");
+        label: @tr("Add an integration");
+        description: @tr("Debrid services, film facts and notifications.");
         SelectField {
             width: 100%;
             field-width: 16 * root.unit;
@@ -60,8 +60,8 @@ export component IntegrationsManager inherits VerticalLayout {
 
     if (root.provider == "Webhook") : SettingsOption {
         unit: root.unit;
-        label: @tr("Webhook Endpoint URL");
-        description: @tr("URL endpoint to receive HTTP webhook payloads.");
+        label: @tr("Webhook address");
+        description: @tr("Where the messages are sent.");
         NativeTextField {
             unit: root.unit;
             width: 16 * root.unit;
@@ -72,8 +72,8 @@ export component IntegrationsManager inherits VerticalLayout {
 
     if (root.provider == "Telegram") : SettingsOption {
         unit: root.unit;
-        label: @tr("Telegram Chat ID");
-        description: @tr("Target chat or channel ID for notifications.");
+        label: @tr("Telegram chat ID");
+        description: @tr("The chat or channel that gets them.");
         NativeTextField {
             unit: root.unit;
             width: 16 * root.unit;
@@ -84,8 +84,8 @@ export component IntegrationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: root.provider == "Telegram" ? @tr("Bot Token") : (root.provider == "Webhook" ? @tr("Secret Token (Optional)") : @tr("API Key or Secret Token"));
-        description: @tr("Provider credentials stored securely in OS vault.");
+        label: root.provider == "Telegram" ? @tr("Bot token") : (root.provider == "Webhook" ? @tr("Secret token (optional)") : @tr("API key"));
+        description: @tr("Kept in Windows’ own password vault.");
         HorizontalLayout {
             width: 16 * root.unit;
             spacing: root.unit * 0.5;
@@ -108,12 +108,12 @@ export component IntegrationsManager inherits VerticalLayout {
 
     SettingsOption {
         unit: root.unit;
-        label: @tr("Connect Provider");
-        description: root.status != "" ? root.status : @tr("Authenticate and verify integration credentials.");
+        label: @tr("Connect");
+        description: root.status != "" ? root.status : @tr("Checks that it works, then keeps it.");
         PillButton {
             width: 16 * root.unit;
             unit: root.unit;
-            label: @tr("Connect and test");
+            label: @tr("Connect and Test");
             outlined: true;
             enabled: root.secret != "" || (root.provider == "Webhook" && root.endpoint != "");
             clicked => {
