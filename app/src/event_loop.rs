@@ -1001,6 +1001,11 @@ pub fn start_event_loop(
                                         &ui_weak_for_sync,
                                         stream_selection_views,
                                     );
+                                    crate::callbacks::mark_playing_source(
+                                        &ui,
+                                        &runtime_for_sync,
+                                        &playback_selections_for_sync,
+                                    );
                                     schedule_debrid_annotations(
                                         runtime_for_sync.clone(),
                                         playback_selections_for_sync.clone(),

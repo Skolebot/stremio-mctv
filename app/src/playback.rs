@@ -456,6 +456,18 @@ impl PlaybackSelections {
     }
 
     /// Resolves an opaque UI ID back to the full core selection and label.
+    /// Which of the listed sources this one is.
+    pub fn find(&self, stream: &Stream) -> Option<String> {
+        self.entries
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+            .find(|(_, entry)| {
+                entry.selected.stream_request.is_some() && entry.selected.stream.source == stream.source
+            })
+            .map(|(id, _)| id.clone())
+    }
+
     pub fn resolve(&self, id: &str) -> Option<(Selected, String)> {
         let entries = match self.entries.read() {
             Ok(entries) => entries,

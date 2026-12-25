@@ -4358,9 +4358,8 @@ fn apply_state_to_ui(
             .map(|track| {
                 track
                     .title
-                    .as_deref()
-                    .or(track.codec.as_deref())
-                    .unwrap_or("Audio track")
+                    .clone()
+                    .unwrap_or_else(|| format_name(track.codec.as_deref()))
             })
             .map(SharedString::from)
             .collect::<Vec<_>>();
@@ -4497,13 +4496,13 @@ fn apply_state_to_ui(
     }
 
     if previous.is_none_or(|previous| previous.video_format != state.video_format) {
-        ui.set_player_video_format(state.video_format.as_deref().unwrap_or_default().into());
+        ui.set_player_video_format(format_name(state.video_format.as_deref()).into());
     }
     if previous.is_none_or(|previous| previous.audio_format != state.audio_format) {
-        ui.set_player_audio_format(state.audio_format.as_deref().unwrap_or_default().into());
+        ui.set_player_audio_format(format_name(state.audio_format.as_deref()).into());
     }
     if previous.is_none_or(|previous| previous.file_format != state.file_format) {
-        ui.set_player_file_format(state.file_format.as_deref().unwrap_or_default().into());
+        ui.set_player_file_format(format_name(state.file_format.as_deref()).into());
     }
     if previous.is_none_or(|previous| previous.hardware_decoder != state.hardware_decoder) {
         ui.set_player_hwdec(state.hardware_decoder.as_deref().unwrap_or_default().into());
@@ -5056,6 +5055,40 @@ fn track_label<'a>(
         .or(language.as_deref())
         .or(codec.as_deref())
         .unwrap_or("Unknown track")
+}
+
+/// mpv's name for a format, as people write it: "hevc" is HEVC, "eac3" Dolby Digital Plus.
+fn format_name(raw: Option<&str>) -> String {
+    let raw = raw.unwrap_or_default();
+    let first = raw.split([',', ' ']).next().unwrap_or_default().to_ascii_lowercase();
+    match first.as_str() {
+        "h264" | "avc" => "H.264",
+        "hevc" | "h265" => "HEVC",
+        "av1" => "AV1",
+        "vp8" => "VP8",
+        "vp9" => "VP9",
+        "vc1" => "VC-1",
+        "mpeg2video" => "MPEG-2",
+        "mpeg4" => "MPEG-4",
+        "aac" => "AAC",
+        "ac3" => "Dolby Digital",
+        "eac3" => "Dolby Digital Plus",
+        "truehd" => "Dolby TrueHD",
+        "dts" | "dca" => "DTS",
+        "flac" => "FLAC",
+        "opus" => "Opus",
+        "vorbis" => "Vorbis",
+        "mp3" => "MP3",
+        "matroska" | "mkv" => "MKV",
+        "mov" | "mp4" => "MP4",
+        "mpegts" => "MPEG-TS",
+        "avi" => "AVI",
+        "webm" => "WebM",
+        "hls" => "HLS",
+        other if other.starts_with("pcm") => "PCM",
+        _ => raw,
+    }
+    .to_owned()
 }
 
 /// stremio-web treats a subtitle label as usable only when it is non-empty and

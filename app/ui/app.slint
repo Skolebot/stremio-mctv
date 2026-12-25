@@ -726,6 +726,10 @@ export component MainWindow inherits Window {
     in-out property <string> player-line: "";
     in-out property <bool> player-of-title: false;
     in-out property <string> player-stream-name: "";
+    // Which source is on, and for which episode that was found; the list opens: look again.
+    in-out property <string> player-source-id: "";
+    in-out property <string> player-source-of: "";
+    callback player-sources-wanted();
     in-out property <image> player-poster-image;
     in-out property <image> player-video-frame;
     in-out property <bool> player-has-video-frame: false;
@@ -2267,7 +2271,10 @@ export component MainWindow inherits Window {
             item-title: player-title;
             heading: root.player-heading;
             line: root.player-line;
-            stream-name: player-stream-name;
+            source-id: root.player-source-of == root.player-active-video-id ? root.player-source-id : "";
+            has-sources: root.player-of-title;
+            sources-fit: !root.player-is-series || root.stream-links-for == root.player-active-video-id;
+            sources-wanted => { root.player-sources-wanted(); }
             // Until the film is there: its wide picture, if there is one.
             poster-image: root.player-of-title && root.detail-background.width > 0 ? root.detail-background : player-poster-image;
             video-frame: player-video-frame;

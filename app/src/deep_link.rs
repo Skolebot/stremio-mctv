@@ -512,6 +512,7 @@ fn open_player(
     ui.set_player_video_frame(Default::default());
     ui.set_player_has_video_frame(false);
     ui.set_player_stream_name(stream_name.into());
+    ui.set_player_source_id("".into());
     ui.set_player_error("".into());
     ui.set_player_loading(true);
     ui.set_player_buffering(false);

@@ -29,6 +29,27 @@ pub(crate) fn good_news(ui: &MainWindow, words: &str) {
     ui.set_notice(words.into());
 }
 
+/// Marks the source that's on in the player's list, when it wasn't picked from it.
+pub(crate) fn mark_playing_source(
+    ui: &MainWindow,
+    runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
+    playback_selections: &PlaybackSelections,
+) {
+    let episode = ui.get_player_active_video_id();
+    if !ui.get_show_player()
+        || (ui.get_player_source_of() == episode && !ui.get_player_source_id().is_empty())
+    {
+        return;
+    }
+    let playing = runtime
+        .model()
+        .ok()
+        .and_then(|model| Some(model.player.selected.as_ref()?.stream.clone()));
+    let found = playing.and_then(|stream| playback_selections.find(&stream));
+    ui.set_player_source_id(found.unwrap_or_default().into());
+    ui.set_player_source_of(episode);
+}
+
 pub fn setup_ui_callbacks(
     ui: &MainWindow,
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
@@ -182,6 +203,7 @@ pub fn setup_ui_callbacks(
                         ui.set_player_line(line.into());
                         ui.set_player_of_title(true);
                         ui.set_player_stream_name(stream_name.into());
+                        ui.set_player_source_id(selection_id.clone());
                         ui.set_player_poster_image(ui.get_detail_poster());
                         ui.set_player_video_frame(slint::Image::default());
                         ui.set_player_has_video_frame(false);
@@ -210,6 +232,7 @@ pub fn setup_ui_callbacks(
                             ui.set_player_active_video_id("".into());
                             ui.set_player_active_episode_idx(0);
                         }
+                        ui.set_player_source_of(ui.get_player_active_video_id());
                         ui.set_player_has_next_episode(false);
                         ui.invoke_close_player_menus();
                         ui.invoke_focus_app_shortcuts();
@@ -221,6 +244,33 @@ pub fn setup_ui_callbacks(
                     });
                 });
             });
+        }
+    });
+
+    ui.on_player_sources_wanted({
+        let ui_weak = ui.as_weak();
+        let runtime = runtime.clone();
+        let playback_selections = playback_selections.clone();
+        move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            // The page behind lists the sources of the episode it was left with:
+            // since then the next ones may have come on by themselves.
+            let playing = runtime.model().ok().and_then(|model| {
+                let selected = model.player.selected.as_ref()?;
+                let title = selected.meta_request.as_ref()?.path.clone();
+                Some((title, selected.stream_request.as_ref()?.path.id.clone()))
+            });
+            if let Some((title, video_id)) = playing
+                && ui.get_stream_links_for().as_str() != video_id
+            {
+                models::details::load_meta_details_for_video(
+                    &runtime,
+                    title.id,
+                    Some(title.r#type),
+                    Some(video_id),
+                );
+            }
+            mark_playing_source(&ui, &runtime, &playback_selections);
         }
     });
 
