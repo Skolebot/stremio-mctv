@@ -86,6 +86,7 @@ class H(BaseHTTPRequestHandler):
         if path.startswith('/logo/'):
             time.sleep(lag); i = int(re.sub(r'\D', '', path) or 1); return self.send(logo(i), 'image/png')
         if path == '/media/cut.mkv': return self.media(HERE + '/media/film.mkv', .5)
+        if path.startswith('/media/hang'): time.sleep(90); return self.send(b'', code=504)
         if path.startswith('/media/'): return self.media(HERE + path)
         m = re.match(r'^/(films|slow|broken|silent|subs|many)/(.*)$', path)
         if not m: return self.send(b'nothing here', 'text/plain', 404)
@@ -107,9 +108,10 @@ class H(BaseHTTPRequestHandler):
             if kind == 'slow': return self.send({'streams': [dict(name='Tides 1080p', title='from the slow one', url=f'{BASE}/media/wide.mp4')]})
             t = it['name'][:25] + ('  s₀₁·ᴇ₀₂' if ':' in cid else '')
             fl = flags(); first = '/media/long.mkv' if 'long' in fl else '/media/trailer.mp4' if 'message' in fl else '/media/cut.mkv' if 'cut' in fl else None
+            dead = next((int(x[4:]) for x in fl if x.startswith('dead')), 0); hang = 'hang' in fl
             tail = '' if 'samelink' in fl else '?v=' + cid
             if 'longlink' in fl: tail += ('&' if tail else '?') + 'key=' + 'k' * 3000
-            out = [dict(name=n, description=d.format(t=t), url=BASE + (first if first and k == 0 else f) + tail, behaviorHints=dict(bingeGroup=f'lab|{k}', filename=f'{it["name"][:40]}.mkv', videoSize=10 ** 9)) for k, (n, d, f) in enumerate(FMT)]
+            out = [dict(name=n, description=d.format(t=t), url=BASE + (f'/media/missing{k}.mp4' if k < dead else '/media/hang.mp4' if hang and k == 0 else first if first and k == 0 else f) + tail, behaviorHints=dict(bingeGroup=f'lab|{k}', filename=f'{it["name"][:40]}.mkv', videoSize=10 ** 9)) for k, (n, d, f) in enumerate(FMT)]
             out.append(dict(name='[❌] AIOStreams | lab', description='Failed to get Proxy public IP after 3 attempts: fetch failed', externalUrl='https://example.com'))
             return self.send({'streams': out})
         pool = shows if typ == 'series' else films
