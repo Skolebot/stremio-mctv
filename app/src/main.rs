@@ -230,6 +230,7 @@ async fn run_app(
     opening::prepare(&ui);
     window_place::restore(&ui);
     rest::setup(&ui);
+    tray::install_close_handler(&ui);
     if !start_hidden {
         ui.show()?;
     }
@@ -280,7 +281,8 @@ async fn run_app(
         .flatten();
 
     tracing::info!("Stremio-Rust GUI loop starting...");
-    let ui_result = tokio::task::block_in_place(slint::run_event_loop);
+    // (Not only until the last window is closed: that one may just be put away beside the clock.)
+    let ui_result = tokio::task::block_in_place(slint::run_event_loop_until_quit);
     if let Some(reporter) = performance_reporter {
         reporter.abort();
     }

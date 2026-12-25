@@ -12,6 +12,8 @@ mod platform;
 #[path = "tray/windows.rs"]
 mod platform;
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use slint::{
     CloseRequestResponse, ComponentHandle, SharedString, Weak, winit_030::WinitWindowAccessor,
 };
@@ -20,6 +22,9 @@ use crate::{MainWindow, NavigationController, NavigationIntent, Tab};
 
 /// The live tray. Dropping it removes the icon from the notification area.
 pub struct Tray(platform::Tray);
+
+/// Whether there is a sign beside the clock, to bring a closed window back with.
+static THERE: AtomicBool = AtomicBool::new(false);
 
 /// A cheap, cloneable handle for pushing updater state into the tray surface.
 /// Setters are no-ops unless called from the Slint event loop.
@@ -37,8 +42,8 @@ pub(crate) struct TrayActions {
 }
 
 pub fn setup(ui: &MainWindow, navigation: &NavigationController) -> anyhow::Result<Tray> {
-    install_close_handler(ui);
     let tray = platform::create(TrayActions::new(ui, navigation))?;
+    THERE.store(true, Ordering::Relaxed);
     tracing::info!("system tray initialized");
     Ok(Tray(tray))
 }
@@ -106,7 +111,8 @@ impl TrayActions {
     }
 }
 
-fn install_close_handler(ui: &MainWindow) {
+/// What closing the window does: quit, or only put it away. Before the window is shown.
+pub(crate) fn install_close_handler(ui: &MainWindow) {
     let ui_weak = ui.as_weak();
     ui.window().on_close_requested(move || {
         if let Some(ui) = ui_weak.upgrade()
@@ -116,9 +122,10 @@ fn install_close_handler(ui: &MainWindow) {
             ui.invoke_player_toggle_pip();
             return CloseRequestResponse::KeepWindowShown;
         }
-        let quit_on_close = ui_weak
-            .upgrade()
-            .is_some_and(|ui| ui.get_settings_quit_on_close());
+        let quit_on_close = !THERE.load(Ordering::Relaxed)
+            || ui_weak
+                .upgrade()
+                .is_some_and(|ui| ui.get_settings_quit_on_close());
         if quit_on_close {
             tracing::info!("main window close requested application shutdown");
             if let Err(error) = slint::quit_event_loop() {

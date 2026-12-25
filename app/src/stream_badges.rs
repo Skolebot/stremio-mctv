@@ -41,9 +41,10 @@ pub fn read(name: &str, description: &str, file: &str, size: Option<u64>) -> Sou
     let mut source = Source::default();
     let low = name_text.to_lowercase();
 
-    source.state = if name.contains('⚡') {
+    // ("[TB+]" and "[TB download]" are Torrentio's own words for it, "[TB⬇️]" is Comet's.)
+    source.state = if name.contains('⚡') || name.contains("+]") {
         State::Ready
-    } else if name.contains('⏳') {
+    } else if name.contains(['⏳', '⬇']) || low.contains("download]") {
         State::Waiting
     } else if low.contains("(p2p)") {
         State::Peers
@@ -412,6 +413,19 @@ mod tests {
         );
         assert_eq!(source.note, "Web tier 01");
         assert_eq!(source.stars, Some(4));
+    }
+
+    #[test]
+    fn knows_what_is_ready_from_the_addons_own_marks() {
+        for (name, state) in [
+            ("[TB+] Torrentio\n4k HDR", State::Ready),
+            ("[TB download] Torrentio\n1080p", State::Waiting),
+            ("[TB⚡] Comet 1080p", State::Ready),
+            ("[TB⬇️] Comet 1080p", State::Waiting),
+            ("Torrentio\n1080p", State::Unknown),
+        ] {
+            assert_eq!(read(name, "", "", None).state, state, "{name}");
+        }
     }
 
     #[test]
