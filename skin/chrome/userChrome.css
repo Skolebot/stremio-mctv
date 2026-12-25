@@ -1,0 +1,1104 @@
+/* Firefox as Safari in macOS 27 Golden Gate. Made for Firefox 162.
+ *
+ * To go back to the ordinary Firefox: delete the "chrome" folder and user.js here, and restart it.
+ * The sizes are a Mac's times --z. */
+
+:root {
+  --z: 1.1;
+  --gg-font: "SF Pro Text", "SF Pro Display", "SF Pro", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --gg-ink: light-dark(rgba(0, 0, 0, 0.85), rgba(255, 255, 255, 0.92));
+  --gg-soft-ink: light-dark(rgba(0, 0, 0, 0.5), rgba(255, 255, 255, 0.55));
+  /* The bar, over what Windows blurs behind the window. */
+  --gg-bar: light-dark(rgba(246, 246, 248, 0.42), rgba(22, 22, 26, 0.34));
+  --gg-bar-plain: light-dark(#f5f5f7, #232326);
+  /* The pieces of glass on it. */
+  --gg-glass: light-dark(rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.1));
+  --gg-glass-over: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.1));
+  --gg-glass-down: light-dark(rgba(0, 0, 0, 0.11), rgba(255, 255, 255, 0.18));
+  /* Flat: only a hair of light round it and a soft shade. */
+  --gg-rim:
+    inset 0 0.5px 0 light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.1)),
+    inset 0 -0.5px 0 light-dark(rgba(255, 255, 255, 0.4), rgba(255, 255, 255, 0.06)),
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.22)),
+    0 1px 4px light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.12));
+  /* A spring: a little too far, and back. */
+  --gg-spring: linear(0, 0.12 6%, 0.42 14%, 0.76 24%, 0.98 34%, 1.07 44%, 1.06 54%, 1.02 68%, 0.997 82%, 1);
+  --gg-smooth: cubic-bezier(0.32, 0.72, 0, 1);
+  --gg-blue: light-dark(#007aff, #0a84ff);
+  --gg-high: round(34px * var(--z), 1px);
+  --gg-button: round(38px * var(--z), 1px);
+  --gg-icon: round(20px * var(--z), 1px);
+  --gg-row: calc(52px * var(--z));
+  --gg-tab: calc(28px * var(--z));
+
+  --toolbox-background-color: var(--gg-bar-plain) !important;
+  --toolbox-background-color-inactive: light-dark(#ececef, #2a2a2d) !important;
+  --toolbox-background-image: none !important;
+  --toolbar-background-color: transparent !important;
+  --toolbar-text-color: var(--gg-ink) !important;
+  --toolbox-text-color: var(--gg-ink) !important;
+  --toolbarbutton-icon-fill: var(--gg-ink) !important;
+  --chrome-content-separator-color: light-dark(rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.5)) !important;
+  --color-accent-primary: var(--gg-blue) !important;
+  --color-accent-primary-hover: light-dark(#0a6fe0, #3b9cff) !important;
+  --color-accent-primary-active: light-dark(#0062cc, #0a74e0) !important;
+  --button-text-color-primary: #ffffff !important;
+  --button-text-color-primary-hover: #ffffff !important;
+  --button-text-color-primary-active: #ffffff !important;
+  /* Buttons are capsules since macOS 26. */
+  --button-border-radius: 9999px !important;
+  --button-font-weight: 500 !important;
+  --focus-outline-color: var(--gg-blue) !important;
+
+  --urlbar-height: var(--gg-high) !important;
+  --urlbar-border-radius: calc(var(--gg-high) / 2) !important;
+  --urlbar-background-color: transparent !important;
+  --urlbar-background-color-focus: light-dark(#ffffff, #2c2c30) !important;
+  --toolbar-field-text-color: var(--gg-ink) !important;
+  --toolbar-field-text-color-focus: var(--gg-ink) !important;
+  --toolbar-field-border-color: transparent !important;
+  --toolbar-field-border-color-focus: color-mix(in srgb, var(--gg-blue) 60%, transparent) !important;
+
+  --tab-min-height: var(--gg-tab) !important;
+  --tab-margin-block: 0px !important;
+  --tab-border-radius: calc(var(--gg-tab) / 2) !important;
+  --tab-background-color: transparent !important;
+  --tab-background-color-hover: var(--gg-glass-over) !important;
+  --tab-background-color-selected: light-dark(rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.17)) !important;
+  --tab-text-color: var(--gg-soft-ink) !important;
+  --tab-text-color-hover: var(--gg-ink) !important;
+  --tab-text-color-selected: var(--gg-ink) !important;
+  --tab-border-color: transparent !important;
+  --tab-border-color-hover: transparent !important;
+  --tab-border-color-selected: transparent !important;
+}
+
+/* What Windows blurs behind the window comes through the bar. */
+@media (-moz-windows-mica) {
+  :root[customtitlebar]:not([lwtheme]) {
+    --toolbox-background-color: var(--gg-bar) !important;
+    --toolbox-background-color-inactive: light-dark(rgba(240, 240, 243, 0.6), rgba(30, 30, 34, 0.6)) !important;
+    background-color: transparent !important;
+  }
+}
+
+#navigator-toolbox,
+#navigator-toolbox :is(input, label, .tab-label, .toolbarbutton-text) {
+  font-family: var(--gg-font) !important;
+}
+
+/* ---- The bar comes first, the tabs under it ---- */
+
+#navigator-toolbox {
+  display: flex !important;
+  flex-direction: column !important;
+  background: none !important;
+  border: none !important;
+}
+#toolbar-menubar { order: 0; }
+#nav-bar { order: 1; }
+#PersonalToolbar { order: 2; }
+#TabsToolbar { order: 3; }
+#notifications-toolbar { order: 4; }
+
+#nav-bar {
+  min-height: var(--gg-row) !important;
+  align-items: center !important;
+  padding: 0 calc(10px * var(--z)) !important;
+  border: none !important;
+  box-shadow: none !important;
+  background: none !important;
+  -moz-window-dragging: drag;
+}
+#nav-bar :is(toolbarbutton, #urlbar-container, .titlebar-buttonbox) { -moz-window-dragging: no-drag; }
+#nav-bar-customization-target { align-items: center !important; }
+
+/* ---- Zoom, minimize, close (the other way round than on a Mac) ---- */
+
+#TabsToolbar > :is(.titlebar-buttonbox-container, .titlebar-spacer),
+#nav-bar > .titlebar-spacer { display: none !important; }
+
+:root[customtitlebar] #nav-bar > .titlebar-buttonbox-container,
+:root[sizemode="fullscreen"] #nav-bar > .titlebar-buttonbox-container {
+  display: flex !important;
+  visibility: visible !important;
+  order: -1 !important;
+  align-items: center !important;
+  margin: 0 calc(16px * var(--z)) 0 calc(8px * var(--z)) !important;
+}
+#nav-bar .titlebar-buttonbox { display: flex !important; align-items: center !important; gap: calc(9px * var(--z)) !important; }
+#nav-bar .titlebar-button {
+  width: calc(14px * var(--z)) !important;
+  height: calc(14px * var(--z)) !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  box-sizing: border-box !important;
+  border: max(1px, calc(0.8px * var(--z))) solid transparent !important;
+  border-radius: 50% !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-shadow: none !important;
+  color: transparent !important;
+  /* Golden Gate's: lighter towards the bottom, with a dark rim left and right. */
+  --fill: linear-gradient(var(--top) 25%, var(--low));
+  background:
+    var(--fill) padding-box,
+    linear-gradient(90deg, rgb(from var(--rim) r g b / 0.8), rgb(from var(--rim) r g b / 0.2) 26% 74%, rgb(from var(--rim) r g b / 0.8)) border-box,
+    var(--fill) border-box !important;
+}
+#nav-bar .titlebar-close { order: 2; --top: #ff6962; --low: #f98a84; --rim: #811815; }
+#nav-bar .titlebar-min { order: 1; --top: #fcba2d; --low: #ffd445; --rim: #6b3a00; }
+#nav-bar :is(.titlebar-max, .titlebar-restore) { order: 0; --top: #62cd31; --low: #93dc7d; --rim: #0b4604; }
+#nav-bar .titlebar-button::before {
+  content: "" !important;
+  display: block !important;
+  width: calc(8px * var(--z));
+  height: calc(8px * var(--z));
+  flex: none;
+  background: center / contain no-repeat;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+/* (Their signs only show with the pointer on any of them.) */
+#nav-bar .titlebar-buttonbox:hover .titlebar-button::before { opacity: 0.85; }
+#nav-bar .titlebar-close::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' stroke='%23811815' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M1.5 1.5l5 5M6.5 1.5l-5 5'/%3E%3C/svg%3E"); }
+#nav-bar .titlebar-min::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' stroke='%236b3a00' stroke-width='1.3' stroke-linecap='round'%3E%3Cpath d='M1 4h6'/%3E%3C/svg%3E"); }
+#nav-bar :is(.titlebar-max, .titlebar-restore)::before { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' fill='%230b4604'%3E%3Cpath d='M1.4 2.9v3.7h3.7zM2.9 1.4h3.7v3.7z'/%3E%3C/svg%3E"); }
+#nav-bar .titlebar-button:active { filter: brightness(0.78); }
+#nav-bar .titlebar-buttonbox:not(:hover) .titlebar-button:-moz-window-inactive {
+  background: light-dark(#d1d1d6, #4d4d51) !important;
+}
+
+/* ---- Buttons ---- */
+
+#nav-bar .toolbarbutton-1 {
+  --icon-size: var(--gg-icon) !important;
+  --toolbarbutton-padding-inner: calc((var(--gg-high) - var(--gg-icon)) / 2) !important;
+  --toolbarbutton-border-radius: calc(var(--gg-high) / 2) !important;
+  --toolbarbutton-background-color: transparent !important;
+  --toolbarbutton-background-color-hover: var(--gg-glass-over) !important;
+  --toolbarbutton-background-color-active: var(--gg-glass-down) !important;
+  padding: 0 !important;
+}
+#nav-bar .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) {
+  width: var(--gg-button) !important;
+  height: var(--gg-high) !important;
+  padding-inline: calc((var(--gg-button) - var(--gg-icon)) / 2) !important;
+  outline: none !important;
+}
+
+/* (Buttons that can wear a number have their sign one layer deeper: as big as the others', and in the middle.) */
+#nav-bar .toolbarbutton-1 > .toolbarbutton-badge-stack { box-sizing: border-box !important; padding-block: 0 !important; align-items: center !important; justify-items: center !important; align-content: center !important; }
+#nav-bar .toolbarbutton-1:not(.webextension-browser-action) > .toolbarbutton-badge-stack > .toolbarbutton-icon { width: var(--gg-icon) !important; height: var(--gg-icon) !important; }
+
+/* Buttons that belong together lie on one piece of glass. The first of them has it, as wide as they are together. */
+#nav-bar { position: relative; }
+#back-button, #sidebar-button { position: relative; --gg-beside: 0px; }
+#back-button::before, #sidebar-button::before, #gg-plate {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline: 0 calc(-1 * var(--gg-beside));
+  z-index: -1;
+  background: var(--gg-glass);
+  border-radius: calc(var(--gg-high) / 2);
+  box-shadow: var(--gg-rim);
+  pointer-events: none;
+}
+
+/* Back and forward. */
+#back-button { order: 1; margin-inline-start: 0 !important; --gg-beside: var(--gg-button); }
+#forward-button { order: 2; }
+#back-button { list-style-image: url("icons/back.svg") !important; }
+#forward-button { list-style-image: url("icons/forward.svg") !important; }
+/* (A hair between the two.) */
+#forward-button {
+  background-image: linear-gradient(light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.16)), light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.16))) !important;
+  background-repeat: no-repeat !important;
+  background-position: 0 50% !important;
+  background-size: 1px 56% !important;
+}
+/* (The one that can't be used is only faint; its glass stays.) */
+#nav-bar :is(#back-button, #forward-button)[disabled] { opacity: 1 !important; }
+#nav-bar :is(#back-button, #forward-button)[disabled] > .toolbarbutton-icon { opacity: 0.32; background: none !important; }
+
+/* The VPN's button has no place on Safari's bar (it's still in the menu). */
+#nav-bar #ipprotection-button { display: none !important; }
+#sidebar-button { height: var(--gg-high) !important; list-style-image: url("icons/sidebar.svg") !important; }
+
+/* The tab groups' arrow lies on the same glass. (goldengate/bar.sys.mjs puts it there.) */
+#gg-groups {
+  order: 0;
+  height: var(--gg-high) !important;
+  margin: 0 calc(8px * var(--z)) 0 0 !important;
+  list-style-image: url("icons/down.svg") !important;
+}
+#nav-bar #gg-groups > .toolbarbutton-icon { width: round(27px * var(--z), 1px) !important; padding-inline: 0 round(10px * var(--z), 1px) !important; }
+#nav-bar-customization-target > #sidebar-button:has(+ #gg-groups) { margin-inline-end: 0 !important; --gg-beside: round(27px * var(--z), 1px); }
+#nav-bar #sidebar-button:has(+ #gg-groups) > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { width: calc(var(--gg-icon) + round(17px * var(--z), 1px)) !important; padding-inline: round(11px * var(--z), 1px) round(6px * var(--z), 1px) !important; }
+
+/* The rest on the right share another. */
+/* (The room on the two sides of the address is shared out so that it's in the very middle: goldengate/bar.sys.mjs
+   measures how much more there is on one of them.) */
+#nav-bar-customization-target > toolbarspring { order: 3; min-width: 8px !important; max-width: none !important; flex: 1 1000 var(--gg-more-right, 0px) !important; }
+#nav-bar-customization-target > #urlbar-container { order: 4; }
+#nav-bar-customization-target > #stop-reload-button { order: 5; }
+#nav-bar-customization-target > #urlbar-container ~ toolbarspring { order: 5; flex: 1 1000 var(--gg-more-left, calc(56px * var(--z))) !important; }
+#nav-bar-customization-target > :is(#downloads-button, #fxa-toolbar-menu-button, .unified-extensions-item, #bookmarks-menu-button, #library-button, #history-panelmenu) { order: 7; }
+#nav-bar-customization-target > #unified-extensions-button { order: 6; }
+#nav-bar-customization-target > #sidebar-button { order: 0; margin-inline-end: calc(8px * var(--z)) !important; }
+#nav-bar-customization-target > #new-tab-button { order: 8; }
+#nav-bar-customization-target > #alltabs-button { order: 9; }
+
+/* (goldengate/bar.sys.mjs lays the glass under them, from the first to the last.) */
+#nav-bar-customization-target > #urlbar-container ~ :is(toolbarbutton, toolbaritem):not(#stop-reload-button),
+#nav-bar-overflow-button,
+#PanelUI-button { height: var(--gg-high) !important; margin: 0 !important; background: none !important; box-shadow: none !important; }
+#gg-plate {
+  inset-block: calc((100% - var(--gg-high)) / 2) auto;
+  height: var(--gg-high);
+  inset-inline: auto var(--gg-plate-right, 0px);
+  width: var(--gg-plate-wide, 0px);
+}
+
+/* Share, new tab and tab overview, at the end, as in Safari. (With them there, Firefox's own two aren't needed.) */
+#gg-right {
+  align-items: center;
+  height: var(--gg-high) !important;
+  margin-inline-start: calc(8px * var(--z)) !important;
+  background: var(--gg-glass);
+  border-radius: calc(var(--gg-high) / 2);
+  box-shadow: var(--gg-rim);
+}
+#gg-right > .toolbarbutton-1 { height: var(--gg-high) !important; margin: 0 !important; }
+:root[gg-bar] #nav-bar-customization-target > :is(#new-tab-button, #alltabs-button) { display: none !important; }
+/* (Extensions have a bigger picture too: made smaller it's sharp.) */
+#nav-bar .webextension-browser-action { list-style-image: var(--webextension-menupanel-image, var(--webextension-toolbar-image, inherit)) !important; }
+#nav-bar .webextension-browser-action > .toolbarbutton-badge-stack > .toolbarbutton-icon { --icon-size: round(18px * var(--z), 1px) !important; }
+#gg-share { list-style-image: url("icons/share.svg") !important; }
+#gg-new { list-style-image: url("icons/plus.svg") !important; }
+#gg-tabs { list-style-image: url("icons/tabs.svg") !important; }
+#unified-extensions-button { list-style-image: url("icons/extensions.svg") !important; }
+
+#downloads-indicator-icon { list-style-image: url("icons/downloads.svg") !important; }
+#new-tab-button, #tabs-newtab-button { list-style-image: url("icons/plus.svg") !important; }
+#alltabs-button { list-style-image: url("icons/tabs.svg") !important; }
+#PanelUI-menu-button { list-style-image: url("icons/menu.svg") !important; padding: 0 !important; }
+#back-button, #forward-button, #reload-button, #stop-button, #new-tab-button, #tabs-newtab-button, #alltabs-button, #PanelUI-menu-button, #downloads-indicator-icon, #sidebar-button, #unified-extensions-button, #gg-share, #gg-new, #gg-tabs, #gg-groups {
+  -moz-context-properties: fill, fill-opacity;
+  fill: var(--gg-ink) !important;
+}
+
+/* ---- The address ---- */
+
+#urlbar-container {
+  flex: 0 1 min(46vw, calc(680px * var(--z))) !important;
+  width: min(46vw, calc(680px * var(--z))) !important;
+  min-width: 220px !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding-block: 0 !important;
+}
+#urlbar > .urlbar-background {
+  border: none !important;
+  overflow: clip !important;
+  box-shadow: var(--gg-rim);
+  border-radius: calc(var(--gg-high) / 2) !important;
+}
+#urlbar:not([focused], [popover-open]) > .urlbar-background { background: var(--gg-glass) !important; }
+/* While you type it stays the pill it is, with the blue ring round it. */
+#urlbar {
+  --urlbar-background-overhang-open: 0px !important;
+  --urlbar-input-growth-open-inline: 0px !important;
+  --urlbar-input-growth-open-block: 0px !important;
+}
+#urlbar:is([focused], [popover-open]) > .urlbar-background {
+  inset: 0 !important;
+  clip-path: none !important;
+  border-radius: calc(var(--gg-high) / 2) !important;
+  background: light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.13)) !important;
+  outline: calc(3px * var(--z)) solid light-dark(rgba(0, 122, 255, 0.5), rgba(10, 132, 255, 0.6)) !important;
+  outline-offset: 0 !important;
+}
+#urlbar[popover-open] > .urlbar-input-container { outline: none !important; }
+/* A plain glass before what you type. (Click it to choose where to search.) */
+#urlbar .searchmode-switcher {
+  --button-background-color-muted: transparent !important;
+  --button-background-color-muted-hover: var(--gg-glass-over) !important;
+  --button-icon-content: url("chrome://global/skin/icons/search-glass.svg");
+  --button-text-color-muted: var(--gg-soft-ink) !important;
+  --button-border-radius: 50% !important;
+}
+#urlbar:not([searchmode]) .searchmode-switcher-dropmarker, #urlbar .urlbar-go-button { display: none !important; }
+#urlbar > .urlbar-input-container { padding-inline: calc(6px * var(--z)) calc(34px * var(--z)) !important; }
+.urlbar-input { font-size: calc(13px * var(--z)) !important; font-family: var(--gg-font) !important; }
+/* Only the site, until you click it: then the whole address comes, and it slides to its place. */
+.urlbar-input-box, .urlbar-input-container { position: relative; }
+#gg-site {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding-inline: calc(60px * var(--z));
+  white-space: pre;
+  pointer-events: none;
+  font: 400 calc(13px * var(--z)) var(--gg-font);
+  color: var(--gg-ink);
+  opacity: 0;
+  translate: calc(-20px * var(--z)) 0;
+  transition: opacity 0.12s, translate 0.3s var(--gg-smooth);
+}
+#gg-site > .gg-warning { color: var(--gg-soft-ink); }
+.urlbar-input { transition: opacity 0.12s; }
+#urlbar[gg-site][pageproxystate="valid"]:not([focused], [popover-open], [searchmode], [persistsearchterms]) {
+  .urlbar-input { opacity: 0 !important; }
+  #gg-site { opacity: 1; translate: 0; }
+}
+/* In the middle until you click it. */
+#urlbar:not([focused]) .urlbar-input { text-align: center !important; }
+#urlbar:not([focused]) .urlbar-input::placeholder { text-align: center; }
+/* What's in it shows as you need it. */
+#urlbar:not(:hover, [focused]) #page-action-buttons > :not(#urlbar-zoom-button, #translations-button[translationsactive]) { opacity: 0; }
+#page-action-buttons > * { transition: opacity 0.15s; }
+#pageActionButton, #urlbar .searchmode-switcher:not([open]) { opacity: 0.75; }
+#urlbar:not(:hover, [focused]) #trust-icon-container { opacity: 0.7; }
+/* The site's sheet is behind Safari's sign for it; how many trackers were kept out is told in there, not on the bar. */
+#trust-icon-container:is(.secure, .scanning, .has-blocked-trackers):not(.insecure, .breached) { list-style-image: url("icons/page.svg") !important; }
+#trust-icon-tracker-count-longform-wrapper, #trust-icon-tracker-count-shortform-wrapper { display: none !important; }
+#identity-icon-box, #trust-icon-container, .urlbar-page-action { background: none !important; outline: none !important; }
+.urlbar-page-action:hover { background: var(--gg-glass-over) !important; border-radius: 50% !important; }
+
+/* Reload lies in its right end. */
+#stop-reload-button {
+  margin-inline-start: calc(-1 * var(--gg-high)) !important;
+  position: relative;
+  z-index: 2;
+  padding: 0 !important;
+}
+#nav-bar #stop-reload-button > .toolbarbutton-1 > .toolbarbutton-icon {
+  width: calc(26px * var(--z)) !important;
+  height: calc(26px * var(--z)) !important;
+  padding: calc((26px * var(--z) - 14px) / 2) !important;
+  margin: calc(4px * var(--z)) !important;
+  border-radius: 50% !important;
+}
+#reload-button { list-style-image: url("icons/reload.svg") !important; }
+#stop-button { list-style-image: url("icons/stop.svg") !important; }
+:root:has(#urlbar[popover-open]) #stop-reload-button { visibility: hidden; }
+
+/* The suggestions: a sheet of glass of their own, hanging under the address and wider than it. */
+#urlbar > .urlbarView {
+  --gg-line: round(38px * var(--z), 1px);
+  --urlbarview-row-gutter: 0px !important;
+  --urlbarview-row-min-height: var(--gg-line) !important;
+  --urlbarview-row-padding-block: 0px !important;
+  --urlbarview-row-padding-inline: calc(6px * var(--z)) !important;
+  --urlbarview-row-border-radius: calc(10px * var(--z)) !important;
+  --urlbarview-background-color-hover: var(--gg-glass-over) !important;
+  --urlbarview-background-color-selected: var(--gg-blue) !important;
+  --urlbarview-text-color-selected: #ffffff !important;
+  --urlbarview-text-color-hover: inherit !important;
+  --urlbarview-text-color-secondary: var(--gg-soft-ink) !important;
+  --urlbarview-text-color-action: var(--gg-soft-ink) !important;
+  font-family: var(--gg-font) !important;
+  font-size: calc(13px * var(--z)) !important;
+  color: light-dark(rgba(0, 0, 0, 0.68), rgba(255, 255, 255, 0.78)) !important;
+  margin: calc(8px * var(--z)) 0 0 !important;
+  padding: calc(9px * var(--z)) !important;
+  border-radius: calc(19px * var(--z)) !important;
+  background: light-dark(rgba(246, 247, 249, 0.82), rgba(38, 38, 42, 0.8)) !important;
+  backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow:
+    inset 0 0.5px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.16)),
+    inset 0 0 0 0.5px light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.07)),
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.6)),
+    0 10px 34px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.45)) !important;
+  overflow: clip !important;
+  overflow-clip-margin: 0px !important;
+}
+#urlbar > .urlbarView:popover-open {
+  inset-inline: calc(-62px * var(--z)) !important;
+  max-height: min(calc(100% - 24px), 100vh) !important;
+}
+#urlbar > .urlbarView > .urlbarView-background { display: none !important; }
+#urlbar .urlbarView-row { margin-block: 1px 0 !important; }
+#urlbar .urlbarView-row[label] { margin-block-start: calc(27px * var(--z)) !important; }
+#urlbar .urlbarView-row[label]::before {
+  top: calc(-21px * var(--z)) !important;
+  margin-inline-start: calc(8px * var(--z)) !important;
+  font-size: calc(12px * var(--z)) !important;
+  color: var(--gg-soft-ink) !important;
+  opacity: 0.8 !important;
+}
+/* The heading comes first, as Apple has it, not between the first line and the rest. */
+#urlbar[usertyping]:not([searchmode]) > .urlbarView::before {
+  content: "Suggestions";
+  flex: none;
+  padding: calc(1px * var(--z)) calc(8px * var(--z)) calc(6px * var(--z));
+  font-size: calc(12px * var(--z));
+  color: var(--gg-soft-ink);
+}
+#urlbar .urlbarView-row[type="search_suggestion"][label] { margin-block-start: 1px !important; }
+#urlbar .urlbarView-row[type="search_suggestion"][label]::before { display: none !important; }
+/* Every icon on a little tile. */
+#urlbar .urlbarView-row:not([type="tip"], [type="dynamic"], [type="rich-search"], [type="top_site"]) > .urlbarView-row-inner > .urlbarView-favicon {
+  box-sizing: border-box !important;
+  width: calc(26px * var(--z)) !important;
+  height: calc(26px * var(--z)) !important;
+  flex-basis: calc(26px * var(--z)) !important;
+  padding: calc((26px * var(--z) - 16px) / 2) !important;
+  margin-inline: 0 calc(11px * var(--z)) !important;
+  border-radius: calc(7px * var(--z)) !important;
+  background-color: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.085)) !important;
+  mask-image: none !important;
+}
+#urlbar .urlbarView-row[selected] > .urlbarView-row-inner > .urlbarView-favicon { background-color: rgba(255, 255, 255, 0.16) !important; }
+#urlbar .urlbarView-type-icon { display: none !important; }
+/* Even letters; only the chosen one's are bolder. */
+#urlbar .urlbarView-title, #urlbar .urlbarView-title strong { font-weight: 400 !important; }
+#urlbar .urlbarView-row[selected] :is(.urlbarView-title, .urlbarView-title strong) { font-weight: 600 !important; }
+#urlbar .urlbarView-row[selected] :is(.urlbarView-url, .urlbarView-action, .urlbarView-title-separator) { color: rgba(255, 255, 255, 0.8) !important; }
+/* ("Search with Google" goes without saying.) */
+#urlbar:not([searchmode]) .urlbarView-row[type="search"] :is(.urlbarView-action, .urlbarView-title-separator) { display: none !important; }
+
+/* ---- Tabs ---- */
+
+#TabsToolbar {
+  padding: 0 calc(10px * var(--z)) calc(8px * var(--z)) !important;
+  min-height: 0 !important;
+  max-height: calc(var(--gg-tab) + 8px * var(--z)) !important;
+  opacity: 1 !important;
+  overflow: clip !important;
+  overflow-clip-margin: 4px;
+  transition: max-height 0.3s var(--gg-smooth), padding 0.3s var(--gg-smooth), opacity 0.2s, visibility 0.3s !important;
+}
+/* One tab needs no row for it, as in Safari. */
+#TabsToolbar:has(#tabbrowser-arrowscrollbox > .tabbrowser-tab:first-child:nth-last-child(2)):not(:has(#pinned-tabs-container > .tabbrowser-tab, tab-group)):not([customizing]) {
+  max-height: 0 !important;
+  padding-bottom: 0 !important;
+  opacity: 0 !important;
+  visibility: hidden;
+}
+/* They lie in one shallow trough, and share its width. */
+#tabbrowser-tabs[orient="horizontal"] {
+  --tab-max-width: 100vw !important;
+  --tab-min-width: 90px !important;
+  min-height: var(--gg-tab) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: light-dark(rgba(0, 0, 0, 0.055), rgba(0, 0, 0, 0.2));
+  border-radius: calc(var(--gg-tab) / 2);
+  box-shadow: inset 0 0.5px 1px light-dark(rgba(0, 0, 0, 0.08), rgba(0, 0, 0, 0.3));
+}
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab { padding-inline: 0 !important; margin: 0 !important; }
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) { flex: 100 100 0 !important; }
+.tab-background { border: none !important; outline: none !important; box-shadow: none !important; margin-inline: 0 !important; }
+.tab-background[selected] { background: var(--tab-background-color-selected) !important; box-shadow: var(--gg-rim) !important; }
+.tab-label { font-size: calc(12px * var(--z)) !important; font-weight: 400 !important; }
+.tabbrowser-tab[selected] .tab-label { font-weight: 500 !important; }
+/* A hair between two that aren't chosen. */
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([selected], [pinned], :first-child):not([selected] + .tabbrowser-tab):not(:hover)::before {
+  content: "";
+  position: absolute;
+  inset-block: 25%;
+  inset-inline-start: 0;
+  width: 1px;
+  background: light-dark(rgba(0, 0, 0, 0.12), rgba(255, 255, 255, 0.12));
+}
+.tabbrowser-tab { position: relative; }
+/* The icon and the title in the middle, the cross on the left when you point at it. */
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-content { justify-content: center !important; padding-inline: calc(26px * var(--z)) !important; }
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) .tab-label-container { max-width: max-content !important; }
+/* (Firefox insists that the title takes all the room there is: so it may only be as wide as it is.) */
+#tabbrowser-tabs[orient="horizontal"] .tab-close-button, #tabbrowser-tabs[orient="horizontal"] .tab-note-icon { flex: none !important; }
+#tabbrowser-tabs[orient="horizontal"] .tab-close-button {
+  display: flex !important;
+  position: absolute !important;
+  inset-inline-start: calc(5px * var(--z));
+  margin: 0 !important;
+  width: calc(18px * var(--z)) !important;
+  height: calc(18px * var(--z)) !important;
+  padding: calc(3px * var(--z)) !important;
+  border-radius: 50% !important;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab[pinned] .tab-close-button { display: none !important; }
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:hover .tab-close-button { opacity: 0.8; }
+#tabbrowser-tabs[orient="horizontal"] .tab-close-button:hover { opacity: 1; background: var(--gg-glass-down) !important; }
+/* New tabs come from the bar's own button; the list of all tabs from there too. */
+#tabs-newtab-button, #TabsToolbar #alltabs-button { display: none !important; }
+#TabsToolbar :is(#new-tab-button, toolbarspring) { display: none !important; }
+#tabbrowser-arrowscrollbox-periphery { min-width: 0 !important; }
+
+/* ---- Bookmarks ---- */
+
+#PersonalToolbar { justify-content: center; padding: 0 calc(10px * var(--z)) calc(6px * var(--z)) !important; background: none !important; }
+#PersonalToolbar[collapsed] { padding: 0 !important; }
+#PlacesToolbarItems { justify-content: center; }
+#PlacesToolbarItems > .bookmark-item { border-radius: calc(12px * var(--z)) !important; font-size: calc(12px * var(--z)) !important; padding: calc(3px * var(--z)) calc(9px * var(--z)) !important; }
+
+/* ---- Menus and what drops down ---- */
+
+@font-face { font-family: "GG Icons"; src: url("chrome://goldengate/content/icons.ttf"), url("goldengate/icons.ttf"); }
+
+menupopup:not([type="arrow"]), panel[type="arrow"] {
+  --gg-row-round: calc(8px * var(--z));
+  --panel-border-radius: calc(13px * var(--z)) !important;
+  --panel-border-color: transparent !important;
+  /* The glass: the page behind it (goldengate/menus.sys.mjs lays it there), calmed by the menu's own colour. (It goes
+     through this variable because Firefox takes ::part() rules only from its own sheets, not from this one.) */
+  --panel-background-color:
+    linear-gradient(light-dark(rgba(246, 247, 249, 0.76), rgba(34, 34, 38, 0.72)), light-dark(rgba(246, 247, 249, 0.76), rgba(34, 34, 38, 0.72))),
+    var(--gg-behind, none) var(--gg-at, 0 0) / var(--gg-size, auto) no-repeat,
+    light-dark(#eceef1, #333338) !important;
+  --panel-text-color: var(--gg-ink) !important;
+  --panel-separator-color: light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.11)) !important;
+  --panel-box-shadow-margin: 18px !important;
+  --panel-box-shadow:
+    inset 0 0.5px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.2)),
+    inset 0 0 0 0.5px light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.08)),
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.7)),
+    0 5px 16px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.42)) !important;
+  font-family: var(--gg-font) !important;
+  font-size: calc(13px * var(--z)) !important;
+  font-weight: 400 !important;
+}
+menupopup:not([type="arrow"]) { --panel-padding: calc(5px * var(--z)) !important; }
+/* The dock draws this one (goldengate/dock.sys.mjs). Firefox's own is open too, but only as a speck that nobody sees. */
+menupopup[gg-away] {
+  --panel-background-color: transparent !important;
+  --panel-box-shadow: none !important;
+  --panel-box-shadow-margin: 0px !important;
+  --panel-padding: 0px !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  overflow: clip !important;
+  margin: 0 !important;
+  width: 4px !important;
+  height: 4px !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  max-width: 4px !important;
+  max-height: 4px !important;
+}
+/* Firefox's menu bar would come out for its menus, but the dock has those at the top of the screen. */
+#toolbar-menubar[gg-away] {
+  height: 0 !important;
+  min-height: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  overflow: hidden !important;
+}
+
+/* Rows. */
+menupopup > :is(menuitem, menu, menucaption), menupopup > menugroup > menuitem {
+  --menuitem-padding-block: 0px !important;
+  --menuitem-padding-inline: calc(9px * var(--z)) !important;
+  min-height: calc(25px * var(--z)) !important;
+  border-radius: var(--gg-row-round) !important;
+  margin: 0 !important;
+}
+menupopup :is(menuitem, menu)[_moz-menuactive]:not([disabled]) { background-color: var(--gg-blue) !important; color: white !important; fill: white !important; }
+menupopup :is(menuitem, menu)[disabled] { background: none !important; color: light-dark(rgba(0, 0, 0, 0.3), rgba(255, 255, 255, 0.3)) !important; }
+menupopup .menu-accel { color: var(--gg-soft-ink); }
+menupopup [_moz-menuactive] .menu-accel { color: rgba(255, 255, 255, 0.8); }
+menupopup > menu::after { --menu-arrow-size: calc(13px * var(--z)); opacity: 0.6; }
+menupopup > menuseparator { padding: calc(5px * var(--z)) calc(9px * var(--z)) !important; }
+menupopup > menuseparator::before { border-top-width: 1px !important; }
+/* The icons. */
+menupopup[gg-icons] :is(menuitem, menu):not([gg-own])::before,
+panel[gg-icons] .subviewbutton:not([gg-own])[gg-icon]::before {
+  content: attr(gg-icon);
+  font: 400 calc(15px * var(--z)) / 1 "GG Icons";
+  flex: none;
+  width: calc(16px * var(--z));
+  margin-inline-end: calc(8px * var(--z));
+  text-align: center;
+  opacity: 0.85;
+}
+menupopup[gg-icons] :is(menuitem, menu)[gg-own] > .menu-icon { width: calc(16px * var(--z)) !important; height: calc(16px * var(--z)) !important; margin-inline: 0 calc(8px * var(--z)) !important; }
+
+/* On a page: rows with words instead of a row of signs, and only what can be done. */
+#context-navigation { flex-direction: column !important; }
+#context-navigation > .menuitem-iconic { flex: none !important; justify-content: flex-start !important; padding-inline: var(--menuitem-padding-inline) !important; }
+#context-navigation > .menuitem-iconic > .menu-icon { display: none !important; }
+#context-navigation > .menuitem-iconic > .menu-text { display: flex !important; }
+#context-navigation > [disabled], #context-stop, #context-use-mini-window,
+#context-sendpagetodevice, #context-sep-sendpagetodevice, #context-sendlinktodevice, #context-sep-sendlinktodevice { display: none !important; }
+
+/* What the bar's buttons drop down. */
+panel[type="arrow"] {
+  --panel-subview-body-padding: calc(5px * var(--z)) 0 !important;
+  --panel-menuitem-margin: 0 calc(5px * var(--z)) !important;
+  --panel-menuitem-margin-inline: calc(5px * var(--z)) !important;
+  --panel-menuitem-padding: 0 calc(9px * var(--z)) !important;
+  --panel-menuitem-padding-inline: calc(9px * var(--z)) !important;
+  --panel-menuitem-border-radius: var(--gg-row-round) !important;
+}
+panel[type="arrow"] :is(panelview, .panel-subview-body, .panel-viewcontainer, .panel-viewstack) { background: none !important; }
+panel[type="arrow"] .subviewbutton { min-height: calc(26px * var(--z)) !important; font-weight: 400 !important; }
+panel[type="arrow"] .subviewbutton:not([disabled], .unified-extensions-item-menu-button, #appMenu-zoom-controls > *):hover { background-color: var(--gg-blue) !important; color: white !important; fill: white !important; }
+panel[type="arrow"] .subviewbutton[shortcut]::after { color: var(--gg-soft-ink) !important; opacity: 1 !important; font-weight: 400 !important; }
+panel[type="arrow"] .subviewbutton[shortcut]:hover::after { color: rgba(255, 255, 255, 0.8) !important; }
+panel[type="arrow"] toolbarseparator { margin: calc(5px * var(--z)) calc(14px * var(--z)) !important; border-color: var(--panel-separator-color) !important; }
+panel[type="arrow"] toolbarseparator.proton-zap::before { border-image: none !important; }
+/* (The advert for signing in, and making another profile, which is in Settings too.) */
+#appMenu-fxa-sign-in-promo, #appMenu-create-profile-button { display: none !important; }
+#appMenu-mainView:not(:has(#appMenu-fxa-status2[fxastatus], #appMenu-profiles-button:not([hidden]))) #appMenu-fxa-separator { display: none !important; }
+#appMenu-zoom-controls { min-height: calc(26px * var(--z)) !important; }
+
+/* The heading of one, small and grey to the left. */
+panel[type="arrow"] .panel-header { padding: calc(8px * var(--z)) calc(14px * var(--z)) calc(2px * var(--z)) !important; min-height: 0 !important; justify-content: flex-start !important; }
+panel[type="arrow"] .panel-header > h1 { text-align: start !important; font-size: calc(12px * var(--z)) !important; font-weight: 600 !important; color: var(--gg-soft-ink) !important; margin: 0 !important; }
+panel[type="arrow"] .panel-header + toolbarseparator { display: none !important; }
+
+/* Extensions: an icon on a tile, its name, and what it may do in small under it. */
+#unified-extensions-panel { --uei-icon-size: calc(20px * var(--z)) !important; }
+#unified-extensions-panel .unified-extensions-item { margin-block: 1px !important; }
+#unified-extensions-panel .unified-extensions-item-action-button { padding-block: calc(6px * var(--z)) !important; }
+#unified-extensions-panel :is(.unified-extensions-item-icon, .unified-extensions-item .webextension-browser-action.subviewbutton > .toolbarbutton-badge-stack) {
+  box-sizing: content-box !important;
+  padding: calc(5px * var(--z)) !important;
+  border-radius: calc(8px * var(--z)) !important;
+  background: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.085)) !important;
+}
+#unified-extensions-panel .unified-extensions-item-name { font-weight: 500 !important; }
+#unified-extensions-panel .unified-extensions-item-message { font-size: calc(11px * var(--z)) !important; color: var(--gg-soft-ink) !important; margin-top: 1px !important; }
+#unified-extensions-panel .unified-extensions-item-action-button:hover .unified-extensions-item-message { color: rgba(255, 255, 255, 0.8) !important; }
+#unified-extensions-panel .unified-extensions-item-menu-button > .toolbarbutton-icon { border-radius: 50% !important; padding: calc(4px * var(--z)) !important; opacity: 0.6; }
+
+/* What a button says when you point at it. */
+tooltip {
+  appearance: none !important;
+  -moz-default-appearance: none !important;
+  --panel-background-color: transparent !important;
+  --panel-border-color: transparent !important;
+  background-color: light-dark(#f3f3f5, #37373b) !important;
+  color: var(--gg-ink) !important;
+  border: 1px solid light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.12)) !important;
+  border-radius: calc(6px * var(--z)) !important;
+  padding: calc(3px * var(--z)) calc(7px * var(--z)) !important;
+  margin-top: calc(20px * var(--z)) !important;
+  font: 400 calc(11.5px * var(--z)) var(--gg-font) !important;
+  box-shadow: none !important;
+}
+tooltip > :is(label, description, .tooltip-label) { margin: 0 !important; font: inherit !important; }
+
+/* ---- The answer to a sum ---- */
+
+#gg-answer { position: absolute; top: 50%; translate: 0 -50%; white-space: pre; pointer-events: none; font: 400 calc(13px * var(--z)) var(--gg-font); color: var(--gg-soft-ink); }
+#gg-answer[hidden] { display: none; }
+#gg-answer > span { background: light-dark(rgba(0, 122, 255, 0.22), rgba(10, 132, 255, 0.35)); color: var(--gg-ink); border-radius: 3px; padding: 1px 2px; }
+
+/* ---- The page under the bar (goldengate/glass.sys.mjs draws it) ---- */
+
+#navigator-toolbox { position: relative; isolation: isolate; }
+#gg-under { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; opacity: 0; transition: opacity 0.2s; }
+#gg-sheet { position: absolute; }
+/* (The page's own colours, only a little calmed so that the signs can be read.) */
+#gg-under::after { content: ""; position: absolute; inset: 0; background: light-dark(rgba(250, 250, 252, 0.45), rgba(28, 28, 31, 0.4)); transition: background-color 0.25s; }
+/* (What Windows blurs behind the window comes a little through it too.) */
+#navigator-toolbox[gg-page] > #gg-under { opacity: 0.64; }
+#navigator-toolbox[gg-over="light"] { color-scheme: light; color: var(--gg-ink); }
+#navigator-toolbox[gg-over="dark"] { color-scheme: dark; color: var(--gg-ink); }
+
+/* ---- What moves ---- */
+
+/* Buttons give under the finger and spring back. */
+#nav-bar .toolbarbutton-1 > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { transition: scale 0.5s var(--gg-spring), translate 0.5s var(--gg-spring), rotate 0.6s var(--gg-spring), background-color 0.18s !important; }
+#nav-bar .toolbarbutton-1:not([disabled]):active > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { scale: 0.84; transition-duration: 0.1s !important; }
+#nav-bar #back-button:not([disabled]):active > .toolbarbutton-icon { translate: -3px 0; }
+#nav-bar #forward-button:not([disabled]):active > .toolbarbutton-icon { translate: 3px 0; }
+#nav-bar #reload-button:not([disabled]):active > .toolbarbutton-icon { rotate: 50deg; }
+/* A piece of glass of its own swells. */
+#sidebar-button { transition: scale 0.5s var(--gg-spring) !important; }
+#sidebar-button:active { scale: 1.1; transition-duration: 0.12s !important; }
+#nav-bar .titlebar-button { transition: scale 0.4s var(--gg-spring), background-color 0.2s; }
+#nav-bar .titlebar-button:active { scale: 0.86; }
+
+/* The address swells as you click it, and what it suggests comes down out of it. */
+@keyframes gg-swell { from { scale: 0.965 0.9; } }
+@keyframes gg-down { from { opacity: 0; scale: 0.97; translate: 0 -6px; } }
+#urlbar[focused] > .urlbar-background { animation: gg-swell 0.5s var(--gg-spring); }
+#urlbar > .urlbarView:popover-open { transform-origin: 50% 0; animation: gg-down 0.34s var(--gg-spring); }
+
+/* Safari's blue line while a page is on its way. */
+#urlbar > .urlbar-background::after {
+  content: "";
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline-start: 0;
+  height: 2px;
+  width: 100%;
+  border-radius: 1px;
+  background: var(--gg-blue);
+  opacity: 0;
+  transition: width 0.25s ease-out, opacity 0.35s 0.2s;
+}
+:root:has(.tabbrowser-tab[selected][busy]) #urlbar > .urlbar-background::after {
+  width: 88%;
+  opacity: 1;
+  animation: gg-load 9s cubic-bezier(0.1, 0.75, 0.25, 1);
+  transition: none;
+}
+@keyframes gg-load { from { width: 4%; } }
+
+/* A tab opens up out of nothing and closes the same way; the glass comes to the one you choose. */
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned]) { transition: flex-grow 0.26s var(--gg-smooth), min-width 0.26s var(--gg-smooth), max-width 0.26s var(--gg-smooth), opacity 0.2s !important; }
+#tabbrowser-tabs[orient="horizontal"][movingtab] .tabbrowser-tab:not([pinned]) { transition: transform 0.25s var(--gg-smooth) !important; }
+#tabbrowser-tabs[orient="horizontal"] .tabbrowser-tab:not([pinned], [fadein]) { flex-grow: 0.001 !important; opacity: 0; visibility: visible !important; }
+.tab-background { transition: background-color 0.22s, box-shadow 0.22s !important; }
+.tab-content { transition: color 0.22s; }
+
+/* What pops up grows out of the button it belongs to; menus come in softly. */
+panel[type="arrow"] {
+  --panel-motion-duration-enter: 420ms !important;
+  --panel-motion-duration-exit: 160ms !important;
+  --panel-motion-duration-fade: 140ms !important;
+  --panel-motion-easing: var(--gg-spring) !important;
+  --panel-motion-scale: 0.8 !important;
+  --panel-motion-translate-y: -10px !important;
+}
+panel[type="arrow"][animate="cancel"] { --panel-motion-easing: ease-in !important; --panel-motion-scale: 0.92 !important; }
+
+/* ---- Finding a word on the page: a capsule in the upper right corner ---- */
+
+.browserContainer > findbar {
+  grid-area: browserstack !important;
+  align-self: start !important;
+  justify-self: end !important;
+  position: relative;
+  z-index: 4;
+  align-items: center;
+  contain: none !important;
+  overflow: visible !important;
+  max-width: calc(100% - 28px) !important;
+  min-height: 0 !important;
+  margin: calc(10px * var(--z)) calc(12px * var(--z)) 0 0 !important;
+  padding: calc(4px * var(--z)) !important;
+  border: none !important;
+  border-radius: calc(20px * var(--z)) !important;
+  background: light-dark(rgba(246, 247, 249, 0.8), rgba(46, 46, 50, 0.78)) !important;
+  backdrop-filter: blur(22px) saturate(1.7);
+  box-shadow:
+    inset 0 0.5px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.16)),
+    inset 0 0 0 0.5px light-dark(rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.07)),
+    0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.6)),
+    0 8px 26px light-dark(rgba(0, 0, 0, 0.18), rgba(0, 0, 0, 0.42)) !important;
+  color: var(--gg-ink) !important;
+  font: 400 calc(12px * var(--z)) var(--gg-font) !important;
+  transition: translate 0.36s var(--gg-spring), scale 0.36s var(--gg-spring), opacity 0.15s, visibility 0s !important;
+  transform-origin: 100% 0;
+}
+.browserContainer > findbar[hidden] { opacity: 0; translate: 0 calc(-12px * var(--z)); scale: 0.95; transition: translate 0.18s ease-in, scale 0.18s ease-in, opacity 0.15s, visibility 0s 0.18s !important; }
+.browserContainer > findbar .findbar-container { margin: 0 !important; padding: 0 !important; min-height: 0 !important; overflow: visible !important; flex: none !important; }
+.browserContainer > findbar .findbar-container > hbox { display: contents !important; }
+.findbar-textbox {
+  order: 1;
+  width: calc(190px * var(--z)) !important;
+  height: calc(28px * var(--z)) !important;
+  min-height: 0 !important;
+  padding: 0 calc(12px * var(--z)) 0 calc(29px * var(--z)) !important;
+  border: none !important;
+  border-radius: calc(14px * var(--z)) !important;
+  background: url("chrome://global/skin/icons/search-glass.svg") calc(10px * var(--z)) 50% / calc(13px * var(--z)) no-repeat light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1)) !important;
+  -moz-context-properties: fill;
+  fill: var(--gg-soft-ink);
+  color: var(--gg-ink) !important;
+  font: inherit !important;
+  outline: none !important;
+}
+.findbar-textbox[status="notfound"] { background-color: light-dark(rgba(255, 59, 48, 0.16), rgba(255, 69, 58, 0.3)) !important; }
+.findbar-label { order: 2; margin: 0 calc(4px * var(--z)) 0 calc(10px * var(--z)) !important; color: var(--gg-soft-ink) !important; font-weight: 400 !important; }
+.findbar-label:not([value], :has(*)):empty { display: none; }
+.browserContainer > findbar :is(.findbar-find-previous, .findbar-find-next, .findbar-closebutton) {
+  order: 3;
+  width: calc(28px * var(--z)) !important;
+  height: calc(28px * var(--z)) !important;
+  margin: 0 !important;
+  padding: calc(6px * var(--z)) !important;
+  border: none !important;
+  border-radius: 50% !important;
+  fill: var(--gg-ink) !important;
+  opacity: 1;
+}
+.browserContainer > findbar .findbar-find-previous { margin-inline-start: calc(4px * var(--z)) !important; list-style-image: url("icons/up.svg") !important; }
+.browserContainer > findbar .findbar-find-next { list-style-image: url("icons/down.svg") !important; }
+.browserContainer > findbar :is(.findbar-find-previous, .findbar-find-next)[disabled] { opacity: 0.35 !important; }
+/* (All it finds is always marked, so there's nothing to choose but whether small and capital letters are the same.) */
+.browserContainer > findbar .findbar-container > checkbox { display: none; }
+.browserContainer > findbar .findbar-container > checkbox.findbar-case-sensitive { order: 4; display: flex; margin: 0 calc(2px * var(--z)) !important; }
+.browserContainer > findbar .findbar-case-sensitive > .checkbox-check { display: none !important; }
+.browserContainer > findbar .findbar-case-sensitive .checkbox-label { font-size: 0 !important; margin: 0 !important; }
+.browserContainer > findbar .findbar-case-sensitive .checkbox-label::before { content: "Aa"; font: 500 calc(12px * var(--z)) var(--gg-font); }
+.browserContainer > findbar .findbar-case-sensitive { padding: calc(5px * var(--z)) calc(8px * var(--z)) !important; border-radius: calc(14px * var(--z)) !important; opacity: 0.6; }
+.browserContainer > findbar .findbar-case-sensitive:hover { background: var(--gg-glass-over) !important; }
+.browserContainer > findbar .findbar-case-sensitive[checked] { opacity: 1; background: var(--gg-blue) !important; color: white !important; }
+
+/* ---- Where a link goes, in the lower left corner ---- */
+
+#statuspanel-label {
+  margin: 0 0 calc(7px * var(--z)) calc(7px * var(--z)) !important;
+  padding: calc(3px * var(--z)) calc(9px * var(--z)) !important;
+  border: none !important;
+  border-radius: calc(9px * var(--z)) !important;
+  background: light-dark(rgba(246, 247, 249, 0.82), rgba(44, 44, 48, 0.8)) !important;
+  backdrop-filter: blur(18px) saturate(1.6);
+  box-shadow: inset 0 0 0 0.5px light-dark(rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.1)), 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.55)), 0 3px 12px light-dark(rgba(0, 0, 0, 0.12), rgba(0, 0, 0, 0.32));
+  color: light-dark(rgba(0, 0, 0, 0.75), rgba(255, 255, 255, 0.85)) !important;
+  font: 400 calc(11px * var(--z)) var(--gg-font) !important;
+}
+
+/* ---- What websites and Firefox ask ---- */
+
+/* A sheet in the middle of the page: round, with its shadow far under it. */
+.dialogBox:not(.spotlightBox) {
+  border-radius: calc(22px * var(--z)) !important;
+  outline: 0.5px solid light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.14)) !important;
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.42) !important;
+  animation: gg-ask 0.38s var(--gg-spring);
+}
+@keyframes gg-ask { from { opacity: 0; scale: 0.92; } }
+#commonDialogWindow, #commonDialog { font: 400 calc(13px * var(--z)) var(--gg-font) !important; }
+#commonDialog { padding: calc(20px * var(--z)) calc(20px * var(--z)) calc(16px * var(--z)) !important; }
+#commonDialog #infoTitle { font-weight: 700 !important; }
+#commonDialog #iconContainer { display: none !important; }
+
+/* Sites asking for the camera, the place and so on; passwords to be kept. */
+#notification-popup, #confirmation-hint { font-family: var(--gg-font) !important; }
+
+/* What a field on a page suggests. */
+#PopupAutoComplete {
+  --panel-border-radius: calc(13px * var(--z)) !important;
+  --panel-border-color: light-dark(rgba(0, 0, 0, 0.14), rgba(255, 255, 255, 0.12)) !important;
+  --panel-background-color: light-dark(#f2f3f5, #2f2f33) !important;
+  --panel-text-color: var(--gg-ink) !important;
+  font: 400 calc(13px * var(--z)) var(--gg-font) !important;
+}
+#PopupAutoComplete .autocomplete-richlistitem:not(.autocomplete-row-item) { border-radius: calc(8px * var(--z)) !important; min-height: calc(25px * var(--z)) !important; }
+#PopupAutoComplete .autocomplete-richlistitem:not(.autocomplete-row-item)[selected] { background-color: var(--gg-blue) !important; color: white !important; }
+
+/* A note across the page's top. */
+#tab-notification-deck, .notificationbox-stack { font-family: var(--gg-font) !important; }
+
+/* ---- A private window: dark, and it says so ---- */
+
+:root[privatebrowsingmode="temporary"] {
+  color-scheme: dark !important;
+  --gg-bar: rgba(12, 12, 15, 0.62) !important;
+  --gg-bar-plain: #17171a !important;
+  --gg-glass: rgba(255, 255, 255, 0.085) !important;
+}
+#TabsToolbar > .private-browsing-indicator-button { display: none !important; }
+:root[privatebrowsingmode="temporary"] #nav-bar > .private-browsing-indicator-button {
+  display: flex !important;
+  order: 99;
+  height: var(--gg-high) !important;
+  margin: 0 0 0 calc(8px * var(--z)) !important;
+  border: none !important;
+  outline: none !important;
+  border-radius: calc(var(--gg-high) / 2) !important;
+  background: var(--gg-glass) !important;
+  box-shadow: var(--gg-rim);
+}
+
+/* ---- Tab overview (goldengate/overview.sys.mjs) ---- */
+
+/* From below: the plain ground, the page as it draws back, the others. Once it's in its place the ground covers the page
+   and its picture is there instead. */
+:root[gg-overview] {
+  #tabbrowser-tabbox { position: relative; overflow: clip !important; }
+  #tabbrowser-tabpanels { position: relative; z-index: 1; transform-origin: 0 0; pointer-events: none; }
+  #TabsToolbar { opacity: 0 !important; pointer-events: none; }
+  :is(#urlbar, #stop-reload-button) { opacity: 0 !important; pointer-events: none !important; }
+}
+#gg-overview-back { position: absolute; inset: 0; z-index: 0; background: light-dark(#e9e9ee, #1c1c1f); }
+:root[gg-overview="open"] #gg-overview-back { z-index: 2; }
+#gg-overview { position: absolute; inset: 0; z-index: 3; overflow: hidden auto; outline: none; scrollbar-width: thin; font: 400 calc(12px * var(--z)) var(--gg-font); color: var(--gg-ink); }
+#gg-overview > .gg-inner { position: relative; }
+.gg-tile {
+  position: absolute;
+  inset: 0 auto auto 0;
+  transition: translate 0.42s var(--gg-smooth), width 0.42s var(--gg-smooth), opacity 0.22s, scale 0.32s var(--gg-smooth);
+  animation: gg-tile 0.34s calc(150ms + var(--late, 0ms)) var(--gg-smooth) backwards;
+}
+.gg-tile[here] { animation-duration: 0.01s; animation-delay: 0s; }
+@keyframes gg-tile { from { opacity: 0; scale: 0.9; } }
+[still] > .gg-tile { transition: none; }
+.gg-tile[gone] { opacity: 0; scale: 0.86; pointer-events: none; }
+.gg-shot {
+  position: relative;
+  border-radius: 14px;
+  overflow: clip;
+  background: light-dark(#ffffff, #2b2b2f);
+  box-shadow: 0 0 0 0.5px light-dark(rgba(0, 0, 0, 0.18), rgba(255, 255, 255, 0.14)), 0 8px 26px light-dark(rgba(0, 0, 0, 0.16), rgba(0, 0, 0, 0.42));
+  transition: height 0.42s var(--gg-smooth), box-shadow 0.18s, scale 0.32s var(--gg-spring);
+}
+[still] > .gg-tile > .gg-shot { transition: none; }
+.gg-tile:is(:hover, [lit]) > .gg-shot { box-shadow: 0 0 0 3px light-dark(rgba(0, 0, 0, 0.16), rgba(255, 255, 255, 0.24)), 0 10px 30px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.5)); }
+.gg-tile[lit] > .gg-shot { box-shadow: 0 0 0 3.5px var(--gg-blue), 0 10px 30px light-dark(rgba(0, 0, 0, 0.2), rgba(0, 0, 0, 0.5)); }
+.gg-tile:active:not(:has(.gg-x:active)) > .gg-shot { scale: 0.975; }
+.gg-picture { display: block; width: 100%; height: 100%; animation: gg-seen 0.18s; }
+@keyframes gg-seen { from { opacity: 0; } }
+.gg-big { position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; border-radius: 10px; object-fit: contain; -moz-context-properties: fill; fill: var(--gg-soft-ink); }
+.gg-tile[seen] .gg-big { display: none; }
+.gg-x {
+  position: absolute !important;
+  inset: 8px auto auto 8px !important;
+  width: 22px !important;
+  height: 22px !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 50% !important;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 22 22' stroke='white' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M7.4 7.4l7.2 7.2M14.6 7.4l-7.2 7.2'/%3E%3C/svg%3E") center / 100% rgba(40, 40, 44, 0.72) !important;
+  opacity: 0 !important;
+  transition: opacity 0.14s, background-color 0.14s !important;
+}
+.gg-tile:hover .gg-x { opacity: 1 !important; }
+.gg-x:hover { background-color: rgba(20, 20, 22, 0.92) !important; }
+.gg-title { display: flex; align-items: center; justify-content: center; gap: 7px; height: 38px; padding: 0 8px; font-weight: 500; }
+.gg-title > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.gg-icon { width: 16px; height: 16px; flex: none; object-fit: contain; border-radius: 3px; -moz-context-properties: fill; fill: var(--gg-soft-ink); }
+/* (Which group it's in.) */
+.gg-tile[group] > .gg-title::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, #98989d); }
+.gg-tile[group="blue"] { --dot: #0a84ff; } .gg-tile[group="purple"] { --dot: #bf5af2; } .gg-tile[group="cyan"] { --dot: #64d2ff; } .gg-tile[group="orange"] { --dot: #ff9f0a; }
+.gg-tile[group="yellow"] { --dot: #ffd60a; } .gg-tile[group="pink"] { --dot: #ff375f; } .gg-tile[group="green"] { --dot: #30d158; } .gg-tile[group="red"] { --dot: #ff453a; }
+.gg-none { position: absolute; inset: 40% 0 auto; text-align: center; font-size: calc(15px * var(--z)); color: var(--gg-soft-ink); }
+/* In: the page is on its way. Out: the chosen one comes, the rest go. */
+:root[gg-overview="in"] .gg-tile[here] > .gg-shot, .gg-tile[chosen] > .gg-shot { background: none; > * { opacity: 0 !important; animation: none; } }
+:root[gg-overview="out"] .gg-tile:not([chosen]) { opacity: 0; scale: 0.92; transition-duration: 0.13s; }
+:root[gg-overview="out"] .gg-tile[chosen] > .gg-title { opacity: 0; transition: opacity 0.12s; }
+:root[gg-overview="out"] .gg-tile[chosen] > .gg-shot { box-shadow: none; }
+/* The field for finding one, where the address is otherwise. */
+#urlbar-container { position: relative; }
+#gg-find {
+  position: absolute !important;
+  inset: 0 !important;
+  z-index: 3 !important;
+  box-sizing: border-box !important;
+  height: var(--gg-high) !important;
+  margin: auto 0 !important;
+  padding: 0 calc(14px * var(--z)) 0 calc(34px * var(--z)) !important;
+  border: none !important;
+  border-radius: calc(var(--gg-high) / 2) !important;
+  background: url("chrome://global/skin/icons/search-glass.svg") calc(12px * var(--z)) 50% / calc(14px * var(--z)) no-repeat var(--gg-glass) !important;
+  -moz-context-properties: fill !important;
+  fill: var(--gg-soft-ink) !important;
+  box-shadow: var(--gg-rim) !important;
+  color: var(--gg-ink) !important;
+  font: 400 calc(13px * var(--z)) var(--gg-font) !important;
+  outline: calc(3px * var(--z)) solid light-dark(rgba(0, 122, 255, 0.5), rgba(10, 132, 255, 0.6)) !important;
+  animation: gg-seen 0.2s;
+}
+#gg-find::placeholder { color: var(--gg-soft-ink); opacity: 1; }
+:root[gg-overview]:not([gg-overview="out"]) #gg-tabs > .toolbarbutton-icon { background-color: var(--gg-glass-down) !important; }
+
+/* ---- The sidebar (goldengate/side.sys.mjs) ---- */
+
+/* As in Golden Gate: from edge to edge, a little darker than the window, coloured signs. Firefox's own row of signs is gone. */
+:root[gg-side-ready] :is(#sidebar-container, #sidebar-launcher-splitter) { display: none !important; }
+#gg-side {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--gg-side-wide, 264px);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  translate: -100% 0;
+  visibility: hidden;
+  transition: translate 0.36s var(--gg-smooth), visibility 0s 0.36s;
+  background: light-dark(rgba(232, 232, 237, 0.62), rgba(14, 14, 17, 0.42));
+  box-shadow: inset -1px 0 0 light-dark(rgba(0, 0, 0, 0.09), rgba(0, 0, 0, 0.42));
+  font: 400 calc(13px * var(--z)) var(--gg-font);
+  color: var(--gg-ink);
+  user-select: none;
+}
+@media not (-moz-windows-mica) { #gg-side { background: light-dark(#e9e9ee, #1b1b1e); } }
+:root[gg-side] #gg-side { translate: 0; visibility: visible; transition-delay: 0s; }
+#navigator-toolbox { z-index: 1; }
+#browser { min-width: 0; }
+:root[gg-side-drag] :is(#gg-side, #back-button, #TabsToolbar, #PersonalToolbar, #gg-under) { transition: none !important; }
+
+/* The bar starts beside it. */
+#nav-bar-customization-target > #back-button { margin-inline-start: var(--gg-side-gap, 0px) !important; transition: margin 0.36s var(--gg-smooth) !important; }
+#TabsToolbar, #PersonalToolbar { margin-inline-start: var(--gg-side, 0px) !important; }
+#TabsToolbar { transition: max-height 0.3s var(--gg-smooth), padding 0.3s var(--gg-smooth), opacity 0.2s, visibility 0.3s, margin 0.36s var(--gg-smooth) !important; }
+#PersonalToolbar { transition: margin 0.36s var(--gg-smooth) !important; }
+#gg-under { clip-path: inset(0 0 0 var(--gg-side, 0px)); transition: opacity 0.2s, clip-path 0.36s var(--gg-smooth); }
+#nav-bar #sidebar-button[checked] > :is(.toolbarbutton-icon, .toolbarbutton-badge-stack) { background-color: transparent !important; }
+:root[inDOMFullscreen] #gg-side { display: none; }
+:root[inDOMFullscreen] #browser { margin-inline-start: 0 !important; }
+
+#gg-side > .gg-top { flex: none; height: var(--gg-row); -moz-window-dragging: drag; }
+#gg-side > .gg-list { flex: 1; min-height: 0; overflow: hidden auto; padding: calc(4px * var(--z)) calc(10px * var(--z)) calc(16px * var(--z)); scrollbar-width: thin; }
+#gg-side > .gg-edge { position: absolute; inset: 0 -3px 0 auto; width: 7px; cursor: ew-resize; }
+#gg-side .gg-group { padding: calc(16px * var(--z)) calc(8px * var(--z)) calc(5px * var(--z)); font-size: calc(11px * var(--z)); font-weight: 600; color: var(--gg-soft-ink); }
+#gg-side .gg-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--z));
+  height: calc(28px * var(--z));
+  padding: 0 calc(8px * var(--z)) 0 calc(8px * var(--z) + 18px * var(--z) * var(--deep, 0));
+  border-radius: calc(8px * var(--z));
+}
+#gg-side .gg-row[gg-lit] { background: light-dark(rgba(0, 0, 0, 0.09), rgba(255, 255, 255, 0.12)); }
+#gg-side .gg-row:active { background: light-dark(rgba(0, 0, 0, 0.13), rgba(255, 255, 255, 0.17)); }
+#gg-side .gg-label { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#gg-side .gg-more { flex: none; font-size: calc(11px * var(--z)); color: var(--gg-soft-ink); font-variant-numeric: tabular-nums; }
+#gg-side .gg-glyph { flex: none; width: calc(18px * var(--z)); text-align: center; font: 400 calc(16px * var(--z)) / 1 "GG Icons"; color: var(--gg-blue); }
+#gg-side .gg-icon { flex: none; width: 16px; height: 16px; margin: 0 1px; border-radius: 3px; object-fit: contain; -moz-context-properties: fill; fill: var(--gg-soft-ink); }
+/* (The arrow is at the right end, as on a Mac's groups.) */
+#gg-side .gg-fold {
+  order: 9;
+  flex: none;
+  width: calc(12px * var(--z));
+  height: calc(12px * var(--z));
+  background: url("icons/forward.svg") center / contain no-repeat;
+  -moz-context-properties: fill, fill-opacity;
+  fill: var(--gg-soft-ink);
+  transition: rotate 0.22s var(--gg-smooth);
+}
+#gg-side .gg-fold[gg-open] { rotate: 90deg; }
+#gg-side .gg-shut { all: unset; flex: none; width: calc(16px * var(--z)); height: calc(16px * var(--z)); border-radius: 50%; display: none; opacity: 0.7; background: url("icons/close.svg") center / 62% no-repeat; -moz-context-properties: fill, fill-opacity; fill: var(--gg-ink); }
+#gg-side .gg-row:hover .gg-shut { display: block; }
+#gg-side .gg-shut:hover { opacity: 1 !important; background-color: var(--gg-glass-down); }
+#gg-side .gg-head { flex: none; padding: 0 calc(12px * var(--z)); }
+#gg-side .gg-head:empty { display: none; }
+#gg-side .gg-headline { display: flex; align-items: center; gap: calc(6px * var(--z)); height: calc(30px * var(--z)); }
+#gg-side .gg-name { font-size: calc(15px * var(--z)); font-weight: 700; }
+#gg-side .gg-back { all: unset; width: calc(24px * var(--z)); height: calc(24px * var(--z)); border-radius: 50%; background: url("icons/back.svg") center / 66% no-repeat; -moz-context-properties: fill, fill-opacity; fill: var(--gg-ink); }
+#gg-side .gg-back:hover { background-color: var(--gg-glass-over); }
+#gg-side .gg-seek {
+  all: unset;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(28px * var(--z));
+  margin: calc(6px * var(--z)) 0 calc(8px * var(--z));
+  padding: 0 calc(10px * var(--z)) 0 calc(29px * var(--z));
+  border-radius: calc(14px * var(--z));
+  background: url("chrome://global/skin/icons/search-glass.svg") calc(9px * var(--z)) 50% / calc(13px * var(--z)) no-repeat light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.09));
+  -moz-context-properties: fill;
+  fill: var(--gg-soft-ink);
+  user-select: text;
+}
+#gg-side .gg-seek::placeholder { color: var(--gg-soft-ink); opacity: 1; }
+#gg-side .gg-seek:focus { outline: calc(3px * var(--z)) solid light-dark(rgba(0, 122, 255, 0.5), rgba(10, 132, 255, 0.6)); }
+#gg-side .gg-empty { padding: calc(40px * var(--z)) 0; text-align: center; color: var(--gg-soft-ink); }
+
+/* What add-ons put at the side keeps Firefox's place, without its frame. */
+#sidebar-box { background: none !important; padding: 0 !important; }
+#sidebar { border-radius: 0 !important; box-shadow: none !important; outline: none !important; }
+#sidebar-panel-header { font-family: var(--gg-font) !important; }
+
+/* ---- The page ---- */
+
+#tabbrowser-tabpanels { background-color: var(--gg-bar-plain) !important; }
+.browserContainer { border-radius: 0 !important; }

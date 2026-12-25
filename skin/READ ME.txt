@@ -1,0 +1,38 @@
+Firefox Safari look
+===================
+
+Makes Firefox look and work more like Safari in macOS Golden Gate: glass bar,
+tab overview, sidebar, start page, and Mac window buttons.
+It's still your own Firefox. Tabs, bookmarks and passwords stay as they are.
+
+You need: Windows 11 and Firefox from firefox.com (not from the Microsoft Store).
+
+PUT IT ON
+1. Right-click the zip, choose Extract All.
+2. Close Firefox.
+3. Double-click install.bat. (If Windows warns about it: More info > Run anyway.)
+4. Say yes when Windows asks for permission. Then open Firefox.
+
+TAKE IT OFF
+Close Firefox and double-click remove.bat.
+
+WHAT IT DOES TO YOUR PC
+- Puts a "chrome" folder and a "user.js" in your Firefox profile. If you had your
+  own, they're kept, with "before-safari" in their names.
+- Changes some Firefox settings, listed in user.js. Some save memory, one hides
+  the chatbot from the menus.
+- Puts two small files in Firefox's program folder. They let Firefox run the
+  scripts in chrome\goldengate, with full access to the browser. The glass, the
+  sidebar and the overview need that. Everything is plain text, so you can read it.
+- Asks before it turns on Windows' "Transparency effects", if they're off.
+- Writes install-log.txt and log.txt in this folder, for finding faults. They never
+  say which pages you visit, but install-log.txt has your Windows user name in it.
+  Don't pass those two on.
+
+GOOD TO KNOW
+- With Apple's San Francisco font installed it looks closest to a Mac. It isn't in
+  here, because it's Apple's. Without it, Windows' own font is used.
+- A big Firefox update can break parts of the look. remove.bat always takes it off.
+
+Not made by Mozilla or Apple.
+Menu icons: Lucide (chrome\goldengate\icons-licence.txt).

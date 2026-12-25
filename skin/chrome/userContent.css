@@ -1,0 +1,34 @@
+/* What websites and Firefox's own pages get from the Safari look. (A website's own choices always win over the first two
+ * parts: Firefox puts what's here below them.) */
+
+/* Many sites ask for a Mac's own letters by these names. Here they get them, if San Francisco is installed. */
+@font-face { font-family: -apple-system; font-weight: 1 449; src: local("SF Pro Text Regular"), local("SFProText-Regular"), local("SF Pro Display Regular"), local("SFProDisplay-Regular"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: -apple-system; font-weight: 450 549; src: local("SF Pro Text Medium"), local("SFProText-Medium"), local("SF Pro Display Medium"), local("SFProDisplay-Medium"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: -apple-system; font-weight: 550 649; src: local("SF Pro Text Semibold"), local("SFProText-Semibold"), local("SF Pro Display Semibold"), local("SFProDisplay-Semibold"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: -apple-system; font-weight: 650 1000; src: local("SF Pro Text Bold"), local("SFProText-Bold"), local("SF Pro Display Bold"), local("SFProDisplay-Bold"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: BlinkMacSystemFont; font-weight: 1 449; src: local("SF Pro Text Regular"), local("SFProText-Regular"), local("SF Pro Display Regular"), local("SFProDisplay-Regular"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: BlinkMacSystemFont; font-weight: 450 549; src: local("SF Pro Text Medium"), local("SFProText-Medium"), local("SF Pro Display Medium"), local("SFProDisplay-Medium"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: BlinkMacSystemFont; font-weight: 550 649; src: local("SF Pro Text Semibold"), local("SFProText-Semibold"), local("SF Pro Display Semibold"), local("SFProDisplay-Semibold"), local("SF Pro"), local("SFPro-Regular"); }
+@font-face { font-family: BlinkMacSystemFont; font-weight: 650 1000; src: local("SF Pro Text Bold"), local("SFProText-Bold"), local("SF Pro Display Bold"), local("SFProDisplay-Bold"), local("SF Pro"), local("SFPro-Regular"); }
+
+/* What you select is a clear blue, and the letters stay as they are; ticks and sliders are a Mac's blue. */
+::selection { background-color: rgba(10, 132, 255, 0.36); }
+:root { accent-color: light-dark(#007aff, #0a84ff); }
+
+/* Firefox's own pages: settings, add-ons, downloads and the like. */
+@-moz-document url-prefix("about:"), url-prefix("chrome://") {
+  :root {
+    --gg-blue: light-dark(#007aff, #0a84ff);
+    --color-accent-primary: var(--gg-blue) !important;
+    --color-accent-primary-hover: light-dark(#0a6fe0, #3b9cff) !important;
+    --color-accent-primary-active: light-dark(#0062cc, #0a74e0) !important;
+    --button-text-color-primary: #ffffff !important;
+    --button-text-color-primary-hover: #ffffff !important;
+    --button-text-color-primary-active: #ffffff !important;
+    --focus-outline-color: light-dark(rgba(0, 122, 255, 0.55), rgba(10, 132, 255, 0.65)) !important;
+    --button-border-radius: 9999px !important;
+    --button-font-weight: 500 !important;
+    --font-weight-semibold: 600 !important;
+  }
+  :root:not([gg-own]), :root:not([gg-own]) :is(body, button, input, select, textarea, label, h1, h2, h3) { font-family: "SF Pro Text", "SF Pro Display", "SF Pro", "Segoe UI Variable Text", "Segoe UI", sans-serif !important; }
+}
