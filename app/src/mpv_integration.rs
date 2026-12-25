@@ -3350,7 +3350,7 @@ fn handle_event(
                 // (Not by the last words about the one before it.)
                 let of_this_one = state.loaded
                     && state.started.is_some_and(|started| {
-                        session.load_requested_at.is_none_or(|asked| started > asked)
+                        session.load_requested_at.is_some_and(|asked| started > asked)
                     });
                 let begun = of_this_one && !session.came;
                 session.came |= of_this_one;
@@ -5571,6 +5571,7 @@ fn reset_autohide_timer(
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak_ui.upgrade()
                     && !ui.get_player_paused()
+                    && ui.get_player_error().is_empty()
                     && !ui.get_player_show_subtitles_menu()
                     && !ui.get_player_show_audio_menu()
                     && !ui.get_player_show_speed_menu()

@@ -605,6 +605,9 @@ export component PlayerPage inherits Rectangle {
         }
     }
 
+    // The way back is in sight with the words that it can't be played.
+    changed error-message => { if (root.error-message != "") { root.activity(); } }
+
     changed active-video-id => {
         root.next-popup-dismissed = false;
         root.show-next-video-popup = false;
@@ -698,7 +701,8 @@ export component PlayerPage inherits Rectangle {
         background: Tv.page;
         z: 140;
         Image { width: 100%; height: 100%; source: root.poster-image; image-fit: cover; opacity: 0.16; }
-        TouchArea { }
+        // (Nothing below it hears of the pointer any more.)
+        TouchArea { pointer-event(event) => { if (event.kind == PointerEventKind.move) { root.activity(); } } }
 
         VerticalLayout {
             x: (parent.width - self.width) / 2;
