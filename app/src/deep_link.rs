@@ -85,7 +85,7 @@ pub fn handle(
         Ok(deep_link) => deep_link,
         Err(error) => {
             tracing::warn!(%error, "unsupported or malformed deep link");
-            ui.set_error_message(format!("Could not open link: {error}").into());
+            ui.set_notice(format!("Could not open link: {error}").into());
             show_window(ui);
             return;
         }
@@ -156,7 +156,7 @@ pub fn handle(
             show_window(ui);
         }
         DeepLink::Error(message) => {
-            ui.set_error_message(message.into());
+            ui.set_notice(message.into());
             show_window(ui);
         }
     }
@@ -460,6 +460,10 @@ fn open_player(
     navigation: &NavigationController,
     player: PlayerDeepLink,
 ) {
+    if !crate::mpv_integration::is_ready() {
+        ui.set_notice(crate::mpv_integration::NOT_READY.into());
+        return;
+    }
     if let (Some(media_type), Some(media_id)) = (&player.media_type, &player.media_id) {
         open_details(
             ui,
@@ -488,6 +492,25 @@ fn open_player(
         .as_deref()
         .unwrap_or(title);
     ui.set_player_title(title.into());
+    ui.set_player_heading(title.into());
+    // ("tt0123456:1:3": enough to say which one it is until its page is here.)
+    let line = player
+        .video_id
+        .as_deref()
+        .and_then(|id| {
+            let mut parts = id.rsplit(':');
+            let episode = parts.next()?.parse().ok()?;
+            let season = parts.next()?.parse().ok()?;
+            parts.next()?;
+            Some(crate::mpv_integration::episode_line(season, episode, ""))
+        })
+        .unwrap_or_default();
+    ui.set_player_line(line.into());
+    ui.set_player_of_title(player.media_id.is_some());
+    ui.set_player_poster_image(Default::default());
+    // (Not the last picture of the film before.)
+    ui.set_player_video_frame(Default::default());
+    ui.set_player_has_video_frame(false);
     ui.set_player_stream_name(stream_name.into());
     ui.set_player_error("".into());
     ui.set_player_loading(true);

@@ -3,7 +3,8 @@ import { Motion } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
-import { SearchBox, SearchSuggestion } from "components/search.slint";
+import { CardMenu, MenuPanel, MenuRow, MenuLine, MenuHead, Notice } from "components/menu.slint";
+import { Menus, MenuEntry } from "components/menu_state.slint";
 import { ButtonSurface, MenuButton, PillButton, IconAction, IconActionPair } from "components/button.slint";
 import { Checkbox } from "components/checkbox.slint";
 import { RadioButton } from "components/radio_button.slint";
@@ -94,7 +95,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, SearchSuggestion, DownloadItem, HotkeyItem }
+export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -233,10 +234,10 @@ export component MainWindow inherits Window {
     callback window-zoom;
     callback window-drag;
     callback window-resize(int);
-    // Pages without the sidebar get a slim bar with the window's buttons.
+    // The login page has a slim bar with the window's buttons. The others have
+    // them over the page, and move the window by what is free at their own top.
     private property <length> title-strip: root.is-fullscreen || root.player-pip-active
-        || root.effective-show-player || (!root.show-auth-page && !root.effective-show-details)
-        ? 0px : 34 * root.ui-unit / 14;
+        || root.effective-show-player || !root.show-auth-page ? 0px : 34 * root.ui-unit / 14;
     callback event-dismiss(string);
     callback event-action(string, string);
 
@@ -416,6 +417,8 @@ export component MainWindow inherits Window {
     in property <image> anonymous-icon: @image-url("assets/images/anonymous.png");
     in-out property <bool> loading: false;
     in-out property <string> error-message: "";
+    // Something the user asked for didn't work, on any of the pages.
+    in-out property <string> notice: "";
 
     // Plugin system
     in-out property <[PluginAction]> plugin-actions: [];
@@ -430,8 +433,9 @@ export component MainWindow inherits Window {
     in-out property <[BoardSection]> board-sections: [];
     in-out property <bool> board-show-server-warning: false;
     in-out property <[BoardSection]> search-sections: [];
-    in-out property <[SearchSuggestion]> search-suggestions: [];
     in-out property <string> search-query: "";
+    // What the results on the page are for; "" shows the kinds of film to browse.
+    in-out property <string> search-asked: "";
     in-out property <bool> search-loading: false;
     in-out property <int> search-catalog-count: 0;
     
@@ -666,10 +670,18 @@ export component MainWindow inherits Window {
     in-out property <string> detail-trailer-selection-id: "";
     in property <bool> show-details: false;
     in-out property <bool> details-loading: false;
+    // Which title the page is about, and: Play was pressed for it already, on Home.
+    in-out property <string> detail-id: "";
+    in-out property <bool> detail-asked: false;
     // Only what its card knew is there so far; and: no add-on has more.
     in-out property <bool> details-partial: false;
     in-out property <bool> details-failed: false;
     callback details-retry();
+    // Play goes on in the middle; and: not this time.
+    in-out property <bool> detail-resumed: false;
+    callback details-rewind();
+    // Whose sources are in the list: an episode's id, or the movie's.
+    in-out property <string> stream-links-for: "";
     
     // Details Series View bindings
     in-out property <bool> detail-is-series: false;
@@ -708,6 +720,10 @@ export component MainWindow inherits Window {
     // Player Page parameters
     in property <bool> show-player: false;
     in-out property <string> player-title: "";
+    // What's playing: "Low Orbit", and "S1, E3 · Fog". And whether it's the title whose page is open.
+    in-out property <string> player-heading: "";
+    in-out property <string> player-line: "";
+    in-out property <bool> player-of-title: false;
     in-out property <string> player-stream-name: "";
     in-out property <image> player-poster-image;
     in-out property <image> player-video-frame;
@@ -882,6 +898,7 @@ export component MainWindow inherits Window {
     in-out property <string> settings-streaming-https-endpoint: "Disabled";
     in-out property <string> settings-streaming-transcode-profile: "Disabled";
     in-out property <bool> settings-pause-on-minimize: false;
+    in-out property <bool> settings-esc-exit-fullscreen: true;
     in-out property <bool> settings-quit-on-close: true;
     in-out property <bool> settings-export-loading: false;
     in-out property <int> settings-export-state: 0;
@@ -957,6 +974,7 @@ export component MainWindow inherits Window {
     callback settings-change-streaming-https-endpoint(string);
     callback settings-change-streaming-transcode-profile(string);
     callback settings-change-pause-on-minimize(bool);
+    callback settings-change-esc-exit-fullscreen(bool);
     callback settings-change-quit-on-close(bool);
     in-out property <length> library-scroll-y: 0px;
 
@@ -1026,7 +1044,6 @@ export component MainWindow inherits Window {
     // Global search callbacks
     callback global-search-edited(string);
     callback global-search-submitted(string);
-    callback global-search-suggestion-selected(string);
     callback search-item-selected(string, string, string);
     callback search-catalog-visible(int);
     // A card's picture, one for a wide card, and one in full size.
@@ -1256,45 +1273,61 @@ export component MainWindow inherits Window {
         }
     }
 
-    app-shortcuts := FocusScope {
-        KeyBinding { keys: @keys("1"); enabled: !root.effective-show-player; activated => { root.tab-changed(0); } }
-        KeyBinding { keys: @keys("2"); enabled: !root.effective-show-player; activated => { root.tab-changed(1); } }
-        KeyBinding {
-            keys: @keys("3");
-            enabled: !root.effective-show-player;
-            activated => {
-                root.library-continue-watching-mode = false;
-                root.tab-changed(2);
-            }
+    // Whether a text field has the keyboard: then its keys are only its own.
+    out property <bool> typing: TextInputInterface.text-input-focused;
+    // Counted up for the page that it is about, which can't be called from here.
+    private property <int> escapes: 0;
+    private property <int> finds: 0;
+
+    // Escape: what's open on top goes first, then a title's page. False: there is nothing it could do.
+    public function escape() -> bool {
+        if (Menus.open) { Menus.open = false; return true; }
+        // (Slint closes an open list itself.)
+        if (Tv.lists > 0) { Tv.lists = 0; return false; }
+        if (root.profile-menu-open) { root.profile-menu-open = false; return true; }
+        if (root.shortcuts-modal-open || root.gamepad-modal-open) {
+            root.shortcuts-modal-open = false;
+            root.gamepad-modal-open = false;
+            return true;
         }
-        KeyBinding { keys: @keys("4"); enabled: !root.effective-show-player; activated => { root.tab-changed(5); } }
-        KeyBinding { keys: @keys("5"); enabled: !root.effective-show-player; activated => { root.tab-changed(3); } }
-        KeyBinding { keys: @keys("6"); enabled: !root.effective-show-player; activated => { root.tab-changed(4); } }
-        KeyBinding { keys: @keys("7"); enabled: !root.effective-show-player; activated => { root.tab-changed(7); } }
-        KeyBinding { keys: @keys("0"); enabled: !root.effective-show-player; activated => { root.tab-changed(6); } }
-        KeyBinding { keys: @keys(Backspace); enabled: !root.effective-show-player; activated => { root.navigation-back(); } }
-        KeyBinding { keys: @keys(Control + Backspace); enabled: !root.effective-show-player; activated => { root.navigation-forward(); } }
+        if (root.hotkey-editor-open) { root.hotkey-editor-open = false; root.hotkey-conflict = ""; return true; }
+        if (root.event-modal-open) { root.event-dismiss(root.event-modal-id); return true; }
+        if (root.show-profile-manager) { root.show-profile-manager = false; root.profile-manager-error = ""; return true; }
+        if (root.show-integrations-manager) { root.show-integrations-manager = false; return true; }
+        if (root.show-operations-manager) { root.show-operations-manager = false; return true; }
+        if (root.update-dialog-open) {
+            if (!root.update-installing) { root.update-dialog-open = false; root.update-dismiss(); }
+            return true;
+        }
+        if (root.onboarding-dialog-open || root.show-profile-picker || root.show-auth-page) { return false; }
+        if (root.effective-show-details) { root.escapes += 1; return true; }
+        if (root.addon-details-open) { root.navigation-back(); return true; }
+        if (root.is-fullscreen && root.settings-esc-exit-fullscreen) { root.toggle-fullscreen(); return true; }
+        return false;
+    }
+
+    // Back: like Escape on a title's page, which may have something open.
+    public function go-back() {
+        if (root.show-auth-page || root.show-profile-picker || root.onboarding-dialog-open) { return; }
+        if (root.effective-show-details) { root.escapes += 1; } else { root.navigation-back(); }
+    }
+
+    public function find() {
+        if (!root.show-main-shell || root.show-profile-picker || root.onboarding-dialog-open) { return; }
+        root.tab-changed(6);
+        root.finds += 1;
+    }
+
+    app-shortcuts := FocusScope {
         KeyBinding {
             keys: @keys(Control + "/");
             enabled: !root.effective-show-player;
-            activated => {
-                root.shortcuts-modal-open = !root.shortcuts-modal-open;
-            }
+            activated => { root.shortcuts-modal-open = !root.shortcuts-modal-open; }
         }
         KeyBinding {
             keys: @keys(Control + G);
             enabled: !root.effective-show-player;
             activated => { root.gamepad-modal-open = !root.gamepad-modal-open; }
-        }
-        KeyBinding {
-            keys: @keys(Escape);
-            enabled: !root.effective-show-player
-                && (root.shortcuts-modal-open || root.gamepad-modal-open);
-            activated => {
-                root.shortcuts-modal-open = false;
-                root.gamepad-modal-open = false;
-                app-shortcuts.focus();
-            }
         }
     }
 
@@ -1350,157 +1383,6 @@ export component MainWindow inherits Window {
             spacing: 0;
             padding: 0;
 
-            // Official horizontal navigation bar.
-            Rectangle {
-                height: 0px;
-                clip: true;
-                visible: !root.effective-show-details;
-                background: transparent;
-                z: 100;
-
-                HorizontalLayout {
-                    padding-right: root.ui-unit;
-                    alignment: space-between;
-
-                    // Left Block: Logo symbol
-                    Rectangle {
-                        width: Theme.vertical-nav-bar-size;
-                        height: Theme.horizontal-nav-bar-size;
-                        
-                        Image {
-                            source: @image-url("assets/images/stremio-logo.svg");
-                            width: 2.5 * root.ui-unit;
-                            height: 2.5 * root.ui-unit;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            opacity: 0.9;
-                        }
-                    }
-
-                    // Search bar in top navbar
-                    HorizontalLayout {
-                        alignment: center;
-                        padding-top: 1 * root.ui-unit;
-                        padding-bottom: 1 * root.ui-unit;
-                        padding-left: 2 * root.ui-unit;
-                        padding-right: 2 * root.ui-unit;
-                        
-                        search-input := SearchBox {
-                            width: 28 * root.ui-unit;
-                            height: 3.5 * root.ui-unit;
-                            unit: root.ui-unit;
-                            text <=> root.search-query;
-                            suggestions: root.search-suggestions;
-                            edited(value) => {
-                                global-search-edited(value);
-                                if (root.effective-active-tab == 1
-                                    || root.effective-active-tab == 8
-                                    || root.effective-active-tab == 9
-                                    || root.effective-active-tab == 10
-                                    || root.effective-active-tab == 11) {
-                                    discover-search-changed(value);
-                                } else if (root.effective-active-tab == 2) {
-                                    library-search-changed(value);
-                                }
-                            }
-                            accepted(value) => {
-                                if (value != "") {
-                                    global-search-submitted(value);
-                                }
-                            }
-                            cleared => { global-search-edited(""); }
-                            suggestion-selected(_id, _media-type, title) => {
-                                root.search-query = title;
-                                root.global-search-suggestion-selected(title);
-                            }
-                        }
-                    }
-
-                    HorizontalLayout {
-                        spacing: 0.5 * root.ui-unit;
-                        alignment: center;
-                        padding-top: 0.5 * root.ui-unit;
-
-                        Rectangle {
-                            width: 3.5 * root.ui-unit;
-                            height: 3.5 * root.ui-unit;
-                            border-radius: 0.75 * root.ui-unit;
-                            background: top-fullscreen.has-hover ? Theme.overlay : transparent;
-                            top-fullscreen := TouchArea {
-                                clicked => { root.player-toggle-fullscreen(); }
-                            }
-                             Image {
-                                source: @image-url("assets/images/icons/maximize.svg");
-                                width: 2 * root.ui-unit;
-                                height: 2 * root.ui-unit;
-                                x: (parent.width - self.width) / 2;
-                                y: (parent.height - self.height) / 2;
-                                opacity: 0.6;
-                                image-fit: contain;
-                            }
-                        }
-
-                        Rectangle {
-                            width: 5.5 * root.ui-unit;
-                            height: 3.5 * root.ui-unit;
-                            border-radius: 0.75 * root.ui-unit;
-                            background: profile-area.has-hover ? Theme.overlay : transparent;
-
-                            profile-area := TouchArea {
-                                clicked => { root.profile-menu-open = !root.profile-menu-open; }
-                            }
-
-                            Rectangle {
-                                x: 0.55 * root.ui-unit;
-                                y: 0.55 * root.ui-unit;
-                                width: 2.4 * root.ui-unit;
-                                height: 2.4 * root.ui-unit;
-                                background: Theme.accent;
-                                border-radius: self.width / 2;
-                                border-width: 0.15 * root.ui-unit;
-                                border-color: Theme.accent;
-                                clip: true;
-                            
-                                if (username == "" || username == "Guest") : Image {
-                                    source: anonymous-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                            
-                                if (username != "" && username != "Guest" && has-avatar-image) : Image {
-                                    source: avatar-image;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                            
-                                if (username != "" && username != "Guest" && !has-avatar-image) : Image {
-                                    source: default-avatar-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                            }
-
-                            Image {
-                                x: parent.width - self.width - 0.55 * root.ui-unit;
-                                y: (parent.height - self.height) / 2;
-                                width: root.ui-unit;
-                                height: root.ui-unit;
-                                source: @image-url("assets/images/icons/caret-down.svg");
-                                colorize: Theme.text-primary;
-                                opacity: 0.6;
-                                image-fit: contain;
-                            }
-                        }
-                    }
-                }
-
-            }
-
             if (root.settings-update-state == 2 && !root.updater-banner-dismissed) : Rectangle {
                 height: 4 * root.ui-unit;
                 background: Theme.accent;
@@ -1553,7 +1435,7 @@ export component MainWindow inherits Window {
                     username: username == "Guest" ? "" : username;
                     initial: avatar-letter;
                     query <=> root.search-query;
-                    suggestions: root.search-suggestions;
+                    find: root.finds;
                     change-tab(tab) => {
                         root.theme-studio-open = false;
                         if (tab == 4) {
@@ -1561,18 +1443,16 @@ export component MainWindow inherits Window {
                         } else if (tab == 2) {
                             root.library-continue-watching-mode = false;
                         }
+                        // What was searched for doesn't belong to the other pages.
+                        if (tab != 6) {
+                            root.search-query = "";
+                            root.search-asked = "";
+                            app-shortcuts.focus();
+                        }
                         root.tab-changed(tab);
                     }
-                    search-edited(value) => {
-                        global-search-edited(value);
-                        if (root.effective-active-tab == 1 || root.effective-active-tab >= 8) {
-                            discover-search-changed(value);
-                        } else if (root.effective-active-tab == 2) {
-                            library-search-changed(value);
-                        }
-                    }
-                    search-accepted(value) => { if (value != "") { global-search-submitted(value); } }
-                    suggestion-selected(_id, _media-type, title) => { root.global-search-suggestion-selected(title); }
+                    search-edited(value) => { global-search-edited(value); }
+                    search-accepted(value) => { global-search-submitted(value); }
                     profile-clicked => { root.profile-menu-open = !root.profile-menu-open; }
                     zoom-window => { root.window-zoom(); }
                     drag-window => { root.window-drag(); }
@@ -1919,6 +1799,7 @@ export component MainWindow inherits Window {
                         authenticated: root.username != "" && root.username != "Guest";
                         trakt-authenticated: settings-trakt-authenticated;
                         pause-on-minimize: settings-pause-on-minimize;
+                        esc-exit-fullscreen: settings-esc-exit-fullscreen;
                         quit-on-close: settings-quit-on-close;
                         export-loading: root.debug-preview-enabled && root.debug-preview-page == 4
                             ? root.debug-preview-state == "exporting"
@@ -2035,6 +1916,7 @@ export component MainWindow inherits Window {
                         change-streaming-https-endpoint(val) => { settings-change-streaming-https-endpoint(val); }
                         change-streaming-transcode-profile(val) => { settings-change-streaming-transcode-profile(val); }
                         change-pause-on-minimize(val) => { settings-change-pause-on-minimize(val); }
+                        change-esc-exit-fullscreen(val) => { settings-change-esc-exit-fullscreen(val); }
                         change-quit-on-close(val) => { settings-change-quit-on-close(val); }
                         open-external-url(url) => { root.open-external-url(url); }
                         open-theme-studio => { root.theme-studio-open = true; }
@@ -2095,7 +1977,7 @@ export component MainWindow inherits Window {
                         height: parent.height;
                         unit: root.ui-unit;
                         query: root.debug-preview-enabled && root.debug-preview-page == 6
-                            && root.debug-preview-state == "idle" ? "" : search-query;
+                            && root.debug-preview-state == "idle" ? "" : root.debug-preview-enabled ? root.search-query : root.search-asked;
                         sections: root.debug-preview-enabled && root.debug-preview-page == 6
                             && (root.debug-preview-state == "empty"
                                 || root.debug-preview-state == "loading"
@@ -2317,6 +2199,15 @@ export component MainWindow inherits Window {
                 }
             }
             next-up: root.detail-next-up;
+            resumed: root.detail-resumed;
+            rewind => { root.details-rewind(); }
+            streams-for: root.stream-links-for;
+            title-id: root.detail-id;
+            asked: root.detail-asked;
+            taken-up => { root.detail-asked = false; }
+            escapes: root.escapes;
+            drag-window => { root.window-drag(); }
+            zoom-window => { root.window-zoom(); }
             partial: root.details-partial;
             failed: root.details-failed;
             retry => { root.details-retry(); }
@@ -2372,8 +2263,11 @@ export component MainWindow inherits Window {
             z: 1000;
             
             item-title: player-title;
+            heading: root.player-heading;
+            line: root.player-line;
             stream-name: player-stream-name;
-            poster-image: player-poster-image;
+            // Until the film is there: its wide picture, if there is one.
+            poster-image: root.player-of-title && root.detail-background.width > 0 ? root.detail-background : player-poster-image;
             video-frame: player-video-frame;
             has-video-frame: root.debug-preview-enabled && root.debug-preview-page == 8
                 ? root.debug-preview-state != "player-loading"
@@ -2579,167 +2473,63 @@ export component MainWindow inherits Window {
                     }
                 }
 
-                if (root.profile-menu-open) : Rectangle {
-                    x: 0.85 * root.ui-unit;
-                    y: root.height - self.height - 4.3 * root.ui-unit;
-                    width: 22 * root.ui-unit;
-                    height: layout.preferred-height;
-                    border-radius: 0.75 * root.ui-unit;
-                    background: Tv.glass-panel;
-                    clip: true;
+                if (root.profile-menu-open) : account := MenuPanel {
+                    private property <bool> guest: root.username == "" || root.username == "Guest";
+                    u: root.ui-unit / 14;
+                    up: true;
+                    from-x: 24 * self.u;
+                    x: 12 * self.u;
+                    y: root.height - self.height - 60 * self.u;
+                    width: 258 * self.u;
                     z: 200;
 
-                    layout := VerticalLayout {
-                        spacing: 0px;
-
-                        HorizontalLayout {
-                            height: 7 * root.ui-unit;
-                            padding-left: root.ui-unit;
-                            padding-right: root.ui-unit;
-                            spacing: root.ui-unit;
-                            alignment: start;
-
-                            Rectangle {
-                                width: 4 * root.ui-unit;
-                                height: 4 * root.ui-unit;
-                                border-radius: self.width / 2;
-                                background: Theme.text-primary;
-                                clip: true;
-                                y: (parent.height - self.height) / 2;
-
-                                if (username == "" || username == "Guest") : Image {
-                                    source: anonymous-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                                if (username != "" && username != "Guest" && has-avatar-image) : Image {
-                                    source: avatar-image;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                                if (username != "" && username != "Guest" && !has-avatar-image) : Image {
-                                    source: default-avatar-icon;
-                                    width: parent.width;
-                                    height: parent.height;
-                                    image-fit: cover;
-                                }
-                            }
-
-                            VerticalLayout {
-                                alignment: center;
-                                spacing: 0.5 * root.ui-unit;
-                                Text {
-                                    text: username == "" || username == "Guest" ? @tr("ANONYMOUS_USER" => "Anonymous user") : username;
-                                    color: Theme.text-primary;
-                                    font-size: root.ui-unit;
-                                    overflow: elide;
-                                }
-                                Text {
-                                    text: username == "" || username == "Guest" ? @tr("Log in / Sign up") : @tr("LOG_OUT" => "Log out");
-                                    color: Theme.accent;
-                                    font-size: 0.9 * root.ui-unit;
-                                    font-weight: 600;
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => {
-                                            root.profile-menu-open = false;
-                                            if (username == "" || username == "Guest") {
-                                                username = "";
-                                            } else {
-                                                root.logout();
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                    Rectangle {
+                        height: 54 * account.u;
+                        Rectangle {
+                            x: 9 * account.u;
+                            width: 36 * account.u;
+                            height: self.width;
+                            border-radius: self.width / 2;
+                            clip: true;
+                            background: @linear-gradient(180deg, #a5abb8 0%, #858993 100%);
+                            if (!root.has-avatar-image) : Text { text: root.username == "" ? "?" : root.avatar-letter; color: white; font-family: Tv.font; font-size: 17 * root.ui-unit / 14; font-weight: 600; }
+                            if (root.has-avatar-image) : Image { width: 100%; height: 100%; source: root.avatar-image; image-fit: cover; }
                         }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode");
-                            show-icon: true;
-                            icon-source: root.is-fullscreen ? @image-url("assets/images/icons/minimize.svg") : @image-url("assets/images/icons/maximize.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.toggle-fullscreen();
-                            }
+                        Text {
+                            x: 55 * account.u;
+                            y: 9 * account.u;
+                            width: parent.width - 64 * account.u;
+                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous user") : root.username;
+                            color: white; font-family: Tv.text-font; font-size: 13 * account.u; font-weight: 600; overflow: elide;
                         }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("SETTINGS" => "Settings");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/settings.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.tab-changed(4);
-                            }
+                        Text {
+                            x: 55 * account.u;
+                            y: 27 * account.u;
+                            text: account.guest ? @tr("Not signed in") : @tr("Stremio account");
+                            color: Tv.second; font-family: Tv.text-font; font-size: 11 * account.u;
                         }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("ADDONS" => "Addons");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/addons.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.tab-changed(3);
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet link");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/magnet-link.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.play-url-magnet-from-clipboard();
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("HELP_FEEDBACK" => "Help & Feedback");
-                            show-icon: true;
-                            icon-source: @image-url("assets/images/icons/help.svg");
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://stremio.zendesk.com/");
-                            }
-                        }
-
-                        Rectangle { height: 1px; background: Theme.overlay; }
-
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("TERMS_OF_SERVICE" => "Terms of Service");
-                            show-icon: false;
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/tos");
-                            }
-                        }
-                        MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("PRIVACY_POLICY" => "Privacy Policy");
-                            show-icon: false;
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/privacy");
-                            }
-                        }
-                        if (username != "" && username != "Guest") : MenuButton {
-                            unit: root.ui-unit;
-                            label: @tr("USER_PANEL" => "User Panel");
-                            show-icon: false;
-                            clicked => {
-                                root.profile-menu-open = false;
-                                root.open-external-url("https://www.stremio.com/acc-settings");
-                            }
+                    }
+                    MenuLine { u: account.u; }
+                    MenuRow {
+                        u: account.u;
+                        icon: root.is-fullscreen ? @image-url("assets/images/icons/tv/minimize-2.svg") : @image-url("assets/images/icons/tv/maximize-2.svg");
+                        label: root.is-fullscreen ? @tr("EXIT_FULLSCREEN" => "Exit fullscreen mode") : @tr("ENTER_FULLSCREEN" => "Enter fullscreen mode");
+                        clicked => { root.profile-menu-open = false; root.toggle-fullscreen(); }
+                    }
+                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/settings.svg"); label: @tr("SETTINGS" => "Settings"); value: "Ctrl ,"; clicked => { root.profile-menu-open = false; root.tab-changed(4); } }
+                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/puzzle.svg"); label: @tr("ADDONS" => "Addons"); clicked => { root.profile-menu-open = false; root.tab-changed(3); } }
+                    MenuLine { u: account.u; }
+                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/link.svg"); label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet link"); clicked => { root.profile-menu-open = false; root.play-url-magnet-from-clipboard(); } }
+                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/circle-question-mark.svg"); label: @tr("HELP_FEEDBACK" => "Help & Feedback"); clicked => { root.profile-menu-open = false; root.open-external-url("https://stremio.zendesk.com/"); } }
+                    if (!account.guest) : MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/user.svg"); label: @tr("USER_PANEL" => "User Panel"); clicked => { root.profile-menu-open = false; root.open-external-url("https://www.stremio.com/acc-settings"); } }
+                    MenuLine { u: account.u; }
+                    MenuRow {
+                        u: account.u;
+                        icon: @image-url("assets/images/icons/tv/log-out.svg");
+                        label: account.guest ? @tr("Log in / Sign up") : @tr("LOG_OUT" => "Log out");
+                        clicked => {
+                            root.profile-menu-open = false;
+                            if (account.guest) { root.username = ""; } else { root.logout(); }
                         }
                     }
                 }
@@ -2779,6 +2569,25 @@ export component MainWindow inherits Window {
             close => { root.window-close(); }
             minimize => { root.window-minimize(); }
             zoom => { root.window-zoom(); }
+        }
+
+        if (Menus.open) : CardMenu {
+            width: 100%;
+            height: 100%;
+            z: 1700;
+            unit: root.ui-unit;
+        }
+
+        // What just went wrong, in a line at the top.
+        if (root.notice != "" && !root.show-auth-page) : Notice {
+            x: (parent.width - self.width) / 2;
+            y: 22 * root.ui-unit / 14;
+            width: min(560 * root.ui-unit / 14, parent.width - 60 * root.ui-unit / 14);
+            height: 60 * root.ui-unit / 14;
+            z: 1800;
+            unit: root.ui-unit;
+            text: root.notice;
+            over => { root.notice = ""; }
         }
 
         // The way in, once each time the app starts.
@@ -2833,7 +2642,8 @@ export component MainWindow inherits Window {
         if (root.show-profile-picker) : ProfilePicker {
             width: 100%;
             height: 100%;
-            z: 2600;
+            z: 1950;
+            unit: root.ui-unit;
             profiles: root.local-profiles;
             selected-id <=> root.profile-picker-selected-id;
             error-message: root.profile-picker-error;
@@ -3200,7 +3010,7 @@ export component MainWindow inherits Window {
                 root.settings-change-pause-on-minimize(enabled);
             }
             open-github-requested => {
-                root.open-external-url("https://github.com/stremio/stremio-shell");
+                root.open-external-url("https://github.com/Skolebot/stremio-mctv");
             }
         }
 

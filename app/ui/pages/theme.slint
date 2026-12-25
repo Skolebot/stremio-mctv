@@ -1403,7 +1403,7 @@ export component ThemePage inherits Rectangle {
 
                     HorizontalLayout {
                         spacing: 0.5 * root.unit;
-                        for tab[c-idx] in ["Stremio Native", @tr("Player"), @tr("Library"), @tr("Addons")] : ButtonSurface {
+                        for tab[c-idx] in ["Stremio TV", @tr("Player"), @tr("Library"), @tr("Addons")] : ButtonSurface {
                             height: parent.height;
                             background: root.active-canvas-tab == c-idx ? Theme.overlay-hover : transparent;
                             border-radius: Theme.compact-radius;

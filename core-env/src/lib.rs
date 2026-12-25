@@ -10,7 +10,6 @@ use std::sync::{
     mpsc::{Receiver, SyncSender, TrySendError},
 };
 use tokio::runtime::Handle;
-use tokio::sync::Mutex as AsyncMutex;
 
 use stremio_core::{
     constants::PROFILE_STORAGE_KEY,
@@ -18,8 +17,11 @@ use stremio_core::{
     runtime::{Env, EnvError, EnvFuture, TryEnvFuture},
 };
 
+mod database;
 mod http_cache;
 mod stream_cache;
+
+pub use database::{DatabaseAlreadyInstalled, install_database, shutdown_database};
 
 static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 static TOKIO_HANDLE: OnceLock<Handle> = OnceLock::new();
@@ -248,10 +250,6 @@ impl DesktopEnv {
     }
 }
 
-static DB: OnceLock<RwLock<Option<turso::Database>>> = OnceLock::new();
-static DB_CONNECTION: LazyLock<RwLock<Option<turso::Connection>>> =
-    LazyLock::new(|| RwLock::new(None));
-static DB_CONNECTION_INIT: AsyncMutex<()> = AsyncMutex::const_new(());
 static CREDENTIAL_STORE: OnceLock<Arc<dyn credential_store::CredentialStore>> = OnceLock::new();
 static ACTIVE_PROFILE_ID: LazyLock<RwLock<String>> =
     LazyLock::new(|| RwLock::new("default".to_owned()));
@@ -270,7 +268,7 @@ pub fn set_active_profile_scope(profile_id: impl Into<String>) {
 pub async fn load_profile_scope(
     profile_id: &str,
 ) -> Result<Option<stremio_core::types::profile::Profile>, EnvError> {
-    let mut conn = get_db_conn().await?;
+    let mut conn = database::writer().await?;
     let mut rows = conn
         .query(
             "SELECT value FROM profile_core_storage WHERE profile_id = ? AND key = ?",
@@ -454,78 +452,6 @@ fn in_process_router() -> Result<axum::Router, EnvError> {
         .clone())
 }
 
-/// Returned when a database is installed after core storage has already
-/// initialized its database handle.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct DatabaseAlreadyInstalled;
-
-impl std::fmt::Display for DatabaseAlreadyInstalled {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("core database is already installed")
-    }
-}
-
-impl std::error::Error for DatabaseAlreadyInstalled {}
-
-/// Shares the application's Turso database and its internal connection pool
-/// with the Stremio core storage environment.
-pub fn install_database(database: turso::Database) -> Result<(), DatabaseAlreadyInstalled> {
-    DB.set(RwLock::new(Some(database)))
-        .map_err(|_| DatabaseAlreadyInstalled)
-}
-
-pub(crate) async fn get_db_conn() -> Result<turso::Connection, EnvError> {
-    if let Some(conn) = read_database_slot(&DB_CONNECTION) {
-        return Ok(conn);
-    }
-
-    let _initializing = DB_CONNECTION_INIT.lock().await;
-    if let Some(conn) = read_database_slot(&DB_CONNECTION) {
-        return Ok(conn);
-    }
-
-    let db = DB.get().and_then(read_database_slot).ok_or_else(|| {
-        EnvError::Other(
-            "application database must be installed before core storage is used".to_owned(),
-        )
-    })?;
-    let conn = db.connect().map_err(|e| EnvError::Other(e.to_string()))?;
-    conn.execute_batch(
-        "PRAGMA synchronous = NORMAL;
-         PRAGMA temp_store = MEMORY;
-         PRAGMA cache_size = -10000;
-         PRAGMA busy_timeout = 1000;",
-    )
-    .await
-    .map_err(|e| EnvError::Other(e.to_string()))?;
-    *DB_CONNECTION
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(conn.clone());
-
-    Ok(conn)
-}
-
-fn read_database_slot<T: Clone>(slot: &RwLock<Option<T>>) -> Option<T> {
-    slot.read()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
-}
-
-/// Prevents new core-storage database work and releases its retained handles.
-pub async fn shutdown_database() {
-    let _initializing = DB_CONNECTION_INIT.lock().await;
-    DB_CONNECTION
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take();
-    if let Some(database) = DB.get() {
-        database
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-    }
-}
-
 /// Runs bounded age/LRU maintenance for the shared HTTP response cache.
 pub async fn maintain_http_cache() -> Result<(), EnvError> {
     http_cache::maintain().await.map_err(EnvError::Other)
@@ -552,7 +478,7 @@ impl Env for DesktopEnv {
     ) -> TryEnvFuture<Option<T>> {
         let key = key.to_owned();
         async move {
-            let mut conn = get_db_conn().await?;
+            let mut conn = database::writer().await?;
             let profile_id = active_profile_scope();
             let mut rows = conn
                 .query(
@@ -600,7 +526,6 @@ impl Env for DesktopEnv {
             None => None,
         };
         async move {
-            let conn = get_db_conn().await?;
             let profile_id = active_profile_scope();
             if key == PROFILE_STORAGE_KEY && value_json.is_none() {
                 let reference = vault_reference(&profile_id)?;
@@ -615,6 +540,7 @@ impl Env for DesktopEnv {
                 }
                 let val = serde_json::to_string(&value)
                     .map_err(|error| EnvError::Serde(error.to_string()))?;
+                let conn = database::writer().await?;
                 conn.execute(
                     "INSERT INTO profile_core_storage (profile_id, key, value) VALUES (?, ?, ?)
                      ON CONFLICT(profile_id, key) DO UPDATE SET value = excluded.value",
@@ -623,6 +549,7 @@ impl Env for DesktopEnv {
                 .await
                 .map_err(|e| EnvError::StorageWriteError(e.to_string()))?;
             } else {
+                let conn = database::writer().await?;
                 conn.execute(
                     "DELETE FROM profile_core_storage WHERE profile_id = ? AND key = ?",
                     (profile_id, key),

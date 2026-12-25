@@ -1,7 +1,7 @@
 use crate::models::details::{load_meta_details_for_video, open_details_route};
 use crate::models::{
     CatalogScope, Fingerprint, SyncFingerprint, catalog_name_index, clear_sync_fingerprint,
-    fingerprint_catalog_projection,
+    HOME_ROW, fingerprint_catalog_projection,
     library_details_video_id, patch_sections, project_catalog_section, queue_visible_catalog,
     spawn_catalog_visibility_loader, sync_fingerprint_changed,
 };
@@ -67,6 +67,8 @@ pub fn setup(
             let id = id.to_string();
             if let Some(ui) = ui_weak.upgrade() {
                 open_details_route(&ui, &runtime, &navigation, &id);
+                // Play means play: its page starts the best source as soon as there is one.
+                ui.set_detail_asked(true);
             }
             load_meta_details_for_video(&runtime, id, Some(media_type.to_string()), None);
         }
@@ -549,7 +551,7 @@ pub fn sync(
             fingerprint.optional_str(catalog.name.as_deref());
         }
     }
-    fingerprint_catalog_projection(&mut fingerprint, board);
+    fingerprint_catalog_projection(&mut fingerprint, board, HOME_ROW);
     if !sync_fingerprint_changed(&LAST_SYNC_STATE, fingerprint.finish()) {
         return;
     }
@@ -579,12 +581,18 @@ pub fn sync(
                 title: library_item.name.as_str().into(),
                 poster_url: poster_url.into(),
                 poster: image_cache::kept(Size::Card, poster_url),
-                description: progress_words(
-                    &library_item.r#type,
-                    library_item.state.video_id.as_deref(),
-                    library_item.state.time_offset,
-                    library_item.state.duration,
-                )
+                description: {
+                    let (at, whole) = crate::position::of_item(
+                        library_item.state.time_offset,
+                        library_item.state.duration,
+                    );
+                    progress_words(
+                        &library_item.r#type,
+                        library_item.state.video_id.as_deref(),
+                        crate::position::for_core(at),
+                        crate::position::for_core(whole),
+                    )
+                }
                 .into(),
                 show_checkmark: false,
                 show_progress: prog > 0.0,
@@ -640,7 +648,7 @@ pub fn sync(
                 ))
                 .copied()
                 .unwrap_or(page.request.path.id.as_str());
-            if let Some(section) = project_catalog_section(catalog_index, catalog, catalog_name) {
+            if let Some(section) = project_catalog_section(catalog_index, catalog, catalog_name, HOME_ROW) {
                 board_sections.push(section);
             }
         }

@@ -3,7 +3,7 @@
 import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { MediaCardItem } from "media_card.slint";
-import { SearchSuggestion } from "search.slint";
+import { Menus } from "menu_state.slint";
 import { Motion, Lift } from "motion.slint";
 
 export struct FeaturedItem {
@@ -40,6 +40,8 @@ export global Tv {
     out property <color> third: #ebebf54d;
     out property <color> fill: #ffffff17;
     out property <color> accent: #0091ff;
+    // How many drop-down lists are open (Escape is theirs then).
+    in-out property <int> lists: 0;
 }
 
 // One of the window's buttons, as Golden Gate has them: lighter towards the bottom, with a dark rim left and right.
@@ -229,19 +231,18 @@ export component TvSidebar inherits Rectangle {
     in property <string> username;
     in property <image> avatar;
     in-out property <string> query;
-    in property <[SearchSuggestion]> suggestions: [];
     private property <length> u: root.unit / 14;
+    // Counts up: the search field is wanted (Ctrl + F).
+    in property <int> find;
+    changed find => { field.focus(); field.select-all(); }
 
     callback change-tab(int);
     callback tab-double-clicked(int);
     callback search-edited(string);
     callback search-accepted(string);
-    callback suggestion-selected(string, string, string);
     callback profile-clicked;
     callback zoom-window;
     callback drag-window;
-
-    public function focus-search() { field.focus(); }
 
     width: 212 * u;
     background: Tv.glass-side;
@@ -306,6 +307,17 @@ export component TvSidebar inherits Rectangle {
             changed has-focus => { if (self.has-focus && root.active-tab != 6) { root.change-tab(6); } }
             edited => { root.search-edited(root.query); }
             accepted => { root.search-accepted(root.query); }
+            // As in a Mac's: the first Escape empties it, the second leaves it.
+            key-pressed(e) => {
+                if (e.text != Key.Escape) { return reject; }
+                if (root.query != "") {
+                    root.query = "";
+                    root.search-edited("");
+                } else {
+                    self.clear-focus();
+                }
+                return accept;
+            }
         }
         if (root.query != "") : Rectangle {
             x: parent.width - 24 * u;
@@ -396,28 +408,6 @@ export component TvSidebar inherits Rectangle {
         gear := TouchArea { clicked => { root.change-tab(4); } double-clicked => { root.tab-double-clicked(4); } }
     }
     in property <string> initial: "";
-
-    if (field.has-focus && root.query != "" && root.suggestions.length > 0) : Rectangle {
-        x: 12 * u;
-        y: 56 * u;
-        width: 300 * u;
-        height: (12 + root.suggestions.length * 32) * u;
-        border-radius: 14 * u;
-        background: Tv.glass-panel;
-        drop-shadow-blur: 30 * u;
-        drop-shadow-offset-y: 10 * u;
-        drop-shadow-color: #00000080;
-        VerticalLayout {
-            padding: 6 * u;
-            for s in root.suggestions : Rectangle {
-                height: 32 * u;
-                border-radius: 8 * u;
-                background: hit.has-hover ? Tv.accent : transparent;
-                Text { x: 10 * u; width: parent.width - 20 * u; height: parent.height; text: s.title; color: white; font-family: Tv.text-font; font-size: 13.5 * u; vertical-alignment: center; overflow: elide; }
-                hit := TouchArea { clicked => { root.query = s.title; root.suggestion-selected(s.id, s.media-type, s.title); } }
-            }
-        }
-    }
 }
 
 export component RoundButton inherits ButtonSurface {
@@ -460,12 +450,14 @@ export component TvPill inherits ButtonSurface {
     give: 0.05;
     in property <length> u: 1px;
     in property <string> label;
+    // Dark words, for one that is white itself.
+    in property <bool> dark;
     width: words.preferred-width + 36 * u;
     height: 40 * u;
     border-radius: 20 * u;
     background: self.has-hover ? Tv.glass-lit : Tv.glass;
     accessible-name: root.label;
-    words := Text { text: root.label; color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; }
+    words := Text { text: root.label; color: root.dark ? black : white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; }
 }
 
 // A row of equal cards with glass arrows while the pointer is over it.
@@ -653,6 +645,10 @@ export component TvCard inherits Rectangle {
     callback remove;
     callback poster-requested(string);
     callback wide-requested(string);
+    // Which row it is in, for the menu of the right mouse button.
+    in property <string> place;
+    // Its title, below the picture.
+    in property <bool> titled;
     function ask() {
         if (root.wide && root.item.backdrop.width == 0 && root.item.backdrop-url != "") { root.wide-requested(root.item.backdrop-url); }
         if (root.item.poster.width == 0 && root.item.poster-url != "") { root.poster-requested(root.item.poster-url); }
@@ -711,7 +707,27 @@ export component TvCard inherits Rectangle {
         }
     }
     // Over the picture and not inside it, so that it stays put while that moves.
-    hit := TouchArea { mouse-cursor: pointer; clicked => { if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); } } }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); } }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                Menus.ask(root.place, root.item.id, root.item.media-type, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
+    }
+    if (root.titled) : Text {
+        x: 2 * u;
+        y: root.height + 9 * u;
+        width: root.width - 4 * u;
+        text: root.item.title;
+        color: hit.has-hover ? white : Tv.second;
+        animate color { duration: 140ms; }
+        font-family: Tv.text-font;
+        font-size: 12.5 * u;
+        font-weight: 500;
+        overflow: elide;
+    }
     bin := TouchArea { enabled: root.wide; x: parent.width - 34 * u; y: 10 * u; width: root.wide ? 24 * u : 0px; height: 24 * u; clicked => { root.remove(); } }
 
     in property <bool> previews;
@@ -757,7 +773,9 @@ export component TvRow inherits Rectangle {
     // Never further than there are cards, also after the window or the list has changed.
     private property <length> most: max(0px, strip.viewport-width - strip.width);
     private property <length> now: min(root.to, root.most);
-    out property <length> tall: 34 * u + card-h + 30 * u;
+    in property <bool> titled;
+    in property <string> place: root.wide ? "continue" : "row";
+    out property <length> tall: 34 * u + card-h + (root.titled ? 54 * u : 30 * u);
     // Whether there is a page with the rest.
     in property <bool> more: true;
     callback see-all;
@@ -773,7 +791,7 @@ export component TvRow inherits Rectangle {
     private property <int> slots: min(root.items.length, 2 * ceil(root.width / (root.card-w + root.gap)) + 2);
     private property <int> first: clamp(floor((-strip.viewport-x - root.edge) / (root.card-w + root.gap)) - 1, 0, root.items.length - root.slots);
 
-    HorizontalLayout {
+    heading := HorizontalLayout {
         x: root.edge;
         width: parent.width - root.edge - root.right-edge;
         height: 26 * u;
@@ -783,7 +801,7 @@ export component TvRow inherits Rectangle {
         Text { text: root.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
         if (root.more) : VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
     }
-    if (root.more) : TouchArea { x: root.edge; y: 0; width: min(420 * u, parent.width); height: 26 * u; mouse-cursor: pointer; clicked => { root.see-all(); } }
+    if (root.more) : TouchArea { x: root.edge; y: 0; width: heading.preferred-width; height: 26 * u; mouse-cursor: pointer; clicked => { root.see-all(); } }
 
     if (!root.loading && root.items.length == 0 && root.note != "") : Text {
         x: root.edge; y: 34 * u; width: parent.width - root.edge - root.right-edge; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap;
@@ -829,6 +847,8 @@ export component TvRow inherits Rectangle {
                 u: root.u;
                 item: self.card;
                 wide: root.wide;
+                titled: root.titled;
+                place: root.place;
                 clicked => { root.item-selected(self.card.id, self.card.media-type, self.card.video-id); }
                 play => { root.play(self.card.id); }
                 remove => { root.remove(self.card.id); }

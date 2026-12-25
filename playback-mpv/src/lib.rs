@@ -14,6 +14,7 @@ mod preview;
 mod render;
 mod spatial_audio;
 mod thumbnail;
+mod weights;
 
 pub use actor::{
     AudioTrack, Chapter, EndReason, HdrMode, OmniphonyAudioSettings, PlaybackCommand,

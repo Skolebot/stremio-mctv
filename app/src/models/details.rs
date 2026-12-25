@@ -7,6 +7,7 @@ use core_env::DesktopEnv;
 use slint::ComponentHandle;
 use std::{
     borrow::Cow,
+    collections::HashMap,
     sync::{Arc, Mutex, OnceLock},
 };
 use stremio_core::{
@@ -20,6 +21,7 @@ use stremio_core::{
     },
     types::{
         addon::ResourcePath,
+        library::LibraryItem,
         resource::{MetaItem, MetaItemPreview, Video},
     },
 };
@@ -80,10 +82,55 @@ pub fn open_details_route(
             media_id: id.to_owned(),
         },
     );
+    show_page(ui, rt, navigation, id);
+}
 
+/// After Back or Forward: the title that is on top now, if Core holds another one.
+pub fn show_again(
+    ui: &MainWindow,
+    rt: &Arc<Runtime<DesktopEnv, AppModel>>,
+    navigation: &NavigationController,
+) {
+    let snapshot = navigation.snapshot();
+    let Some(id) = snapshot.open_title().filter(|_| !snapshot.show_player()) else {
+        return;
+    };
+    let held = rt.model().ok().is_some_and(|model| {
+        model.meta_details.selected.as_ref().is_some_and(|selected| selected.meta_path.id == id)
+    });
+    if held {
+        return;
+    }
+    *PENDING_SEASON_SELECTION_ID
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(id.to_owned());
+    show_page(ui, rt, navigation, id);
+    let kind = kinds().get(id).cloned();
+    load_meta_details_for_video(rt, id.to_owned(), kind, None);
+}
+
+/// What kind of title each page was opened for.
+fn kinds() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
+    static KINDS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    KINDS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn show_page(
+    ui: &MainWindow,
+    rt: &Arc<Runtime<DesktopEnv, AppModel>>,
+    navigation: &NavigationController,
+    id: &str,
+) {
+    ui.set_detail_id(id.into());
+    ui.set_detail_asked(false);
     ui.set_details_failed(false);
     ui.set_details_partial(false);
     let ready = rt.model().ok().is_some_and(|model| {
+        ui.set_stream_links_for(sources_of(&model.meta_details, id).into());
         let is_in_library = model
             .ctx
             .library
@@ -124,6 +171,8 @@ pub fn load_meta_details_for_video(
                 .unwrap_or_else(|| "movie".to_string())
         }
     };
+
+    kinds().insert(id.clone(), r_type.clone());
 
     let meta_path = ResourcePath {
         resource: "meta".to_string(),
@@ -307,6 +356,22 @@ pub fn setup(
                 action: Action::Unload,
             });
             load_meta_details_for_video(&runtime, path.id, Some(path.r#type), None);
+        }
+    });
+
+    // From the beginning, please.
+    ui.on_details_rewind({
+        let runtime = runtime.clone();
+        move || {
+            let id = runtime.model().ok().and_then(|model| {
+                model.meta_details.selected.as_ref().map(|selected| selected.meta_path.id.clone())
+            });
+            if let Some(id) = id {
+                runtime.dispatch(RuntimeAction {
+                    field: None,
+                    action: Action::Ctx(ActionCtx::RewindLibraryItem(id)),
+                });
+            }
         }
     });
 
@@ -738,6 +803,25 @@ fn sync_series_details(ui: &MainWindow, meta_item: Option<&MetaItem>, episodes: 
     }
 }
 
+/// Whose sources the model holds for this title: an episode's id, or the movie's.
+pub(crate) fn sources_of(details: &MetaDetails, id: &str) -> String {
+    details
+        .selected
+        .as_ref()
+        .filter(|selected| selected.meta_path.id == id)
+        .and_then(|selected| selected.stream_path.as_ref())
+        .map(|path| path.id.clone())
+        .unwrap_or_default()
+}
+
+/// Whether Play goes on in the middle: `next` is the episode it would play, none
+/// for a movie.
+fn is_resumed(item: Option<&LibraryItem>, next: Option<&str>) -> bool {
+    item.is_some_and(|item| {
+        item.state.time_offset > 0 && next.is_none_or(|next| item.state.video_id.as_deref() == Some(next))
+    })
+}
+
 /// The episode Play goes on with: the one being watched, else the first new one
 /// after the last one seen, else any that hasn't been seen, else the first.
 fn next_up(episodes: &[EpisodeItem], resumed: Option<&str>) -> usize {
@@ -912,6 +996,7 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
     ui.set_detail_episodes(Default::default());
     ui.set_detail_seasons(Default::default());
     ui.set_detail_next_up(0);
+    ui.set_detail_resumed(kind != "series" && is_resumed(item, None));
     LAST_SYNCED_EPISODES.with(|cache| cache.set(None));
     ui.set_stream_links(Default::default());
     ui.set_stream_menu(Default::default());
@@ -1147,6 +1232,10 @@ pub fn sync(
             .as_ref()
             .is_some_and(|selected| selected.meta_path.r#type == "series");
 
+        if !is_series {
+            ui.set_detail_resumed(is_resumed(meta_details.library_item.as_ref(), None));
+        }
+
         // Reset route-local video state for a newly opened details route, even
         // when Core serves the same metadata from cache and emits no event.
         let id_changed = {
@@ -1349,6 +1438,10 @@ pub fn sync(
             .as_ref()
             .and_then(|item| item.state.video_id.as_deref());
         let next_up = next_up(&slint_episodes, resumed);
+        ui.set_detail_resumed(is_resumed(
+            meta_details.library_item.as_ref(),
+            slint_episodes.get(next_up).map(|episode| episode.id.as_str()),
+        ));
         ui.set_detail_next_up(i32::try_from(next_up).unwrap_or_default());
 
         if episodes_changed {

@@ -259,6 +259,11 @@ fn prepare_for_mpv(gl: &glow::Context, context_capabilities: OpenGlContextCapabi
             gl.bind_vertex_array(None);
         }
         gl.bind_buffer(glow::ARRAY_BUFFER, None);
+        if context_capabilities.state.pixel_buffer_objects {
+            // With one bound, mpv's pictures would be read from it instead of from memory.
+            gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None);
+            gl.bind_buffer(glow::PIXEL_UNPACK_BUFFER, None);
+        }
         // In a desktop core profile, ELEMENT_ARRAY_BUFFER is VAO state and
         // changing it while VAO 0 is bound is GL_INVALID_OPERATION.
         if !context_capabilities.state.core_profile {
@@ -913,7 +918,7 @@ unsafe extern "C" fn resolve_open_gl(context: *mut c_void, name: *const c_char) 
     let bridge = unsafe { &*(context as *const ResolverBridge<'_>) };
     // SAFETY: Name validity is guaranteed by MPV's render API.
     let name = unsafe { CStr::from_ptr(name) };
-    (bridge.resolver)(name).cast_mut()
+    crate::weights::instead_of(name, (bridge.resolver)(name)).cast_mut()
 }
 
 unsafe extern "C" fn render_update(context: *mut c_void) {

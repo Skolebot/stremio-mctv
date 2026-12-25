@@ -68,6 +68,8 @@ export component OnboardingModal inherits Rectangle {
         border-color: Theme.card-border;
         drop-shadow-blur: Theme.outer-glow-blur;
         drop-shadow-color: Theme.outer-glow-color;
+        // (The picture behind it had square corners.)
+        clip: true;
         TouchArea { } // Prevent click-through
 
         // Auth-style Ambient Background Image & Gradient Overlay
@@ -128,7 +130,7 @@ export component OnboardingModal inherits Rectangle {
             }
 
             Text {
-                text: @tr("Welcome to Stremio Native");
+                text: @tr("Welcome to Stremio TV");
                 color: Theme.primary-foreground;
                 font-size: 24px;
                 font-weight: 700;
@@ -544,7 +546,7 @@ export component OnboardingModal inherits Rectangle {
             }
 
             Text {
-                text: @tr("Link Stremio Native with your other apps and services.");
+                text: @tr("Link Stremio TV with your other apps and services.");
                 color: Theme.text-secondary;
                 font-size: 14px;
                 font-weight: 500;
@@ -706,7 +708,7 @@ export component OnboardingModal inherits Rectangle {
             }
 
             Text {
-                text: @tr("What's New in Stremio Native");
+                text: @tr("What's New in Stremio TV");
                 color: Theme.primary-foreground;
                 font-size: 24px;
                 font-weight: 700;

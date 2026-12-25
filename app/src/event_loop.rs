@@ -10,9 +10,12 @@ use futures::StreamExt;
 use slint::{ComponentHandle, Model, ModelRc};
 use std::sync::Arc;
 use stremio_core::{
-    models::common::Loadable,
+    models::{
+        common::Loadable,
+        ctx::{CtxError, OtherError},
+    },
     runtime::{
-        Runtime, RuntimeAction, RuntimeEvent,
+        EnvError, Runtime, RuntimeAction, RuntimeEvent,
         msg::{Action, ActionCtx, Event},
     },
 };
@@ -635,7 +638,6 @@ pub fn start_event_loop(
                         || fields.contains(&AppModelField::Search)
                         || profile_catalogs_changed)
                         && active_tab == 6;
-                    let local_search_sync_needed = fields.contains(&AppModelField::LocalSearch);
                     let player_sync_needed = fields.contains(&AppModelField::Player);
                     let streaming_stats_sync_needed =
                         first_render || fields.contains(&AppModelField::StreamingServer);
@@ -716,8 +718,11 @@ pub fn start_event_loop(
                     let search_cloned = search_sync_needed.then(|| model.search.clone());
                     let search_addons_cloned =
                         search_sync_needed.then(|| model.ctx.profile.addons.clone());
-                    let local_search_cloned =
-                        local_search_sync_needed.then(|| model.local_search.clone());
+                    let found_in_library = if search_sync_needed {
+                        models::search::in_library(&model.search, &model.ctx.library)
+                    } else {
+                        Vec::new()
+                    };
                     let streaming_stats = streaming_stats_sync_needed
                         .then(|| model.streaming_server.statistics.clone())
                         .flatten()
@@ -770,6 +775,13 @@ pub fn start_event_loop(
                     let trailer_selection_id = details_stream_sync_needed
                         .then(|| playback_selections.trailer_id())
                         .flatten();
+                    // Whose sources these are: Play waits for those it asked for.
+                    let sources_of = match &details_route_id {
+                        Some(id) if details_stream_sync_needed => {
+                            models::details::sources_of(&model.meta_details, id)
+                        }
+                        _ => String::new(),
+                    };
                     let detail_stream_loading_count = details_stream_sync_needed.then(|| {
                         i32::try_from(
                             model
@@ -998,16 +1010,11 @@ pub fn start_event_loop(
                                 if let Some(loading_count) = detail_stream_loading_count {
                                     ui.set_detail_stream_loading_count(loading_count);
                                 }
+                                ui.set_stream_links_for(sources_of.into());
                             }
 
                             // Sync submodels (only when needed AND viewing the corresponding active tab)
                             let active_tab = navigation_for_sync.active_tab_index();
-
-                            if local_search_sync_needed
-                                && let Some(local_search) = &local_search_cloned
-                            {
-                                models::search::sync_local_search(&ui, local_search);
-                            }
 
                             if addon_details_sync_needed
                                 && ui.get_addon_details_open()
@@ -1120,7 +1127,7 @@ pub fn start_event_loop(
                                     &ui,
                                     search,
                                     addons,
-                                    &ui_weak_for_sync,
+                                    &found_in_library,
                                 );
                             }
 
@@ -1186,16 +1193,41 @@ pub fn start_event_loop(
     });
 }
 
+/// What went wrong, for people; and whether it answers something they just did.
+fn in_words(error: &CtxError) -> (String, bool) {
+    match error {
+        CtxError::API(error) => (error.message.clone(), false),
+        CtxError::Env(EnvError::Fetch(_)) => (
+            "Stremio can’t be reached. Check your internet connection.".to_owned(),
+            false,
+        ),
+        CtxError::Env(error) => (error.message(), false),
+        CtxError::Other(error) => (
+            error.message(),
+            matches!(
+                error,
+                OtherError::AddonAlreadyInstalled
+                    | OtherError::AddonNotInstalled
+                    | OtherError::AddonIsProtected
+                    | OtherError::AddonConfigurationRequired
+            ),
+        ),
+    }
+}
+
 fn handle_core_event(event: Event, ui_weak: &slint::Weak<MainWindow>) {
     if let Event::Error { error, .. } = &event {
         tracing::warn!("core error event received");
         let ui_weak = ui_weak.clone();
-        let message = format!("{error:?}");
+        let (message, asked_for) = in_words(error);
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = ui_weak.upgrade() {
-                ui.set_error_message(message.into());
+                // The login page shows it; the others only what was asked for there.
+                ui.set_error_message(message.as_str().into());
+                if asked_for {
+                    ui.set_notice(message.into());
+                }
                 ui.set_loading(false);
-                ui.set_details_loading(false);
             }
         });
     } else {

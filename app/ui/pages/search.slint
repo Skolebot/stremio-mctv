@@ -1,10 +1,8 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Motion, Page, Lift } from "../components/motion.slint";
-import { Tv, TvHeading } from "../components/cinema.slint";
+import { Tv, TvHeading, TvRow } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
-import { MediaCatalogRow } from "../components/media_carousel.slint";
-import { MetaRowPlaceholder } from "../components/meta_row.slint";
 import { BoardSection } from "board.slint";
 
 export component SearchPage inherits Page {
@@ -24,12 +22,6 @@ export component SearchPage inherits Page {
     callback hover-preview-soon(string, string);
 
     in property <length> unit: Theme.root-font-size;
-    property <int> visible-count: root.width > 2100px ? 9 :
-        (root.width > 1500px ? 8 : (root.width > 1200px ? 7 :
-        (root.width > 900px ? 6 : 4)));
-    property <length> card-width: (root.width - 2 * root.unit) / root.visible-count;
-    property <length> card-height: (root.card-width - 2 * root.unit) * 1.464 + 4.6 * root.unit;
-
     background: transparent;
 
     callback genre-selected(string);
@@ -75,96 +67,60 @@ export component SearchPage inherits Page {
         }
     }
 
-    if (root.query != "" && root.loading && root.sections.length == 0) : ListView {
-        x: root.unit;
-        width: max(0px, root.width - 2 * root.unit);
-        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
-
-        for _catalog in [0, 1] : MetaRowPlaceholder {
-            width: parent.width;
+    // Nothing has come yet: what's coming looks like this.
+    if (root.query != "" && root.loading && root.sections.length == 0) : VerticalLayout {
+        padding-top: 26 * u;
+        alignment: start;
+        for title in [@tr("Movies"), @tr("TV Shows")] : TvRow {
+            width: root.width;
             unit: root.unit;
-            item-width: max(9 * root.unit, root.card-width - 2 * root.unit);
+            title: title;
+            titled: true;
+            more: false;
+            loading: true;
         }
     }
 
-    if (root.query != "" && !root.loading && root.catalog-count == 0) : EmptyState {
+    if (root.query != "" && !root.loading && root.sections.length == 0) : EmptyState {
         x: root.unit;
         width: max(0px, root.width - 2 * root.unit);
-        height: 18 * root.unit;
+        height: root.height * 0.7;
         unit: root.unit;
-        icon-source: @image-url("../assets/images/icons/addons-outline.svg");
-        title: @tr("No installed addons support search");
-    }
-
-    if (root.query != "" && !root.loading && root.catalog-count > 0 && root.sections.length == 0) : EmptyState {
-        x: root.unit;
-        width: max(0px, root.width - 2 * root.unit);
-        height: 18 * root.unit;
-        unit: root.unit;
-        icon-source: @image-url("../assets/images/icons/search-outline.svg");
-        title: @tr("SEARCH_NO_RESULTS" => "No results were found");
+        icon-source: root.catalog-count == 0 ? @image-url("../assets/images/icons/tv/puzzle.svg") : @image-url("../assets/images/icons/tv/search.svg");
+        title: root.catalog-count == 0 ? @tr("None of your addons can search") : @tr("No results for “{}”", root.query);
     }
 
     if (root.query != "" && root.sections.length > 0) : ListView {
-        x: root.unit;
-        width: max(0px, root.width - 2 * root.unit);
-        y: 24 * u;
-        height: root.height - 24 * u;
+        y: 14 * u;
+        height: root.height - 14 * u;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         changed viewport-y => { Motion.moved(); }
 
         for section in root.sections : Rectangle {
-            property <string> p-shape: section.poster-shape != "" ? section.poster-shape : "poster";
-            property <length> section-card-height: p-shape == "landscape"
-                ? (root.card-width - 2 * root.unit) * Theme.landscape-shape-ratio + 4.6 * root.unit
-                : (p-shape == "square"
-                    ? (root.card-width - 2 * root.unit) + 4.6 * root.unit
-                    : root.card-height);
-            width: parent.width;
-            height: 3 * root.unit + section-card-height;
-            background: transparent;
-            property <int> visible-catalog-index: section.catalog-index;
+            width: root.width;
+            height: line.tall + 12 * u;
+            private property <int> catalog: section.catalog-index;
+            init => { if (self.catalog >= 0) { root.catalog-visible(self.catalog); } }
+            changed catalog => { if (self.catalog >= 0) { root.catalog-visible(self.catalog); } }
 
-            init => {
-                if (self.visible-catalog-index >= 0) {
-                    root.catalog-visible(self.visible-catalog-index);
-                }
-            }
-            changed visible-catalog-index => {
-                if (self.visible-catalog-index >= 0) {
-                    root.catalog-visible(self.visible-catalog-index);
-                }
-            }
-
-            if (section.loading) : MetaRowPlaceholder {
+            line := TvRow {
+                y: 12 * u;
                 width: parent.width;
-                height: parent.height;
                 unit: root.unit;
                 title: section.title;
-                item-width: max(9 * root.unit, root.card-width - 2 * root.unit);
-            }
-
-            if (!section.loading) : MediaCatalogRow {
-                width: parent.width;
-                height: parent.height;
-                unit: root.unit;
-                title: section.title;
-                message: section.error-message;
-                poster-shape: p-shape;
-                card-width: root.card-width;
-                card-height: section-card-height;
+                note: section.error-message;
+                shape: section.poster-shape != "" ? section.poster-shape : "poster";
+                loading: section.loading;
+                titled: true;
+                more: false;
                 items: section.items;
-                enable-hover-preview: root.enable-hover-preview;
-                hover-preview-delay: root.hover-preview-delay;
-                item-selected(id, media-type, video-id) => {
-                    root.item-selected(id, media-type, video-id);
-                }
+                previews: root.enable-hover-preview;
+                preview-delay: root.hover-preview-delay;
+                item-selected(id, media-type, video-id) => { root.item-selected(id, media-type, video-id); }
                 poster-requested(url) => { root.poster-requested(url); }
-                hover-preview-requested(id, media-type, x, y, width, height) => {
-                    root.hover-preview-requested(id, media-type, x, y, width, height);
-                }
-                hover-preview-dismissed => { root.hover-preview-dismissed(); }
-                hover-preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
+                preview(id, media-type, x, y, w, h) => { root.hover-preview-requested(id, media-type, x, y, w, h); }
+                preview-over => { root.hover-preview-dismissed(); }
+                preview-soon(id, kind) => { root.hover-preview-soon(id, kind); }
             }
         }
     }

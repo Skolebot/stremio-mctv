@@ -2,6 +2,12 @@ use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::MainWindow;
 
+/// The search page's number in the interface. It isn't a tab: it lies on the one
+/// that it was opened from.
+pub const SEARCH: i32 = 6;
+/// So many titles can lie on top of each other, each opened from the one below.
+const DEEPEST: usize = 12;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Tab {
     Board,
@@ -119,7 +125,7 @@ impl NavigationSnapshot {
             .iter()
             .any(|route| matches!(route, Route::Search { .. }))
         {
-            6
+            SEARCH
         } else {
             self.root_tab().index()
         }
@@ -146,10 +152,16 @@ impl NavigationSnapshot {
         matches!(self.routes.last(), Some(Route::AddonDetails { .. }))
     }
 
+    /// The title whose page is open. (There can be others below it.)
+    pub fn open_title(&self) -> Option<&str> {
+        self.routes.iter().rev().find_map(|route| match route {
+            Route::Details { media_id } => Some(media_id.as_str()),
+            _ => None,
+        })
+    }
+
     fn details_presentation(&self, media_id: &str) -> Option<DetailsPresentation> {
-        if self.routes.iter().rev().any(
-            |route| matches!(route, Route::Details { media_id: expected } if expected == media_id),
-        ) {
+        if self.open_title() == Some(media_id) {
             return Some(DetailsPresentation::Full);
         }
 
@@ -209,8 +221,10 @@ impl NavigationController {
         let changed = match &intent {
             NavigationIntent::Back => {
                 let history_entry = NavigationHistoryEntry::from(&*state);
+                // (A film that was closed isn't something to go forward to.)
+                let was_player = state.show_player();
                 let changed = reduce(&mut state, intent.clone());
-                if changed {
+                if changed && !was_player {
                     self.lock_forward_history().push(history_entry);
                 }
                 changed
@@ -273,7 +287,13 @@ impl NavigationController {
     }
 
     fn project_snapshot(ui: &MainWindow, state: &NavigationSnapshot) {
-        ui.set_active_tab(state.active_tab_index());
+        let tab = state.active_tab_index();
+        // What was searched for doesn't belong to the other pages.
+        if tab != SEARCH && !ui.get_search_query().is_empty() {
+            ui.set_search_query("".into());
+            ui.set_search_asked("".into());
+        }
+        ui.set_active_tab(tab);
         ui.set_show_details(state.show_details());
         ui.set_show_player(state.show_player());
         ui.set_addon_details_open(state.show_addon_details());
@@ -339,13 +359,21 @@ fn reduce(state: &mut NavigationSnapshot, intent: NavigationIntent) -> bool {
             true
         }
         NavigationIntent::OpenDetails { media_id } => {
-            while matches!(
-                state.routes.last(),
-                Some(Route::Player | Route::Details { .. })
-            ) {
+            while matches!(state.routes.last(), Some(Route::Player)) {
+                state.routes.pop();
+            }
+            // A title that was opened from another one's page lies on top of it, so
+            // that Back leads there. The same one again is the same page.
+            if state.open_title() == Some(media_id.as_str()) {
                 state.routes.pop();
             }
             state.routes.push(Route::Details { media_id });
+            let open = |route: &Route| matches!(route, Route::Details { .. });
+            if state.routes.iter().filter(|route| open(route)).count() > DEEPEST
+                && let Some(oldest) = state.routes.iter().position(open)
+            {
+                state.routes.remove(oldest);
+            }
             true
         }
         NavigationIntent::OpenPlayer => {
@@ -430,10 +458,42 @@ mod tests {
             vec![
                 Route::Tab(Tab::Board),
                 Route::Details {
+                    media_id: "movie-a".to_owned()
+                },
+                Route::Details {
                     media_id: "series-b".to_owned()
                 }
             ]
         );
+
+        navigation.dispatch(NavigationIntent::Back);
+        assert_eq!(navigation.snapshot().open_title(), Some("movie-a"));
+    }
+
+    #[test]
+    fn titles_do_not_pile_up_for_ever() {
+        let navigation = NavigationController::new(Tab::Board.index());
+        for id in 0..40 {
+            navigation.dispatch(NavigationIntent::OpenDetails {
+                media_id: format!("movie-{id}"),
+            });
+            navigation.dispatch(NavigationIntent::OpenDetails {
+                media_id: format!("movie-{id}"),
+            });
+        }
+        let routes = navigation.snapshot().routes;
+        assert_eq!(routes.len(), 1 + DEEPEST);
+        assert_eq!(routes[0], Route::Tab(Tab::Board));
+        assert_eq!(navigation.snapshot().open_title(), Some("movie-39"));
+    }
+
+    #[test]
+    fn a_closed_film_is_not_opened_again_by_forward() {
+        let navigation = NavigationController::new(Tab::Board.index());
+        navigation.dispatch(NavigationIntent::OpenPlayer);
+        navigation.dispatch(NavigationIntent::Back);
+
+        assert!(!navigation.dispatch(NavigationIntent::Forward).changed);
     }
 
     #[test]

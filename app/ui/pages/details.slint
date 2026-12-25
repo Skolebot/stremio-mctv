@@ -1,6 +1,8 @@
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { Tv, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
+import { MenuHead, MenuLine, MenuRow } from "../components/menu.slint";
+import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { Motion, Lift } from "../components/motion.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, PillButton } from "../components/button.slint";
@@ -59,56 +61,6 @@ export struct EpisodeItem {
     is-scheduled: bool,
     progress: float,
     can-play: bool,
-}
-
-// One source: how soon it plays, how good it is, and what's in it.
-// The pieces of a Mac's menu, in the dock's own measurements.
-export component MenuHead inherits Text {
-    in property <length> u: 1px;
-    height: 23 * u;
-    color: Tv.second;
-    font-family: Tv.text-font;
-    font-size: 11 * u;
-    font-weight: 600;
-    vertical-alignment: center;
-}
-
-export component MenuLine inherits Rectangle {
-    in property <length> u: 1px;
-    height: 11 * u;
-    Rectangle { x: 11 * u; width: parent.width - 22 * u; height: 1px; background: #ffffff26; }
-}
-
-component MenuRow inherits Rectangle {
-    in property <length> u: 1px;
-    in property <image> icon;
-    in property <bool> checked;
-    in property <string> label;
-    in property <string> value;
-    in property <bool> arrow;
-    in property <bool> back;
-    callback clicked;
-    height: 25 * u;
-    border-radius: 7 * u;
-    background: hit.has-hover ? Tv.accent : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
-    if (root.checked || root.back) : Image {
-        x: 9 * u; width: 14 * u; height: 14 * u;
-        source: root.back ? @image-url("../assets/images/icons/tv/chevron-left.svg") : @image-url("../assets/images/icons/tv/check.svg");
-        colorize: white;
-    }
-    if (!root.checked && !root.back && root.icon.width > 0) : Image { x: 9 * u; width: 14 * u; height: 14 * u; source: root.icon; colorize: white; }
-    HorizontalLayout {
-        padding-left: 33 * u;
-        padding-right: 9 * u;
-        spacing: 6 * u;
-        Text { horizontal-stretch: 1; text: root.label; color: white; font-family: Tv.text-font; font-size: 13 * u; font-weight: root.back ? 600 : 400; vertical-alignment: center; overflow: elide; }
-        if (root.value != "") : Text { text: root.value; color: hit.has-hover ? white : Tv.second; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; }
-        if (root.arrow) : VerticalLayout { alignment: center; Image { width: 13 * u; height: 13 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: hit.has-hover ? white : Tv.second; } }
-    }
-    hit := TouchArea { clicked => { root.clicked(); } }
 }
 
 // One source. The symbol says how it comes: ready, being fetched, from peers, Usenet or the web.
@@ -247,7 +199,6 @@ component TvEpisode inherits Rectangle {
     in property <bool> upcoming;
     in property <float> progress;
     callback clicked;
-    callback toggle-watched;
     callback pointed(bool);
     Lift {
         y: 0;
@@ -272,9 +223,16 @@ component TvEpisode inherits Rectangle {
     Text { x: 2 * u; y: parent.width * 9 / 16 + 7 * u; text: root.upcoming ? @tr("Episode {}  ·  Coming", root.number) : @tr("Episode {}", root.number); color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; font-weight: 600; }
     Text { x: 2 * u; y: parent.width * 9 / 16 + 22 * u; width: parent.width - 4 * u; text: root.title; color: white; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 600; overflow: elide; }
     Text { x: 2 * u; y: parent.width * 9 / 16 + 40 * u; width: parent.width - 4 * u; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; overflow: elide; }
-    ContextMenuArea {
-        Menu { MenuItem { title: root.watched ? @tr("Mark as unwatched") : @tr("Mark as watched"); activated => { root.toggle-watched(); } } }
-        hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } changed has-hover => { root.pointed(self.has-hover); } }
+    in property <string> id;
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => { root.pointed(self.has-hover); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                Menus.ask("episode", root.id, root.watched ? "watched" : "", root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
+            }
+        }
     }
 }
 
@@ -391,7 +349,8 @@ export component DetailsPage inherits Rectangle {
     private property <bool> sources-open: false;
     private property <bool> panel-shown: root.is-series ? root.in-stream-view : root.sources-open;
     private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : 0px) + root.peek;
-    changed item-title => { root.sources-open = false; root.play-soon = false; page.viewport-y = 0; }
+    in property <string> title-id;
+    changed title-id => { root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; }
 
     // Where the menu comes out of: the Play button, unless an episode was clicked.
     private property <bool> from-card: false;
@@ -413,9 +372,18 @@ export component DetailsPage inherits Rectangle {
     // Closing the list, or picking something, calls it off.
     private property <bool> eager: false;
     private property <int> waited: 0;
-    // The list on the page is of what was asked for last, not of the one before.
-    private property <bool> fresh: false;
-    changed streams => { root.fresh = true; }
+    // Whose sources are in the list: an episode's id, or the movie's; and whose are wanted.
+    in property <string> streams-for;
+    private property <string> wanted;
+    // How long the add-ons have been looking for them, in fifths of a second. Three
+    // seconds are enough: the slowest of many isn't waited for.
+    private property <int> looking: 0;
+    changed streams-for => { root.looking = 0; }
+    Timer { interval: 200ms; running: root.stream-loading-count > 0 && root.looking < 15; triggered => { root.looking += 1; } }
+    pure function enough() -> bool {
+        return root.streams.length > 0 && (root.stream-loading-count == 0 || root.looking >= 15);
+    }
+    private property <bool> fresh: root.streams-for != "" && (!root.is-series || root.streams-for == root.wanted);
     Timer {
         interval: 200ms;
         running: root.eager;
@@ -423,10 +391,14 @@ export component DetailsPage inherits Rectangle {
             root.waited += 1;
             if (!root.panel-shown || root.waited > 150) {
                 root.eager = false;
-            } else if (root.fresh && root.streams.length > 0 && root.waited >= 4
-                && (root.stream-loading-count == 0 || root.waited >= 15)) {
+            } else if (root.fresh && root.enough()) {
                 root.eager = false;
-                root.play-stream(root.streams[0].id);
+                // (An add-on that only has something to say isn't played: the list shows it.)
+                if (!root.streams[0].plain) {
+                    root.play-stream(root.streams[0].id);
+                    // (It was only open for the wait: back from the film there is the page.)
+                    root.close-panel();
+                }
             }
         }
     }
@@ -439,15 +411,17 @@ export component DetailsPage inherits Rectangle {
         if (root.is-series && root.partial && root.episodes.length == 0) {
             root.play-soon = !root.failed;
         } else if (root.is-series) {
-            if (root.in-stream-view && root.streams.length > 0 && root.active-episode-idx == root.next-episode()) {
+            // Its sources are here already: nothing to wait for, nothing to open.
+            if (root.next-episode() < root.episodes.length
+                && root.streams-for == root.episodes[root.next-episode()].id && root.enough() && !root.streams[0].plain) {
+                root.active-episode-idx = root.next-episode();
                 root.play-stream(root.streams[0].id);
                 return;
             }
-            root.fresh = false;
             root.waited = 0;
             root.eager = true;
             root.open-episode(root.next-episode());
-        } else if (root.streams.length > 0) {
+        } else if (root.fresh && root.enough() && !root.streams[0].plain) {
             root.play-stream(root.streams[0].id);
         } else {
             root.waited = 0;
@@ -456,6 +430,19 @@ export component DetailsPage inherits Rectangle {
         }
     }
 
+    // Play was pressed on Home: the page goes on with that as soon as it can.
+    in property <bool> asked;
+    callback taken-up;
+    private property <bool> up-to-it: root.asked && !root.loading && (!root.is-series || root.episodes.length > 0);
+    changed up-to-it => { root.take-up(); }
+    init => { root.take-up(); }
+    function take-up() {
+        if (root.up-to-it) { root.taken-up(); root.play-now(); }
+    }
+
+    // It was begun: Play goes on where it was left.
+    in property <bool> resumed;
+    callback rewind;
     // Which episode Play goes on with (`next_up` in src/models/details.rs).
     in property <int> next-up: 0;
     pure function next-episode() -> int { return clamp(root.next-up, 0, max(0, root.episodes.length - 1)); }
@@ -477,6 +464,7 @@ export component DetailsPage inherits Rectangle {
     function open-episode(index: int) {
         if (index < root.episodes.length) {
             root.active-episode-idx = index;
+            root.wanted = root.episodes[index].id;
             root.episode-changed(index, root.episodes[index].id);
             root.in-stream-view = true;
         }
@@ -568,7 +556,10 @@ export component DetailsPage inherits Rectangle {
                     TvPlay {
                         u: root.u;
                         label: root.is-series && root.episodes.length > 0
-                            ? @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
+                            ? (root.resumed
+                                ? @tr("Resume S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
+                                : @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num))
+                            : root.resumed ? @tr("Resume")
                             : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
                         tail: 38 * u;
                         clicked => {
@@ -657,6 +648,7 @@ export component DetailsPage inherits Rectangle {
                     y: 8 * u;
                     height: 180 * u;
                     u: root.u;
+                    id: self.episode.id;
                     number: self.episode.episode-num;
                     title: self.episode.title;
                     note: self.episode.released;
@@ -674,7 +666,6 @@ export component DetailsPage inherits Rectangle {
                         root.open-episode(self.i);
                     }
                     pointed(on) => { root.point-at(self.i, on); }
-                    toggle-watched => { root.toggle-episode-watched(self.episode.id); }
                 }
             }
         }
@@ -758,6 +749,29 @@ export component DetailsPage inherits Rectangle {
         }
     }
 
+    // The page's top moves the window; the buttons lie on it.
+    callback drag-window;
+    callback zoom-window;
+    TouchArea {
+        y: 0;
+        z: 39;
+        height: 56 * u;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-window(); }
+        }
+        double-clicked => { root.zoom-window(); }
+    }
+
+    // Escape (counted by app.slint): first what's open on the page, then the page itself.
+    in property <int> escapes;
+    changed escapes => {
+        if (root.stream-context-open) { root.stream-context-open = false; }
+        else if (root.share-modal-open) { root.share-modal-open = false; }
+        else if (root.season-menu-open) { root.season-menu-open = false; }
+        else if (root.panel-shown) { root.eager = false; root.close-panel(); }
+        else { root.close(); }
+    }
+
     // ---- buttons over the picture
     RoundButton {
         x: 18 * u; y: 13 * u; z: 40; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
@@ -835,6 +849,12 @@ export component DetailsPage inherits Rectangle {
                     MenuHead { u: root.u; font-weight: 400; text: @tr("Looking for more…"); }
                 }
                 if (root.menu-all.length > 0) : MenuLine { u: root.u; }
+                if (root.menu-all.length > 0 && root.resumed && (!root.is-series || root.active-episode-idx == root.next-episode())) : MenuRow {
+                    u: root.u;
+                    icon: @image-url("../assets/images/icons/tv/rotate-ccw.svg");
+                    label: @tr("Play from the Beginning");
+                    clicked => { root.rewind(); root.play-now(); }
+                }
                 if (root.menu-all.length > 0) : MenuRow { u: root.u; label: @tr("All Sources"); value: root.menu-all.length; arrow: true; clicked => { root.eager = false; root.menu-page = 1; } }
                 if (root.menu-all.length == 0 && root.looked && root.stream-loading-count == 0) : MenuRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("ADDON_CATALOGUE_MORE" => "Install more addons"); clicked => { root.open-addons(); } }
                 // A show that doesn't list its episodes: say which one.

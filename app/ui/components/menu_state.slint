@@ -1,0 +1,31 @@
+// The menu of the right mouse button: which title it is about, and what's in it.
+// src/card_menu.rs fills it and does what is picked.
+export struct MenuEntry {
+    id: string,
+    // A line above it.
+    line: bool,
+}
+
+export global Menus {
+    in-out property <bool> open: false;
+    in-out property <length> x: 0px;
+    in-out property <length> y: 0px;
+    in-out property <[MenuEntry]> entries: [];
+    // The title, or the episode, and the row or page that it was clicked in.
+    in-out property <string> id;
+    in-out property <string> kind;
+    in-out property <string> place;
+    callback asked();
+    callback picked(string);
+
+    public function ask(place: string, id: string, kind: string, x: length, y: length) {
+        if (id == "") { return; }
+        root.open = false;
+        root.place = place;
+        root.id = id;
+        root.kind = kind;
+        root.x = x;
+        root.y = y;
+        root.asked();
+    }
+}

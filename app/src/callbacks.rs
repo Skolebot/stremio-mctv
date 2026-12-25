@@ -36,6 +36,7 @@ pub fn setup_ui_callbacks(
     // Hook up submodel setup functions
     models::auth::setup(ui, runtime);
     models::board::setup(ui, runtime, &navigation);
+    crate::card_menu::setup(ui, runtime);
     models::calendar::setup(ui, runtime, &navigation);
     models::discover::setup(ui, runtime, &navigation);
     models::events::setup(ui, runtime);
@@ -99,11 +100,17 @@ pub fn setup_ui_callbacks(
                 native_playback_available = native_playback_bridge.is_some(),
                 "playback selection requested"
             );
+            if !crate::mpv_integration::is_ready() {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_notice(crate::mpv_integration::NOT_READY.into());
+                }
+                return;
+            }
             let Some((selected, stream_name)) = playback_selections.resolve(selection_id.as_str())
             else {
                 tracing::warn!(selection_id = %selection_id, "playback selection expired");
                 if let Some(ui) = ui_weak.upgrade() {
-                    ui.set_error_message(
+                    ui.set_notice(
                         "That stream is no longer available. Choose it again.".into(),
                     );
                 }
@@ -151,6 +158,23 @@ pub fn setup_ui_callbacks(
                         };
 
                         ui.set_player_title(player_title.into());
+                        let line = is_series
+                            .then(|| {
+                                let episode = usize::try_from(ui.get_detail_active_episode_idx())
+                                    .ok()
+                                    .and_then(|row| ui.get_detail_episodes().row_data(row))?;
+                                let count = |number: i32| u32::try_from(number).unwrap_or_default();
+                                Some(crate::mpv_integration::episode_line(
+                                    count(episode.season),
+                                    count(episode.episode_num),
+                                    &episode.title,
+                                ))
+                            })
+                            .flatten()
+                            .unwrap_or_default();
+                        ui.set_player_heading(detail_title.as_str().into());
+                        ui.set_player_line(line.into());
+                        ui.set_player_of_title(true);
                         ui.set_player_stream_name(stream_name.into());
                         ui.set_player_poster_image(ui.get_detail_poster());
                         ui.set_player_video_frame(slint::Image::default());
@@ -224,7 +248,7 @@ pub fn setup_ui_callbacks(
                     &navigation,
                 );
             } else {
-                ui.set_error_message(
+                ui.set_notice(
                     "Clipboard does not contain a valid URL or magnet link.".into(),
                 );
             }
@@ -320,7 +344,7 @@ pub fn setup_ui_callbacks(
                     } else {
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(ui) = ui_weak.upgrade() {
-                                ui.set_error_message(
+                                ui.set_notice(
                                     "No magnet link available for this stream.".into(),
                                 );
                             }
@@ -406,17 +430,19 @@ pub fn setup_ui_callbacks(
     ui.on_open_external_url(|url| {
         let url = url.to_string();
         if let Err(error) = open::that(&url) {
-            tracing::error!(%error, %url, "failed to open external url");
+            // (No address in the log: some have a key in them.)
+            tracing::error!(%error, "failed to open an address in the browser");
         }
     });
 
     ui.on_navigation_back({
         let ui_weak = ui_weak.clone();
         let navigation = navigation.clone();
+        let runtime = runtime.clone();
         move || {
             if let Some(ui) = ui_weak.upgrade() {
-                navigation.dispatch_and_project(&ui, NavigationIntent::Back);
-                ui.set_details_loading(false);
+                let moved = navigation.dispatch_and_project(&ui, NavigationIntent::Back);
+                arrive(&ui, &runtime, &navigation, &moved);
             }
         }
     });
@@ -424,10 +450,11 @@ pub fn setup_ui_callbacks(
     ui.on_navigation_forward({
         let ui_weak = ui_weak.clone();
         let navigation = navigation.clone();
+        let runtime = runtime.clone();
         move || {
             if let Some(ui) = ui_weak.upgrade() {
-                navigation.dispatch_and_project(&ui, NavigationIntent::Forward);
-                ui.set_details_loading(false);
+                let moved = navigation.dispatch_and_project(&ui, NavigationIntent::Forward);
+                arrive(&ui, &runtime, &navigation, &moved);
             }
         }
     });
@@ -441,6 +468,28 @@ pub fn setup_ui_callbacks(
             }
         }
     });
+}
+
+/// Brings what is open after Back or Forward up to date.
+fn arrive(
+    ui: &MainWindow,
+    runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
+    navigation: &NavigationController,
+    moved: &crate::navigation::NavigationTransition,
+) {
+    if !moved.changed {
+        return;
+    }
+    ui.set_details_loading(false);
+    if moved.after.show_details() {
+        models::details::show_again(ui, runtime, navigation);
+    }
+    let tab = moved.after.active_tab_index();
+    if tab != moved.before.active_tab_index()
+        && let Ok(tab) = crate::Tab::try_from(tab)
+    {
+        crate::sync_tab_from_model(tab, runtime, ui, &ui.as_weak(), navigation);
+    }
 }
 
 fn project_current_streams(
@@ -486,7 +535,7 @@ fn show_download_error(ui_weak: &slint::Weak<MainWindow>, message: String) {
     let ui_weak = ui_weak.clone();
     let _ = slint::invoke_from_event_loop(move || {
         if let Some(ui) = ui_weak.upgrade() {
-            ui.set_error_message(message.into());
+            ui.set_notice(message.into());
         }
     });
 }
@@ -520,10 +569,6 @@ pub fn trigger_initial_load(runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
                     extra: vec![],
                 },
             )),
-        });
-        rt.dispatch(RuntimeAction {
-            field: Some(AppModelField::LocalSearch),
-            action: Action::Load(ActionLoad::LocalSearch),
         });
         rt.dispatch(RuntimeAction {
             field: None,

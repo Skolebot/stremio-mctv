@@ -1526,6 +1526,12 @@ pub fn setup(
             update_profile_settings(&runtime, |settings| settings.pause_on_minimize = value)
         }
     });
+    ui.on_settings_change_esc_exit_fullscreen({
+        let runtime = runtime.clone();
+        move |value| {
+            update_profile_settings(&runtime, |settings| settings.esc_exit_fullscreen = value)
+        }
+    });
     ui.on_settings_change_quit_on_close({
         let runtime = runtime.clone();
         move |value| update_profile_settings(&runtime, |settings| settings.quit_on_close = value)
@@ -1760,6 +1766,7 @@ pub fn sync(
         );
     }
     ui.set_settings_pause_on_minimize(settings.pause_on_minimize);
+    ui.set_settings_esc_exit_fullscreen(settings.esc_exit_fullscreen);
     ui.set_settings_quit_on_close(settings.quit_on_close);
 
     // Apply the same persisted values to the native MPV controls. A

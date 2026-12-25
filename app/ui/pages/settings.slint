@@ -309,6 +309,7 @@ export component SettingsPage inherits Page {
     callback change-subtitles-offset(string);
     callback change-seek-duration(string);
     callback change-pause-on-minimize(bool);
+    callback change-esc-exit-fullscreen(bool);
     callback change-quit-on-close(bool);
     callback logout;
     callback toggle-trakt;
@@ -756,7 +757,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("SETTINGS_FULLSCREEN_EXIT" => "Escape key exit full screen");
-                        ToggleSwitch { unit: root.unit; checked: root.esc-exit-fullscreen; toggled => { root.esc-exit-fullscreen = self.checked; } }
+                        ToggleSwitch { unit: root.unit; checked: root.esc-exit-fullscreen; toggled => { root.change-esc-exit-fullscreen(self.checked); } }
                     }
                 }
 

@@ -372,7 +372,7 @@ fn enqueue_player_source(
             let weak = ui_weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
-                    ui.set_error_message(message.into());
+                    ui.set_notice(message.into());
                 }
             });
         }

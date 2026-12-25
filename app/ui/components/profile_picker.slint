@@ -1,6 +1,6 @@
-import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { ButtonSurface, PillButton } from "button.slint";
+import { Tv, TvPill } from "cinema.slint";
+import { Motion } from "motion.slint";
 import { NativeTextField } from "text_input.slint";
 
 export struct ProfileItem {
@@ -11,134 +11,133 @@ export struct ProfileItem {
     has-pin: bool,
 }
 
+// "Who's Watching?", as Apple TV asks it: a row of round pictures. One without a
+// PIN opens with a click; the others ask for it below.
 export component ProfilePicker inherits Rectangle {
     in property <[ProfileItem]> profiles: [];
     in-out property <string> selected-id: "";
     in-out property <string> pin: "";
     in property <string> error-message: "";
+    in property <length> unit: Theme.root-font-size;
     callback selected(string, string);
 
-    background: Theme.modal-background;
+    private property <length> u: root.unit / 14;
+    private property <length> cell: 168 * u;
+    private property <int> across: max(1, min(root.profiles.length, floor((root.width - 80 * u) / root.cell)));
+    private property <int> lines: ceil(root.profiles.length / root.across);
+    private property <bool> asks: false;
+
+    background: Tv.page;
     accessible-role: list;
     accessible-label: @tr("Choose a profile");
+    // (Nothing behind it is to be reached.)
+    TouchArea { }
 
     VerticalLayout {
-        x: max(32px, (parent.width - self.width) / 2);
-        y: max(32px, (parent.height - self.height) / 2);
-        width: min(760px, parent.width - 64px);
-        height: min(620px, parent.height - 64px);
-        spacing: 18px;
         alignment: center;
+        spacing: 34 * u;
 
         Text {
-            height: 50px;
-            text: @tr("Who's watching?");
-            color: Theme.text-primary;
-            font-size: 30px;
+            text: @tr("Who’s Watching?");
+            color: white;
+            font-family: Tv.font;
+            font-size: 34 * u;
             font-weight: 700;
             horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-        Text {
-            height: 30px;
-            text: @tr("Each local profile has its own Stremio account and preferences.");
-            color: Theme.text-secondary;
-            font-size: 14px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
         }
 
-        ListView {
-            width: parent.width;
-            vertical-stretch: 1;
-            viewport-width: self.width;
-            for profile in root.profiles : ButtonSurface {
-                width: parent.width;
-                height: 76px;
-                border-radius: Theme.border-radius;
-                border-width: root.selected-id == profile.id ? 2px : 1px;
-                border-color: root.selected-id == profile.id ? Theme.accent : Theme.divider;
-                background: self.has-hover ? Theme.overlay-hover : Theme.card-background;
-                accessible-name: profile.name;
-                clicked => {
-                    root.selected-id = profile.id;
-                    root.pin = "";
+        Rectangle {
+            height: root.lines * 190 * u;
+            for profile[i] in root.profiles : Rectangle {
+                private property <bool> chosen: root.selected-id == profile.id;
+                x: (parent.width - root.across * root.cell) / 2 + mod(i, root.across) * root.cell;
+                y: floor(i / root.across) * 190 * u;
+                width: root.cell;
+                height: 190 * u;
+                accessible-role: button;
+                accessible-label: profile.name;
+                accessible-action-default => { hit.choose(); }
+                Rectangle {
+                    y: 6 * u;
+                    width: 124 * u;
+                    height: 124 * u;
+                    border-radius: 62 * u;
+                    background: @linear-gradient(180deg, #a5abb8 0%, #6d717c 100%);
+                    transform-scale: hit.pressed ? 0.96 : (hit.has-hover || parent.chosen ? 1.07 : 1);
+                    animate transform-scale { duration: 340ms; easing: Motion.spring; }
+                    border-width: parent.chosen ? 3 * u : 0px;
+                    border-color: white;
+                    drop-shadow-blur: 24 * u;
+                    drop-shadow-offset-y: 8 * u;
+                    drop-shadow-color: #00000066;
+                    Text {
+                        text: profile.avatar;
+                        color: white;
+                        font-family: Tv.font;
+                        font-size: 48 * u;
+                        font-weight: 600;
+                    }
                 }
-
-                HorizontalLayout {
-                    padding-left: 18px;
-                    padding-right: 18px;
-                    spacing: 14px;
-                    alignment: center;
-                    Rectangle {
-                        width: 48px;
-                        height: 48px;
-                        border-radius: 24px;
-                        background: Theme.accent.with-alpha(0.22);
-                        Text {
-                            width: parent.width;
-                            height: parent.height;
-                            text: profile.role == "Kids" ? "K" : (profile.role == "Owner" ? "O" : "S");
-                            color: Theme.text-primary;
-                            font-size: 20px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+                Text {
+                    y: 144 * u;
+                    width: parent.width;
+                    text: profile.name;
+                    color: hit.has-hover || parent.chosen ? white : Tv.second;
+                    font-family: Tv.text-font;
+                    font-size: 15 * u;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                if (profile.has-pin) : Text {
+                    y: 165 * u;
+                    width: parent.width;
+                    text: @tr("PIN protected");
+                    color: Tv.third;
+                    font-family: Tv.text-font;
+                    font-size: 12 * u;
+                    horizontal-alignment: center;
+                }
+                hit := TouchArea {
+                    mouse-cursor: pointer;
+                    function choose() {
+                        root.selected-id = profile.id;
+                        root.pin = "";
+                        root.asks = profile.has-pin;
+                        if (!profile.has-pin) { root.selected(profile.id, ""); }
                     }
-                    VerticalLayout {
-                        horizontal-stretch: 1;
-                        spacing: 2px;
-                        Text {
-                            text: profile.name;
-                            color: Theme.text-primary;
-                            font-size: 17px;
-                            font-weight: 650;
-                            vertical-alignment: center;
-                        }
-                        Text {
-                            text: profile.role + (profile.has-pin ? " · " + @tr("PIN protected") : "");
-                            color: Theme.text-secondary;
-                            font-size: 13px;
-                            vertical-alignment: center;
-                        }
-                    }
+                    clicked => { self.choose(); }
                 }
             }
         }
 
-        if (root.selected-id != "") : Rectangle {
-            // The selected profile's PIN requirement is validated in Rust; the
-            // field remains available for every selection to avoid exposing
-            // credential state through conditional focus behavior.
-            height: 52px;
-            background: transparent;
-            NativeTextField {
-                width: min(300px, parent.width);
-                x: (parent.width - self.width) / 2;
+        // Always as high, so that nothing jumps when it's asked for.
+        Rectangle {
+            height: 96 * u;
+            if (root.asks) : NativeTextField {
+                y: 0;
+                width: 240 * u;
                 text <=> root.pin;
                 input-type: InputType.password;
                 placeholder-text: @tr("Profile PIN");
                 accepted => { root.selected(root.selected-id, root.pin); }
             }
-        }
-
-        if (root.error-message != "") : Text {
-            height: 34px;
-            text: root.error-message;
-            color: Theme.danger;
-            font-size: 13px;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            wrap: word-wrap;
-        }
-
-        PillButton {
-            width: 220px;
-            unit: 16px;
-            label: @tr("Continue");
-            enabled: root.selected-id != "";
-            clicked => { root.selected(root.selected-id, root.pin); }
+            if (root.asks) : TvPill {
+                y: 50 * u;
+                u: root.u;
+                label: @tr("Continue");
+                clicked => { root.selected(root.selected-id, root.pin); }
+            }
+            if (!root.asks && root.error-message != "") : Text {
+                y: 0;
+                width: min(parent.width - 80 * u, 520 * u);
+                text: root.error-message;
+                color: #ff6962;
+                font-family: Tv.text-font;
+                font-size: 13 * u;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
         }
     }
 }

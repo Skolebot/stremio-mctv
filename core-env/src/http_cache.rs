@@ -12,13 +12,18 @@ use http::{HeaderMap, Method, request::Parts};
 use serde::Deserialize;
 use stremio_core::runtime::EnvError;
 
-use crate::{get_db_conn, sanitized_url_for_log, spawn_on_runtime};
+use crate::{database, sanitized_url_for_log, spawn_on_runtime};
 
 const MAX_CACHE_BYTES: i64 = 256 * 1024 * 1024;
 const MAX_ENTRY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_AGE_SECONDS: i64 = 30 * 24 * 60 * 60;
 const REVALIDATE_AFTER_SECONDS: i64 = 60;
 const MAINTENANCE_WRITE_INTERVAL: usize = 64;
+/// To say when an answer was last used, its whole row is written again, the
+/// answer too. To know which ones nobody uses any more, once a day is enough.
+const TOUCH_AFTER_SECONDS: i64 = 24 * 60 * 60;
+/// The internet is quicker than a disk that takes this long.
+const READ_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
 const CATALOG_MAX_RETRIES: usize = 3;
 const CATALOG_RETRY_BASE_DELAY_MS: u64 = 250;
 
@@ -92,6 +97,7 @@ pub(crate) struct HttpCacheEntry {
     last_modified: Option<String>,
     stored_at: i64,
     validated_at: i64,
+    accessed_at: i64,
 }
 
 impl HttpCacheEntry {
@@ -131,7 +137,10 @@ where
     for<'de> OUT: Deserialize<'de> + Send + 'static,
 {
     let now = chrono::Utc::now().timestamp();
-    match read_entry(&request.cache_key).await {
+    let kept = tokio::time::timeout(READ_PATIENCE, read_entry(&request.cache_key))
+        .await
+        .unwrap_or_else(|_| Err("no answer in time".to_owned()));
+    match kept {
         Ok(Some(entry))
             if entry.resource_kind == request.resource_kind.as_str()
                 && (200..300).contains(&entry.status)
@@ -139,7 +148,9 @@ where
         {
             match serde_json::from_slice::<OUT>(&entry.body) {
                 Ok(value) => {
-                    schedule_access_touch(request.cache_key.clone(), now);
+                    if now.saturating_sub(entry.accessed_at) > TOUCH_AFTER_SECONDS {
+                        schedule_access_touch(request.cache_key.clone(), now);
+                    }
                     if entry.should_revalidate(now) {
                         schedule_revalidation::<OUT>(request, entry, client);
                     }
@@ -160,7 +171,7 @@ where
         }
         Ok(None) => {}
         Err(error) => {
-            tracing::debug!(%error, "HTTP cache read unavailable; using network");
+            tracing::warn!(%error, "HTTP cache read unavailable; using network");
         }
     }
 
@@ -404,10 +415,11 @@ fn directive_present(value: &str, directive: &str) -> bool {
 }
 
 async fn read_entry(cache_key: &str) -> Result<Option<HttpCacheEntry>, String> {
-    let conn = get_db_conn().await.map_err(|error| error.to_string())?;
+    let conn = database::reader().await.map_err(|error| error.to_string())?;
     let mut rows = conn
         .query(
-            "SELECT resource_kind, status, body, etag, last_modified, stored_at, validated_at
+            "SELECT resource_kind, status, body, etag, last_modified, stored_at, validated_at,
+                    accessed_at
              FROM http_cache WHERE cache_key = ?",
             [cache_key],
         )
@@ -425,6 +437,7 @@ async fn read_entry(cache_key: &str) -> Result<Option<HttpCacheEntry>, String> {
         last_modified: row.get(4).map_err(|error| error.to_string())?,
         stored_at: row.get(5).map_err(|error| error.to_string())?,
         validated_at: row.get(6).map_err(|error| error.to_string())?,
+        accessed_at: row.get(7).map_err(|error| error.to_string())?,
     }))
 }
 
@@ -433,7 +446,7 @@ async fn write_response(
     response: NetworkResponse,
     now: i64,
 ) -> Result<(), String> {
-    let conn = get_db_conn().await.map_err(|error| error.to_string())?;
+    let conn = database::writer().await.map_err(|error| error.to_string())?;
     let size_bytes = i64::try_from(response.body.len()).map_err(|error| error.to_string())?;
     let validated_at = if response.no_cache { 0 } else { now };
     conn.execute(
@@ -466,6 +479,8 @@ async fn write_response(
     )
     .await
     .map_err(|error| error.to_string())?;
+    // (The housekeeping wants it for itself.)
+    drop(conn);
 
     if WRITES_SINCE_MAINTENANCE.fetch_add(1, Ordering::Relaxed) % MAINTENANCE_WRITE_INTERVAL
         == MAINTENANCE_WRITE_INTERVAL - 1
@@ -478,7 +493,7 @@ async fn write_response(
 
 fn schedule_access_touch(cache_key: String, now: i64) {
     spawn_on_runtime(async move {
-        let Ok(conn) = get_db_conn().await else {
+        let Ok(conn) = database::writer().await else {
             return;
         };
         if let Err(error) = conn
@@ -494,7 +509,7 @@ fn schedule_access_touch(cache_key: String, now: i64) {
 }
 
 async fn delete_entry(cache_key: &str) -> Result<(), String> {
-    let conn = get_db_conn().await.map_err(|error| error.to_string())?;
+    let conn = database::writer().await.map_err(|error| error.to_string())?;
     conn.execute("DELETE FROM http_cache WHERE cache_key = ?", [cache_key])
         .await
         .map_err(|error| error.to_string())?;
@@ -508,7 +523,7 @@ async fn mark_validated(
     etag: Option<&str>,
     last_modified: Option<&str>,
 ) -> Result<(), String> {
-    let conn = get_db_conn().await.map_err(|error| error.to_string())?;
+    let conn = database::writer().await.map_err(|error| error.to_string())?;
     conn.execute(
         "UPDATE http_cache SET
             validated_at = ?,
@@ -533,18 +548,29 @@ async fn mark_validated(
 }
 
 pub(crate) async fn maintain() -> Result<(), String> {
-    let mut conn = get_db_conn().await.map_err(|error| error.to_string())?;
+    let mut conn = database::writer().await.map_err(|error| error.to_string())?;
     let cutoff = chrono::Utc::now().timestamp() - MAX_AGE_SECONDS;
+    // Without an index each of these reads the whole file, every answer in it.
     conn.execute(
-        "DELETE FROM http_cache
-         WHERE (CASE WHEN validated_at = 0 THEN stored_at ELSE validated_at END) < ?",
-        [cutoff],
+        "CREATE INDEX IF NOT EXISTS http_cache_size_idx ON http_cache(size_bytes)",
+        (),
     )
     .await
     .map_err(|error| error.to_string())?;
+    for old in [
+        "DELETE FROM http_cache WHERE validated_at > 0 AND validated_at < ?",
+        "DELETE FROM http_cache WHERE validated_at = 0 AND stored_at < ?",
+    ] {
+        conn.execute(old, [cutoff])
+            .await
+            .map_err(|error| error.to_string())?;
+    }
 
     let mut total_rows = conn
-        .query("SELECT COALESCE(SUM(size_bytes), 0) FROM http_cache", ())
+        .query(
+            "SELECT COALESCE(SUM(size_bytes), 0) FROM http_cache WHERE size_bytes > 0",
+            (),
+        )
         .await
         .map_err(|error| error.to_string())?;
     let total = total_rows
@@ -665,13 +691,15 @@ struct RevalidationGuard {
 
 impl RevalidationGuard {
     fn acquire(cache_key: String) -> Option<Self> {
-        let revalidating = REVALIDATING.get_or_init(|| Mutex::new(HashSet::new()));
-        let mut revalidating = revalidating
+        // The guard may only be made when this one is the first. Made and dropped
+        // in here, it waited for the lock it was made under: that thread hung for
+        // good, then all who came for the lock, and no row or picture came any more.
+        let first = REVALIDATING
+            .get_or_init(|| Mutex::new(HashSet::new()))
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        revalidating
-            .insert(cache_key.clone())
-            .then_some(Self { cache_key })
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(cache_key.clone());
+        first.then(|| Self { cache_key })
     }
 }
 
@@ -690,7 +718,7 @@ impl Drop for RevalidationGuard {
 #[cfg(test)]
 mod tests {
     use super::{
-        CATALOG_MAX_RETRIES, CacheRequest, HttpCacheEntry, ResourceKind, cache_key,
+        CATALOG_MAX_RETRIES, CacheRequest, HttpCacheEntry, ResourceKind, RevalidationGuard, cache_key,
         catalog_retry_delay, http_status_message, is_transient_http_status,
         send_request_with_retry,
     };
@@ -708,6 +736,20 @@ mod tests {
             .expect("valid request")
             .into_parts();
         CacheRequest::classify(&parts).map(|request| request.resource_kind)
+    }
+
+    #[test]
+    fn the_same_address_is_refreshed_once_at_a_time() {
+        let (done, all) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let key = || "twice at once".to_owned();
+            let first = RevalidationGuard::acquire(key());
+            let second = RevalidationGuard::acquire(key());
+            let alone = first.is_some() && second.is_none();
+            drop((first, second));
+            let _ = done.send(alone && RevalidationGuard::acquire(key()).is_some());
+        });
+        assert_eq!(all.recv_timeout(std::time::Duration::from_secs(5)), Ok(true));
     }
 
     #[test]
@@ -847,6 +889,7 @@ mod tests {
             last_modified: None,
             stored_at: 10_000,
             validated_at: 0,
+            accessed_at: 10_000,
         };
 
         assert!(entry.should_revalidate(10_001));

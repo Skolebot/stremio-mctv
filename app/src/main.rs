@@ -64,6 +64,7 @@ mod paths;
 mod performance;
 mod playback;
 mod player_features;
+mod position;
 #[cfg(feature = "plugins")]
 mod plugins;
 mod preview_player;
@@ -89,6 +90,7 @@ mod window_style;
 // Modular sub-files
 mod app_model;
 mod callbacks;
+mod card_menu;
 mod discord;
 mod event_loop;
 mod logger;
@@ -594,6 +596,17 @@ async fn finish_startup(
         ui.on_tab_changed(move |tab| {
             let _tab_span = tracing::info_span!("Tab_Changed", tab = tab).entered();
             tracing::info!(tab, "active tab changed by user");
+            // The search page: a search for nothing yet, or the one from before.
+            if tab == 6 {
+                if let Some(ui) = ui_weak_tab.upgrade()
+                    && (navigation_tab.active_tab_index() != 6 || ui.get_show_details())
+                {
+                    let query = ui.get_search_asked().to_string();
+                    navigation_tab
+                        .dispatch_and_project(&ui, NavigationIntent::OpenSearch { query });
+                }
+                return;
+            }
             let Ok(selected_tab) = Tab::try_from(tab) else {
                 tracing::warn!(tab, "ignoring invalid tab navigation");
                 return;
@@ -677,7 +690,10 @@ async fn finish_startup(
             tokio::runtime::Handle::current(),
             prepared_files,
         ) {
-            Ok(playback) => Some(playback),
+            Ok(playback) => {
+                mpv_integration::now_ready();
+                Some(playback)
+            }
             Err(error) => {
                 tracing::error!(%error, "native MPV playback is unavailable");
                 None
@@ -916,6 +932,7 @@ fn setup_live_profile_switch(
                             ui.set_show_details(false);
                             ui.set_show_player(false);
                             ui.set_search_query("".into());
+                            ui.set_search_asked("".into());
                             ui.set_detail_enrichment_id("".into());
                             ui.set_detail_enrichment_summary("".into());
                             ui.set_detail_enrichment_attribution_url("".into());
@@ -1151,7 +1168,7 @@ fn setup_integration_management(ui: &MainWindow) {
                             integrations::send_notification(
                                 profile.as_str(),
                                 kind,
-                                "Stremio Native notification test succeeded.",
+                                "Stremio TV notification test succeeded.",
                             )
                             .await?;
                             format!("{provider} connected and tested")
@@ -1901,7 +1918,16 @@ fn profile_items(profiles: &[profiles::LocalProfile]) -> Vec<ProfileItem> {
         .map(|profile| ProfileItem {
             id: profile.id.as_str().into(),
             name: profile.name.as_str().into(),
-            avatar: profile.avatar.as_deref().unwrap_or_default().into(),
+            // A letter in the circle, unless it has a sign of its own.
+            avatar: profile
+                .avatar
+                .as_deref()
+                .filter(|avatar| (1..=2).contains(&avatar.chars().count()))
+                .map_or_else(
+                    || profile.name.chars().take(1).flat_map(char::to_uppercase).collect(),
+                    str::to_owned,
+                )
+                .into(),
             role: match profile.role {
                 profiles::ProfileRole::Owner => "Owner",
                 profiles::ProfileRole::Standard => "Standard",

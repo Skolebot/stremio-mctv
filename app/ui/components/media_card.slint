@@ -1,6 +1,7 @@
 import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { Motion, Lift } from "motion.slint";
+import { Menus } from "menu_state.slint";
 
 export struct MediaCardItem {
     id: string,
@@ -336,33 +337,9 @@ export component MediaCard inherits Rectangle {
             else { root.clicked(); }
         }
         double-clicked => { root.double-clicked(); }
-        context-requested(x, y) => { root.context-requested(x, y); }
-    }
-
-    if (root.library-context-menu) : ContextMenuArea {
-        width: parent.width;
-        height: parent.height;
-        Menu {
-            if (root.item.can-play) : MenuItem {
-                title: @tr("LIBRARY_PLAY" => "Play");
-                activated => { root.play-clicked(); }
-            }
-            MenuItem {
-                title: @tr("LIBRARY_DETAILS" => "Details");
-                activated => { root.clicked(); }
-            }
-            if (root.continue-watching-context-menu && root.item.show-progress) : MenuItem {
-                title: @tr("LIBRARY_RESUME_DISMISS" => "Dismiss");
-                activated => { root.dismiss-requested(); }
-            }
-            if (root.show-watched-context-action) : MenuItem {
-                title: root.item.show-checkmark ? @tr("Mark as unwatched") : @tr("Mark as watched");
-                activated => { root.watched-change-requested(!root.item.show-checkmark); }
-            }
-            if (!root.continue-watching-context-menu) : MenuItem {
-                title: @tr("Remove from Library");
-                activated => { root.library-remove-requested(); }
-            }
+        context-requested(x, y) => {
+            Menus.ask(root.continue-watching-context-menu ? "continue" : (root.library-context-menu ? "library" : "grid"), root.item.id, root.item.media-type, x, y);
+            root.context-requested(x, y);
         }
     }
 }

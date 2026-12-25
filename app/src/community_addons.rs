@@ -484,7 +484,7 @@ pub fn setup(ui: &crate::MainWindow) {
                         let message = error.to_string();
                         let _ = slint::invoke_from_event_loop(move || {
                             if let Some(ui) = ui_weak.upgrade() {
-                                ui.set_error_message(message.into());
+                                ui.set_notice(message.into());
                             }
                         });
                     }
@@ -583,7 +583,7 @@ async fn fetch_and_project(
                 ui.set_addons_community_available(false);
                 ui.set_addons_community_has_next_page(false);
                 ui.set_addons_community_loading(false);
-                ui.set_error_message(
+                ui.set_notice(
                     format!("The Stremio Addons directory is unavailable: {error}").into(),
                 );
             }

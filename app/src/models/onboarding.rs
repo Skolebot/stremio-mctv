@@ -135,8 +135,6 @@ pub fn fetch_github_changelog(ui: &MainWindow) {
 }
 
 pub fn setup(ui: &MainWindow, config: &AppConfig) {
-    fetch_github_changelog(ui);
-
     let force_onboarding = std::env::args().any(|arg| {
         arg == "--force-onboarding" || arg == "--onboarding" || arg == "--test-onboarding"
     });
@@ -147,6 +145,8 @@ pub fn setup(ui: &MainWindow, config: &AppConfig) {
             force = force_onboarding,
             "Triggering onboarding wizard popup"
         );
+        // (Only now: it was fetched at every start, for nobody to read.)
+        fetch_github_changelog(ui);
         ui.set_onboarding_dialog_open(true);
         play_music();
     }

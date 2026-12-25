@@ -28,7 +28,7 @@ use souvlaki::{
 
 use crate::MainWindow;
 
-const DISPLAY_NAME: &str = "Stremio Native";
+const DISPLAY_NAME: &str = "Stremio TV";
 const DBUS_NAME: &str = "stremio_native";
 const WAKE_REVERSE_DOMAIN: &str = "com.stremio.native";
 

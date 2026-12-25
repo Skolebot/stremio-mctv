@@ -1,0 +1,182 @@
+// The app's own menus, in the look of a Mac's.
+import { Tv } from "cinema.slint";
+import { Motion } from "motion.slint";
+import { Menus, MenuEntry } from "menu_state.slint";
+
+// The pieces of a Mac's menu, in the dock's own measurements.
+export component MenuHead inherits Text {
+    in property <length> u: 1px;
+    height: 23 * u;
+    color: Tv.second;
+    font-family: Tv.text-font;
+    font-size: 11 * u;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+export component MenuLine inherits Rectangle {
+    in property <length> u: 1px;
+    height: 11 * u;
+    Rectangle { x: 11 * u; width: parent.width - 22 * u; height: 1px; background: #ffffff26; }
+}
+
+export component MenuRow inherits Rectangle {
+    in property <length> u: 1px;
+    in property <image> icon;
+    in property <bool> checked;
+    in property <string> label;
+    in property <string> value;
+    in property <bool> arrow;
+    in property <bool> back;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 25 * u;
+    border-radius: 7 * u;
+    background: hit.has-hover ? Tv.accent : transparent;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+    if (root.checked || root.back) : Image {
+        x: 9 * u; width: 14 * u; height: 14 * u;
+        source: root.back ? @image-url("../assets/images/icons/tv/chevron-left.svg") : @image-url("../assets/images/icons/tv/check.svg");
+        colorize: white;
+    }
+    if (!root.checked && !root.back && root.icon.width > 0) : Image { x: 9 * u; width: 14 * u; height: 14 * u; source: root.icon; colorize: white; }
+    HorizontalLayout {
+        padding-left: 33 * u;
+        padding-right: 9 * u;
+        spacing: 6 * u;
+        Text { horizontal-stretch: 1; text: root.label; color: white; font-family: Tv.text-font; font-size: 13 * u; font-weight: root.back ? 600 : 400; vertical-alignment: center; overflow: elide; }
+        if (root.value != "") : Text { text: root.value; color: hit.has-hover ? white : Tv.second; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; }
+        if (root.arrow) : VerticalLayout { alignment: center; Image { width: 13 * u; height: 13 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: hit.has-hover ? white : Tv.second; } }
+    }
+    hit := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// The glass a menu lies on. It opens from the corner where it was asked for.
+export component MenuPanel inherits Rectangle {
+    in property <length> u: 1px;
+    // Opens upwards, from its lower edge.
+    in property <bool> up;
+    in property <length> from-x: 14 * u;
+    private property <float> out: 0;
+    init => { self.out = 1; }
+    animate out { duration: 210ms; easing: cubic-bezier(0.2, 1.15, 0.4, 1); }
+    height: lines.preferred-height;
+    transform-origin: { x: root.from-x, y: root.up ? self.height : 0px };
+    transform-scale: 0.9 + 0.1 * self.out;
+    border-radius: 12 * u;
+    background: Tv.glass-panel;
+    drop-shadow-blur: 30 * u;
+    drop-shadow-offset-y: 10 * u;
+    drop-shadow-color: #00000080;
+    clip: true;
+    TouchArea { }
+    lines := VerticalLayout {
+        padding: 5 * u;
+        opacity: clamp(root.out, 0, 1);
+        @children
+    }
+}
+
+// The right mouse button's menu, over the whole window while it's open.
+export component CardMenu inherits Rectangle {
+    in property <length> unit: 14px;
+    private property <length> u: root.unit / 14;
+    private property <length> across: 256 * u;
+    private property <length> tall: panel.preferred-height;
+    private property <bool> up: Menus.y + panel.height > root.height - 10 * u;
+
+    pure function words(id: string) -> string {
+        return id == "play" ? @tr("PLAYER_PLAY" => "Play")
+            : id == "resume" ? @tr("Resume")
+            : id == "movie" ? @tr("Go to Movie")
+            : id == "series" ? @tr("Go to Show")
+            : id == "open" ? @tr("LIBRARY_DETAILS" => "Details")
+            : id == "keep" ? @tr("ADD_TO_LIB" => "Add to library")
+            : id == "drop" ? @tr("Remove from Library")
+            : id == "watched" ? @tr("Mark as watched")
+            : id == "unwatched" ? @tr("Mark as unwatched")
+            : id == "season" ? @tr("Mark the season as watched")
+            : id == "season-not" ? @tr("Mark the season as unwatched")
+            : id == "dismiss" ? @tr("Remove from Continue Watching")
+            : id;
+    }
+    pure function sign(id: string) -> image {
+        return id == "play" || id == "resume" ? @image-url("../assets/images/icons/tv/play.svg")
+            : id == "keep" ? @image-url("../assets/images/icons/tv/plus.svg")
+            : id == "drop" ? @image-url("../assets/images/icons/tv/trash-2.svg")
+            : id == "watched" || id == "season" ? @image-url("../assets/images/icons/tv/eye.svg")
+            : id == "unwatched" || id == "season-not" ? @image-url("../assets/images/icons/tv/eye-off.svg")
+            : id == "dismiss" ? @image-url("../assets/images/icons/tv/circle-x.svg")
+            : @image-url("../assets/images/icons/tv/info.svg");
+    }
+
+    TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Menus.open = false; } }
+        scroll-event(e) => { Menus.open = false; return accept; }
+    }
+    panel := MenuPanel {
+        u: root.u;
+        up: root.up;
+        from-x: clamp(Menus.x - self.x, 0px, self.width);
+        x: clamp(Menus.x, 10 * u, root.width - self.width - 10 * u);
+        y: clamp(root.up ? Menus.y - self.height : Menus.y, 10 * u, max(10 * u, root.height - self.height - 10 * u));
+        width: root.across;
+        for entry in Menus.entries : VerticalLayout {
+            if (entry.line) : MenuLine { u: root.u; }
+            MenuRow {
+                u: root.u;
+                icon: root.sign(entry.id);
+                label: root.words(entry.id);
+                clicked => { Menus.open = false; Menus.picked(entry.id); }
+            }
+        }
+    }
+}
+
+// A line of text that says what just went wrong, and goes by itself.
+export component Notice inherits Rectangle {
+    in property <length> unit: 14px;
+    in property <string> text;
+    callback over;
+    private property <length> u: root.unit / 14;
+    private property <bool> here;
+    changed text => { root.here = root.text != ""; if (root.here) { stay.restart(); } }
+    init => { root.here = root.text != ""; }
+    stay := Timer {
+        interval: 5s;
+        running: root.here && !hit.has-hover;
+        triggered => { root.here = false; }
+    }
+    Timer { interval: 400ms; running: !root.here && root.text != ""; triggered => { root.over(); } }
+    plate := Rectangle {
+        y: root.here ? 0px : -14 * u;
+        width: min(parent.width, words.preferred-width + 64 * u);
+        height: max(44 * u, words.preferred-height + 24 * u);
+        border-radius: 22 * u;
+        background: Tv.glass-panel;
+        drop-shadow-blur: 30 * u;
+        drop-shadow-offset-y: 10 * u;
+        drop-shadow-color: #00000080;
+        opacity: root.here ? 1 : 0;
+        animate opacity { duration: 220ms; }
+        animate y { duration: 380ms; easing: Motion.spring; }
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.text;
+        Image { x: 18 * u; width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/triangle-alert.svg"); colorize: #ffd60a; }
+        words := Text {
+            x: 44 * u;
+            width: parent.width - 62 * u;
+            height: parent.height;
+            text: root.text;
+            color: white;
+            font-family: Tv.text-font;
+            font-size: 13 * u;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        hit := TouchArea { clicked => { root.here = false; } }
+    }
+}

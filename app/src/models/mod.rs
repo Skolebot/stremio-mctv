@@ -15,7 +15,7 @@ pub mod settings;
 use crate::image_cache::{self, Size};
 use crate::{
     AddonItem, AppModel, AppModelField, BoardSection, CalendarMediaItem, EpisodeItem, MainWindow,
-    MediaCardItem, SearchSuggestion,
+    MediaCardItem,
 };
 use core_env::DesktopEnv;
 use slint::{ComponentHandle, Model, ModelRc};
@@ -36,7 +36,12 @@ use stremio_core::{
     types::{addon::Descriptor, resource::MetaItemPreview},
 };
 
-const CATALOG_PREVIEW_SIZE: usize = 10;
+/// How many titles a row has. (Cards exist only for those in view, so more of
+/// them cost next to nothing.)
+pub(crate) const HOME_ROW: usize = 24;
+pub(crate) const SEARCH_ROW: usize = 60;
+/// So many of a row's posters are asked for before the row is in view.
+const POSTERS_AHEAD: usize = 10;
 const CATALOG_PRELOAD_ROWS: usize = 5;
 const CATALOG_VISIBILITY_QUEUE_CAPACITY: usize = 32;
 
@@ -279,11 +284,12 @@ fn bounded_catalog_load_range(
 pub(crate) fn fingerprint_catalog_projection(
     fingerprint: &mut Fingerprint,
     catalogs: &CatalogsWithExtra,
+    most: usize,
 ) {
     fingerprint.usize(catalogs.catalogs.len());
     for catalog in &catalogs.catalogs {
         fingerprint.usize(catalog.len());
-        let mut remaining_items = CATALOG_PREVIEW_SIZE;
+        let mut remaining_items = most;
         for page in catalog {
             fingerprint.str(page.request.base.as_str());
             fingerprint.str(&page.request.path.r#type);
@@ -317,6 +323,38 @@ pub(crate) fn fingerprint_catalog_projection(
     }
 }
 
+/// What a kind of title is called, many of them.
+pub(crate) fn kind_title(kind: &str) -> String {
+    match kind {
+        "movie" => "Movies".to_owned(),
+        "series" => "TV Shows".to_owned(),
+        "channel" => "Channels".to_owned(),
+        "tv" => "TV Channels".to_owned(),
+        other => {
+            let mut letters = other.chars();
+            letters.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(letters).collect()
+            })
+        }
+    }
+}
+
+/// "Popular" and movies: "Popular Movies". A name that says so itself stays as it is.
+fn row_title(name: &str, kind: &str) -> String {
+    let lower = name.to_lowercase();
+    let said: &[&str] = match kind {
+        "movie" => &["movie", "film", "cinema"],
+        "series" => &["series", "show", "tv", "episode"],
+        "channel" | "tv" => &["channel", "tv"],
+        other => &[other],
+    };
+    if said.iter().any(|word| lower.contains(word)) {
+        name.to_owned()
+    } else {
+        format!("{name} {}", kind_title(kind))
+    }
+}
+
 /// Projects exactly one lightweight Slint row for one Core catalog. Unloaded
 /// catalogs remain in the model as placeholders so ListView virtualization can
 /// request them as they approach the viewport.
@@ -324,6 +362,7 @@ pub(crate) fn project_catalog_section(
     catalog_index: usize,
     catalog: &Catalog<MetaItemPreview>,
     catalog_name: &str,
+    most: usize,
 ) -> Option<BoardSection> {
     let first_page = catalog.first()?;
     let request = &first_page.request;
@@ -334,27 +373,22 @@ pub(crate) fn project_catalog_section(
         Some(Loadable::Err(error)) => (false, error.to_string(), false),
     };
 
-    let mut cards = Vec::with_capacity(CATALOG_PREVIEW_SIZE);
+    let mut cards = Vec::with_capacity(most.min(HOME_ROW));
     if project_items {
         for item in catalog
             .iter()
             .filter_map(|page| page.content.as_ref().and_then(Loadable::ready))
             .flatten()
-            .take(CATALOG_PREVIEW_SIZE)
+            .take(most)
         {
             // Rows below the window are loaded too, and so are their posters: they are
             // there by the time you get to them.
             let mut card = catalog_media_card(item);
-            if card.poster.size().width == 0 {
+            if card.poster.size().width == 0 && cards.len() < POSTERS_AHEAD {
                 card.poster = image_cache::wanted(Size::Card, &card.poster_url);
             }
             cards.push(card);
         }
-    }
-
-    let mut media_type = request.path.r#type.clone();
-    if let Some(first) = media_type.get_mut(0..1) {
-        first.make_ascii_uppercase();
     }
 
     let poster_shape = catalog
@@ -370,7 +404,7 @@ pub(crate) fn project_catalog_section(
         .unwrap_or("poster");
 
     Some(BoardSection {
-        title: format!("{catalog_name} – {media_type}").into(),
+        title: row_title(catalog_name, &request.path.r#type).into(),
         r_type: request.path.r#type.as_str().into(),
         catalog_id: request.path.id.as_str().into(),
         addon_base: request.base.as_str().into(),
@@ -671,7 +705,6 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
         for section in ui.get_search_sections().iter() {
             updated += patch_cards(&section.items, &pictures);
         }
-        updated += patch_search_suggestions(&ui.get_search_suggestions(), &pictures.cards);
         updated += patch_episode_items(&ui.get_detail_episodes(), &pictures.cards);
         updated += patch_episode_items(&ui.get_player_episodes(), &pictures.cards);
         for row in ui.get_calendar_rows().iter() {
@@ -801,25 +834,6 @@ fn patch_featured(
     updated
 }
 
-fn patch_search_suggestions(
-    model: &ModelRc<SearchSuggestion>,
-    images: &HashMap<&str, slint::Image>,
-) -> usize {
-    let mut updated = 0;
-    for index in 0..model.row_count() {
-        let Some(mut suggestion) = model.row_data(index) else {
-            continue;
-        };
-        let Some(poster) = images.get(suggestion.poster_url.as_str()) else {
-            continue;
-        };
-        suggestion.poster = poster.clone();
-        model.set_row_data(index, suggestion);
-        updated += 1;
-    }
-    updated
-}
-
 fn patch_addons(model: &ModelRc<AddonItem>, images: &HashMap<&str, slint::Image>) -> usize {
     let mut updated = 0;
     for index in 0..model.row_count() {
@@ -932,6 +946,15 @@ mod tests {
 
     fn ids(rows: &ModelRc<BoardSection>) -> Vec<String> {
         rows.iter().map(|row| row.catalog_id.to_string()).collect()
+    }
+
+    #[test]
+    fn rows_are_named_as_apple_names_them() {
+        assert_eq!(row_title("Popular", "movie"), "Popular Movies");
+        assert_eq!(row_title("New", "series"), "New TV Shows");
+        assert_eq!(row_title("Trending Movies", "movie"), "Trending Movies");
+        assert_eq!(row_title("Kitsu", "anime"), "Kitsu Anime");
+        assert_eq!(row_title("Top Anime", "anime"), "Top Anime");
     }
 
     #[test]

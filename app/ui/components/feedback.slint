@@ -67,33 +67,37 @@ export component EmptyState inherits Rectangle {
     height: 24 * root.unit;
     background: transparent;
 
+    // As a Mac says that there is nothing here: small symbol, bold line, quiet line.
     VerticalLayout {
+        x: (parent.width - self.width) / 2;
+        width: min(parent.width, 28 * root.unit);
         alignment: center;
-        spacing: root.unit;
-        padding: 2 * root.unit;
+        spacing: 0.45 * root.unit;
 
         HorizontalLayout {
             alignment: center;
+            padding-bottom: 0.5 * root.unit;
             Image {
-                width: 10 * root.unit;
-                height: 10 * root.unit;
+                width: 3.6 * root.unit;
+                height: 3.6 * root.unit;
                 source: root.icon-source;
                 colorize: Theme.text-primary;
-                opacity: 0.3;
+                opacity: 0.45;
                 image-fit: contain;
             }
         }
         Text {
             text: root.title;
-            color: Theme.text-secondary;
-            font-size: 1.6 * root.unit;
+            color: Theme.text-primary;
+            font-size: 1.45 * root.unit;
+            font-weight: 700;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
         if (root.message != "") : Text {
             text: root.message;
-            color: Theme.text-muted;
-            font-size: root.unit;
+            color: Theme.text-secondary;
+            font-size: 0.95 * root.unit;
             horizontal-alignment: center;
             wrap: word-wrap;
         }

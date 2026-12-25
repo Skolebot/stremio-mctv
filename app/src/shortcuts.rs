@@ -448,6 +448,11 @@ fn normalized_key(key: &winit::keyboard::Key) -> Option<String> {
                 NamedKey::ArrowRight => "arrow-right",
                 NamedKey::ArrowUp => "arrow-up",
                 NamedKey::ArrowDown => "arrow-down",
+                NamedKey::Backspace => "backspace",
+                NamedKey::PageUp => "page-up",
+                NamedKey::PageDown => "page-down",
+                NamedKey::Home => "home",
+                NamedKey::End => "end",
                 NamedKey::F4 => "f4",
                 NamedKey::Delete => "delete",
                 NamedKey::MediaPlayPause => "media-play-pause",
@@ -543,6 +548,10 @@ fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mu
         HotkeyAction::CloseOverlayOrPlayer => {
             if ui.get_player_menu_open() {
                 ui.invoke_close_player_menus();
+            } else if ui.get_settings_esc_exit_fullscreen()
+                && crate::window_controls::is_fullscreen(ui)
+            {
+                crate::window_controls::set_fullscreen(ui, false);
             } else {
                 ui.invoke_player_close();
             }
@@ -605,6 +614,106 @@ fn toggle_menu(ui: &MainWindow, menu: MenuKind) {
     }
 }
 
+/// What a key does on the pages: a Mac's own keys, and those of the web version.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum PageKey {
+    Escape,
+    Back,
+    Forward,
+    Find,
+    Tab(i32),
+    /// So many windows further down (or up).
+    Scroll(f32),
+}
+
+fn page_key(chord: &KeyChord) -> Option<PageKey> {
+    let only = |ctrl: bool, alt: bool, shift: bool| {
+        chord.ctrl == ctrl && chord.alt == alt && chord.shift == shift && !chord.meta
+    };
+    let key = chord.key.as_str();
+    if only(false, false, false) {
+        return Some(match key {
+            "escape" => PageKey::Escape,
+            "backspace" => PageKey::Back,
+            "1" => PageKey::Tab(0),
+            "2" => PageKey::Tab(1),
+            "3" => PageKey::Tab(2),
+            "4" => PageKey::Tab(5),
+            "5" => PageKey::Tab(3),
+            "6" => PageKey::Tab(4),
+            "7" => PageKey::Tab(7),
+            "0" => PageKey::Find,
+            "arrow-down" => PageKey::Scroll(0.12),
+            "arrow-up" => PageKey::Scroll(-0.12),
+            "page-down" | "space" => PageKey::Scroll(0.85),
+            "page-up" => PageKey::Scroll(-0.85),
+            "home" => PageKey::Scroll(-1_000.0),
+            "end" => PageKey::Scroll(1_000.0),
+            _ => return None,
+        });
+    }
+    if only(true, false, false) {
+        return Some(match key {
+            "backspace" | "]" => PageKey::Forward,
+            "[" => PageKey::Back,
+            "f" => PageKey::Find,
+            "," => PageKey::Tab(4),
+            _ => return None,
+        });
+    }
+    if only(false, true, false) {
+        return Some(match key {
+            "arrow-left" => PageKey::Back,
+            "arrow-right" => PageKey::Forward,
+            _ => return None,
+        });
+    }
+    (only(false, false, true) && key == "space").then_some(PageKey::Scroll(-0.85))
+}
+
+/// Does what the key says. False: it was nothing for the pages, Slint may have it.
+fn press_page_key(ui: &MainWindow, key: PageKey, pointer: slint::LogicalPosition) -> bool {
+    match key {
+        PageKey::Escape => ui.invoke_escape(),
+        PageKey::Back => {
+            ui.invoke_go_back();
+            true
+        }
+        PageKey::Forward => {
+            ui.invoke_navigation_forward();
+            true
+        }
+        PageKey::Find => {
+            ui.invoke_find();
+            true
+        }
+        PageKey::Tab(tab) => {
+            if tab == 2 {
+                ui.set_library_continue_watching_mode(false);
+            }
+            ui.invoke_tab_changed(tab);
+            true
+        }
+        PageKey::Scroll(windows) => {
+            // The page takes it like a turn of the wheel, with the same glide.
+            let window = ui.window();
+            let size = window.size().to_logical(window.scale_factor());
+            let over_page = pointer.x > size.width * 0.16 && pointer.y > 0.0;
+            let position = if over_page {
+                pointer
+            } else {
+                slint::LogicalPosition::new(size.width * 0.6, size.height * 0.6)
+            };
+            let _ = window.try_dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: -windows * size.height,
+            });
+            true
+        }
+    }
+}
+
 /// Installs typed native shortcuts, media keys, and minimize behavior.
 pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSession>) {
     let weak_ui = ui.as_weak();
@@ -664,6 +773,7 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
     let mut dispatcher = HotkeyDispatcher::default();
     let mut native_window_style_applied = false;
     let mut media_controls_attached = false;
+    let mut pointer = slint::LogicalPosition::default();
 
     crate::window_hooks::register(ui, move |window, event| {
         if !native_window_style_applied {
@@ -704,6 +814,32 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                 dispatcher.ime_editing = false;
                 EventResult::Propagate
             }
+            winit::event::WindowEvent::CursorMoved { position, .. } => {
+                let scale = window.scale_factor();
+                pointer = slint::LogicalPosition::new(
+                    position.x as f32 / scale,
+                    position.y as f32 / scale,
+                );
+                EventResult::Propagate
+            }
+            // The mouse's own buttons for back and forward.
+            winit::event::WindowEvent::MouseInput {
+                state: winit::event::ElementState::Pressed,
+                button: button @ (winit::event::MouseButton::Back | winit::event::MouseButton::Forward),
+                ..
+            } => {
+                let back = *button == winit::event::MouseButton::Back;
+                if ui.get_show_player() {
+                    if back {
+                        invoke_action(&ui, HotkeyAction::CloseOverlayOrPlayer, &mut 0);
+                    }
+                } else if back {
+                    ui.invoke_go_back();
+                } else {
+                    ui.invoke_navigation_forward();
+                }
+                EventResult::PreventDefault
+            }
             winit::event::WindowEvent::KeyboardInput { event, .. } => {
                 if handle_media_key(&ui, event) {
                     return EventResult::PreventDefault;
@@ -718,12 +854,28 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                 // no text input, so once it is showing an IME session can only
                 // be one a field on another page left behind — honouring it
                 // there would silence every player hotkey.
-                if dispatcher.ime_editing && !ui.get_show_player() {
+                // (Windows only says so while a word is being composed, so the
+                // f of a search used to switch to the full screen: the field
+                // itself is asked too.)
+                let typing = dispatcher.ime_editing || ui.get_typing();
+                if typing && !ui.get_show_player() {
                     return EventResult::Propagate;
                 }
                 let Some(chord) = dispatcher.chord(&event.logical_key) else {
                     return EventResult::Propagate;
                 };
+                if !ui.get_show_player()
+                    && let Some(key) = page_key(&chord)
+                {
+                    let again = !event.repeat || matches!(key, PageKey::Scroll(_));
+                    if event.state == winit::event::ElementState::Pressed
+                        && again
+                        && press_page_key(&ui, key, pointer)
+                    {
+                        return EventResult::PreventDefault;
+                    }
+                    return EventResult::Propagate;
+                }
                 let binding = dispatch_config
                     .read()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -986,6 +1138,33 @@ mod tests {
             shift: false,
             meta: false,
         }));
+    }
+
+    #[test]
+    fn the_pages_know_a_macs_keys() {
+        let plain = |key: &str| page_key(&KeyChord::new(key));
+        assert_eq!(plain("escape"), Some(PageKey::Escape));
+        assert_eq!(plain("backspace"), Some(PageKey::Back));
+        assert_eq!(plain("3"), Some(PageKey::Tab(2)));
+        assert_eq!(plain("f"), None, "full screen, one of the user's own keys");
+        let ctrl = |key: &str| {
+            page_key(&KeyChord {
+                ctrl: true,
+                ..KeyChord::new(key)
+            })
+        };
+        assert_eq!(ctrl("f"), Some(PageKey::Find));
+        assert_eq!(ctrl("["), Some(PageKey::Back));
+        assert_eq!(ctrl(","), Some(PageKey::Tab(4)));
+        let alt = KeyChord {
+            alt: true,
+            ..KeyChord::new("arrow-right")
+        };
+        assert_eq!(page_key(&alt), Some(PageKey::Forward));
+        assert_eq!(
+            page_key(&KeyChord::shift("space")),
+            Some(PageKey::Scroll(-0.85))
+        );
     }
 
     #[test]

@@ -43,12 +43,26 @@ use crate::{AppModel, AppModelField, MainWindow, NavigationController, Navigatio
 use crate::{
     EpisodeItem,
     models::{Fingerprint, SyncFingerprint},
+    position,
 };
 use core_env::DesktopEnv;
 
 /// How long a film from the internet has its link to itself.
 const REMOTE_THUMBNAIL_DELAY: Duration = Duration::from_secs(10);
 const PLAYER_DEVICE: &str = "libmpv";
+
+/// Whether mpv runs. Without it a film would be a black page with no way out.
+static READY: AtomicBool = AtomicBool::new(false);
+pub(crate) const NOT_READY: &str =
+    "Video can’t be played: the player didn’t start. Try installing Stremio TV again.";
+
+pub(crate) fn now_ready() {
+    READY.store(true, Ordering::Relaxed);
+}
+
+pub(crate) fn is_ready() -> bool {
+    READY.load(Ordering::Relaxed)
+}
 
 type SharedPlaybackState = Arc<RwLock<Arc<PlaybackState>>>;
 type SharedShaderCoordinator = Arc<Mutex<crate::shaders::ShaderCoordinator>>;
@@ -375,6 +389,8 @@ fn subtitle_origin(source_url: Option<&str>) -> Option<String> {
 #[derive(Default)]
 struct SessionState {
     url: Option<String>,
+    /// Which episode or movie `url` was loaded for: the next one can have the same address.
+    video_id: String,
     subtitle_catalog: Vec<ExternalSubtitle>,
     loaded_subtitle_urls: HashSet<String>,
     media_loaded: bool,
@@ -399,6 +415,8 @@ struct SessionState {
     last_skip_button_state: Option<SkipButtonState>,
     video_hash_resolved: bool,
     cached_video_hash: Option<String>,
+    /// What the player was last told is on: for which visit, the title, the heading and its line.
+    last_titles: Option<(u64, Option<String>, Option<(String, String)>)>,
     episode_selector_meta_id: Option<String>,
     episode_selector_video_id: Option<String>,
     episode_selector_season: Option<i32>,
@@ -601,6 +619,47 @@ pub(crate) fn format_player_title(
     }
 
     None
+}
+
+/// "S1, E3 · Fog", as far as it is known.
+pub(crate) fn episode_line(season: u32, episode: u32, title: &str) -> String {
+    let mut line = match (season, episode) {
+        (_, 0) => String::new(),
+        (0, episode) => format!("Special {episode}"),
+        (season, episode) => format!("S{season}, E{episode}"),
+    };
+    if !title.is_empty() {
+        if !line.is_empty() {
+            line.push_str(" · ");
+        }
+        line.push_str(title);
+    }
+    line
+}
+
+/// What the player says is on: the show or the movie, and which episode of it.
+fn heading_and_line(player: &Player) -> Option<(String, String)> {
+    let video_id = selected_player_video_id(player);
+    let Loadable::Ready(meta_item) = player.meta_item.as_ref()?.content.as_ref()? else {
+        return None;
+    };
+    let name = &meta_item.preview.name;
+    let line = meta_item
+        .videos
+        .iter()
+        .find(|video| video.id == video_id)
+        .filter(|_| meta_item.preview.behavior_hints.default_video_id.is_none())
+        .map(|video| {
+            let (season, episode) = video
+                .series_info
+                .as_ref()
+                .map(|info| (info.season, info.episode))
+                .unwrap_or_default();
+            let title = if video.title == *name { "" } else { video.title.as_str() };
+            episode_line(season, episode, title)
+        })
+        .unwrap_or_default();
+    Some((name.clone(), line))
 }
 
 fn selected_player_video_id(player: &Player) -> String {
@@ -1321,11 +1380,11 @@ impl NativePlaybackBridge {
         title: &str,
     ) {
         let Some(url) = path.to_str().map(ToOwned::to_owned) else {
-            ui.set_error_message("The local media path is not valid Unicode.".into());
+            ui.set_notice("The local media path is not valid Unicode.".into());
             return;
         };
         if !path.is_file() {
-            ui.set_error_message("The downloaded media file is no longer available.".into());
+            ui.set_notice("The downloaded media file is no longer available.".into());
             return;
         }
         {
@@ -1339,6 +1398,7 @@ impl NativePlaybackBridge {
             cancel_sleep_timer(&mut session);
             session.playback_generation = session.playback_generation.wrapping_add(1);
             session.url = Some(url.clone());
+            session.video_id.clear();
             session.begin_subtitle_source();
             session.last_time = 0;
             session.last_paused = None;
@@ -1350,6 +1410,10 @@ impl NativePlaybackBridge {
         }
         navigation.dispatch_and_project(ui, NavigationIntent::OpenPlayer);
         ui.set_player_title(title.into());
+        ui.set_player_heading(title.into());
+        ui.set_player_line("".into());
+        ui.set_player_of_title(false);
+        ui.set_player_poster_image(slint::Image::default());
         ui.set_player_stream_name("Local media".into());
         ui.set_player_is_series(false);
         ui.set_player_loading(true);
@@ -1501,6 +1565,45 @@ impl NativePlaybackBridge {
         self.select_episode_season(player, streams, season, ui);
     }
 
+    /// What the player says is on. It changes while it's open: a name that comes
+    /// in later, or the next episode. (This isn't the window's own thread.)
+    fn sync_titles(
+        &self,
+        player: &Player,
+        route_revision: u64,
+        ui: &slint::Weak<MainWindow>,
+        navigation: &NavigationController,
+    ) {
+        let title = {
+            let model = self.core.model().ok();
+            format_player_title(player, model.as_ref().map(|model| &model.ctx.library))
+        };
+        let titles = (route_revision, title, heading_and_line(player));
+        {
+            let mut session = lock_session(&self.session);
+            if session.last_titles.as_ref() == Some(&titles) {
+                return;
+            }
+            session.last_titles = Some(titles.clone());
+        }
+        let (_, title, heading) = titles;
+        let ui = ui.clone();
+        let navigation = navigation.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            let Some(ui) = ui.upgrade() else { return };
+            if navigation.snapshot().revision != route_revision {
+                return;
+            }
+            if let Some(title) = title {
+                ui.set_player_title(title.into());
+            }
+            if let Some((heading, line)) = heading {
+                ui.set_player_heading(heading.into());
+                ui.set_player_line(line.into());
+            }
+        });
+    }
+
     #[tracing::instrument(skip_all)]
     #[cfg_attr(feature = "profiling", hotpath::measure)]
     pub fn sync_player(
@@ -1519,15 +1622,7 @@ impl NativePlaybackBridge {
         }
         let route_revision = navigation.snapshot().revision;
         self.sync_statistics_poll(player);
-        if let Some(ui_upgraded) = ui.upgrade() {
-            let model_guard = self.core.model().ok();
-            let library = model_guard.as_ref().map(|m| &m.ctx.library);
-            if let Some(formatted_title) = format_player_title(player, library)
-                && ui_upgraded.get_player_title().as_str() != formatted_title
-            {
-                ui_upgraded.set_player_title(formatted_title.into());
-            }
-        }
+        self.sync_titles(player, route_revision, ui, navigation);
         let Some(Loadable::Ready((stream_urls, converted))) = player.stream.as_ref() else {
             self.sync_episode_selector(player, streams, ui);
             if let Some(Loadable::Err(error)) = player.stream.as_ref() {
@@ -1546,12 +1641,13 @@ impl NativePlaybackBridge {
         };
 
         let resume_at = resume_time(player);
+        let video_id = selected_player_video_id(player);
         let pending_load = {
             let mut session = lock_session(&self.session);
             if navigation.snapshot().revision != route_revision || !navigation.is_player_visible() {
                 return;
             }
-            if session.url.as_deref() == Some(url.as_str()) {
+            if session.url.as_deref() == Some(url.as_str()) && session.video_id == video_id {
                 None
             } else {
                 if let Some(task) = session.tidb_task.take() {
@@ -1576,6 +1672,7 @@ impl NativePlaybackBridge {
                 }
                 session.playback_generation = session.playback_generation.wrapping_add(1);
                 session.url = Some(url.clone());
+                session.video_id = video_id;
                 session.begin_subtitle_source();
                 let start_at = session.stream_switch_position.take().or(resume_at);
                 session.last_time = start_at.unwrap_or_default().round().max(0.0) as u64;
@@ -1674,8 +1771,8 @@ impl NativePlaybackBridge {
                 dispatch_player(
                     &core,
                     ActionPlayer::Seek {
-                        time: time.round().max(0.0) as u64,
-                        duration: state.duration.round().max(0.0) as u64,
+                        time: position::for_core(time),
+                        duration: position::for_core(state.duration),
                         device: PLAYER_DEVICE.to_owned(),
                     },
                 );
@@ -1695,8 +1792,8 @@ impl NativePlaybackBridge {
                 dispatch_player(
                     &core,
                     ActionPlayer::Seek {
-                        time: time.round().max(0.0) as u64,
-                        duration: state.duration.round().max(0.0) as u64,
+                        time: position::for_core(time),
+                        duration: position::for_core(state.duration),
                         device: PLAYER_DEVICE.to_owned(),
                     },
                 );
@@ -2106,7 +2203,7 @@ impl NativePlaybackBridge {
                 if let Some(ui) = weak.upgrade() {
                     ui.set_player_error("".into());
                     ui.set_player_loading(true);
-                    ui.set_player_status_message("Retrying the same source…".into());
+                    ui.set_player_status_message("Trying Again…".into());
                 }
                 log_command(controller.send(PlaybackCommand::Load { url, start_at }));
             }
@@ -2768,8 +2865,8 @@ impl NativePlaybackBridge {
                     dispatch_player(
                         &core,
                         ActionPlayer::Seek {
-                            time: end_secs.round().max(0.0) as u64,
-                            duration: state_val.duration.round().max(0.0) as u64,
+                            time: position::for_core(end_secs),
+                            duration: position::for_core(state_val.duration),
                             device: PLAYER_DEVICE.to_owned(),
                         },
                     );
@@ -2780,8 +2877,8 @@ impl NativePlaybackBridge {
                     dispatch_player(
                         &core,
                         ActionPlayer::Seek {
-                            time: end_secs.round().max(0.0) as u64,
-                            duration: state_val.duration.round().max(0.0) as u64,
+                            time: position::for_core(end_secs),
+                            duration: position::for_core(state_val.duration),
                             device: PLAYER_DEVICE.to_owned(),
                         },
                     );
@@ -2963,14 +3060,55 @@ fn schedule_automatic_recovery(
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = task_ui.upgrade() {
                 ui.set_player_error("".into());
+                // (The last picture is gone with the old connection: the waiting page, not black.)
+                ui.set_player_has_video_frame(false);
                 ui.set_player_loading(true);
-                ui.set_player_status_message("Retrying the same source (1/1)…".into());
+                ui.set_player_status_message("Trying Again…".into());
             }
         });
         log_command(controller.send(PlaybackCommand::Load { url, start_at }));
     });
     lock_session(session).recovery_task = Some(task);
     RecoveryDisposition::Scheduled
+}
+
+/// Why a file came to its end.
+#[derive(Debug, Eq, PartialEq)]
+enum Ending {
+    Over,
+    /// It is shorter than where the film was left: this link, from its start.
+    PastTheEnd(String),
+    /// The connection broke, somewhere in the middle.
+    CutOff,
+    /// It wasn't the film, only an add-on's few words about it.
+    Message,
+}
+
+fn how_it_ended(
+    state: &PlaybackState,
+    session: &Arc<Mutex<SessionState>>,
+    core: &Arc<Runtime<DesktopEnv, AppModel>>,
+) -> Ending {
+    let film_length = core
+        .model()
+        .ok()
+        .map(|model| film_length(&model))
+        .unwrap_or_default();
+    let mut current = lock_session(session);
+    let at = current.last_time as f64;
+    if state.duration > 0.0 && at > state.duration + 2.0 {
+        current.last_time = 0;
+        if let Some(url) = current.url.clone() {
+            return Ending::PastTheEnd(url);
+        }
+    }
+    if position::is_a_message(state.duration, film_length) {
+        Ending::Message
+    } else if position::was_over(at, state.duration) {
+        Ending::Over
+    } else {
+        Ending::CutOff
+    }
 }
 
 fn consume_end_sleep_timer(session: &Arc<Mutex<SessionState>>) -> bool {
@@ -3120,6 +3258,43 @@ fn handle_event(
         PlaybackEvent::Ended { reason, error } => {
             tracing::info!(?reason, error = error.as_deref(), "MPV playback ended");
             if reason == EndReason::Eof {
+                let state = read_state(state_slot).clone();
+                match how_it_ended(&state, session, core) {
+                    Ending::Over => {}
+                    Ending::PastTheEnd(url) => {
+                        tracing::info!("the file is shorter than where the film was left; from its start");
+                        if let Some(controller) = controller.get() {
+                            log_command(controller.send(PlaybackCommand::Load {
+                                url,
+                                start_at: None,
+                            }));
+                        }
+                        return;
+                    }
+                    Ending::CutOff => {
+                        tracing::warn!(
+                            duration_seconds = state.duration,
+                            "the source stopped before the film's end; going on from there"
+                        );
+                        if matches!(
+                            schedule_automatic_recovery(&state, session, controller, ui, runtime_handle),
+                            RecoveryDisposition::Exhausted | RecoveryDisposition::Unavailable
+                        ) {
+                            show_player_error(
+                                ui,
+                                "The source stopped before the end.\nAnother one may have all of it.".to_owned(),
+                            );
+                        }
+                        return;
+                    }
+                    Ending::Message => {
+                        show_player_error(
+                            ui,
+                            "The add-on sent a short message instead of the film.\nAnother source may work.".to_owned(),
+                        );
+                        return;
+                    }
+                }
                 dispatch_player(core, ActionPlayer::Ended);
                 if consume_end_sleep_timer(session) {
                     if let Some(controller) = controller.get() {
@@ -3137,12 +3312,10 @@ fn handle_event(
                     });
                     return;
                 }
-                let binge = core
-                    .model()
-                    .ok()
-                    .map(|model| model.ctx.profile.settings.binge_watching)
-                    .unwrap_or(false);
-                let advanced = binge && play_next(core);
+                let more = core.model().ok().is_some_and(|model| {
+                    model.ctx.profile.settings.binge_watching && model.player.next_video.is_some()
+                });
+                let advanced = more && play_next(core);
                 if advanced {
                     let ui = ui.clone();
                     let _ = slint::invoke_from_event_loop(move || {
@@ -3153,12 +3326,18 @@ fn handle_event(
                         }
                     });
                 } else {
+                    // No black page after the credits: on to the next episode's
+                    // sources, or back to the title's page.
                     let ui = ui.clone();
                     let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = ui.upgrade()
-                            && ui.get_player_pip_active()
-                        {
+                        let Some(ui) = ui.upgrade() else { return };
+                        if ui.get_player_pip_active() {
                             ui.invoke_player_toggle_pip();
+                        }
+                        if more {
+                            ui.invoke_player_next_episode();
+                        } else if ui.get_show_player() {
+                            ui.invoke_player_close();
                         }
                     });
                 }
@@ -3336,8 +3515,33 @@ struct DiscordMedia {
     link: Option<String>,
 }
 
+/// How long what's playing should be, in seconds; 0 when nobody knows.
+fn film_length(model: &AppModel) -> f64 {
+    let playing = selected_player_video_id(&model.player);
+    let before = model
+        .player
+        .library_item
+        .as_ref()
+        .filter(|item| item.state.video_id.as_deref() == Some(playing.as_str()))
+        .map(|item| position::of_item(item.state.time_offset, item.state.duration).1)
+        .filter(|length| *length > 0.0);
+    before.unwrap_or_else(|| {
+        model
+            .player
+            .meta_item
+            .as_ref()
+            .and_then(|resource| resource.content.as_ref().and_then(Loadable::ready))
+            .and_then(|meta_item| meta_item.preview.runtime.as_deref())
+            .map_or(0.0, position::of_runtime)
+    })
+}
+
 struct CorePlaybackProjection {
     discord_enabled: bool,
+    /// How long the film should be, in seconds; 0 when nobody knows.
+    film_length: f64,
+    /// The library's place in it is one of this program's old ones (`position`).
+    old_place: bool,
     media: Option<DiscordMedia>,
     tidb_request: Option<TidbRequest>,
     resolved_video_hash: Option<Option<String>>,
@@ -3515,6 +3719,12 @@ fn project_core_playback_state(
         .flatten();
 
     CorePlaybackProjection {
+        film_length: film_length(model),
+        old_place: model
+            .player
+            .library_item
+            .as_ref()
+            .is_some_and(|item| position::is_old(item.state.duration)),
         discord_enabled,
         media,
         tidb_request,
@@ -3788,11 +3998,17 @@ fn dispatch_state_to_core(
         {
             current.last_time = time;
             current.last_time_dispatch = Some(now);
-            time_action = Some(ActionPlayer::TimeChanged {
-                time,
-                duration: duration_secs.max(0) as u64,
-                device: PLAYER_DEVICE.to_owned(),
-            });
+            let (time, duration) =
+                (position::for_core(state.time), position::for_core(state.duration));
+            let device = PLAYER_DEVICE.to_owned();
+            // From an old place it is a jump, not half an hour watched in a second.
+            time_action = Some(
+                if core_projection.as_ref().is_some_and(|projection| projection.old_place) {
+                    ActionPlayer::Seek { time, duration, device }
+                } else {
+                    ActionPlayer::TimeChanged { time, duration, device }
+                },
+            );
         }
 
         let params_changed = current.last_video_params.as_ref().is_none_or(|previous| {
@@ -3844,6 +4060,11 @@ fn dispatch_state_to_core(
 
     if let Some(action) = paused_action {
         dispatch_player(core, action);
+    }
+    if core_projection.as_ref().is_some_and(|projection| {
+        position::is_a_message(state.duration, projection.film_length)
+    }) {
+        time_action = None;
     }
     if let Some(action) = time_action {
         dispatch_player(core, action);
@@ -4696,8 +4917,10 @@ fn resume_time(player: &Player) -> Option<f64> {
         .id
         .as_str();
     let item = player.library_item.as_ref()?;
-    (item.state.video_id.as_deref() == Some(selected_video))
-        .then_some(item.state.time_offset as f64)
+    if item.state.video_id.as_deref() != Some(selected_video) {
+        return None;
+    }
+    position::resume(item.state.time_offset, item.state.duration)
 }
 
 /// A debrid link is made ready the first time somebody asks for it, which takes
@@ -5085,7 +5308,7 @@ fn reset_autohide_timer(
 
 #[cfg(test)]
 mod player_title_tests {
-    use super::format_player_title;
+    use super::{episode_line, format_player_title};
     use stremio_core::{
         models::{
             common::{Loadable, ResourceLoadable},
@@ -5176,6 +5399,14 @@ mod player_title_tests {
             }),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn an_episode_is_named_as_apple_does() {
+        assert_eq!(episode_line(1, 3, "Fog"), "S1, E3 · Fog");
+        assert_eq!(episode_line(2, 10, ""), "S2, E10");
+        assert_eq!(episode_line(0, 2, "Making Of"), "Special 2 · Making Of");
+        assert_eq!(episode_line(0, 0, "Pilot"), "Pilot");
     }
 
     #[test]

@@ -17,7 +17,7 @@ use stremio_core::{
         Runtime, RuntimeAction,
         msg::{Action, ActionLibraryWithFilters, ActionLoad},
     },
-    types::streams::StreamsItemKey,
+    types::{library::LibraryItem, streams::StreamsItemKey},
 };
 
 static SEARCH_QUERY: OnceLock<Mutex<String>> = OnceLock::new();
@@ -233,16 +233,19 @@ pub fn setup(
                 *q = query.to_string();
             }
 
-            // Trigger refresh immediately
-            if let Some(ui) = ui_weak.upgrade()
-                && let Ok(model) = runtime.model()
-            {
-                let ui_sync = ui_weak.clone();
-                let rt_sync = runtime.clone();
+            // Trigger refresh immediately. (`sync` asks for the state too: held here at the
+            // same time, the window would hang as soon as something is written in between.)
+            if let Some(ui) = ui_weak.upgrade() {
                 if ui.get_library_continue_watching_mode() {
-                    sync(&ui, &model.continue_watching, &ui_sync, &rt_sync, true);
+                    let library = runtime.model().ok().map(|model| model.continue_watching.clone());
+                    if let Some(library) = library {
+                        sync(&ui, &library, &ui_weak, &runtime, true);
+                    }
                 } else {
-                    sync(&ui, &model.library, &ui_sync, &rt_sync, false);
+                    let library = runtime.model().ok().map(|model| model.library.clone());
+                    if let Some(library) = library {
+                        sync(&ui, &library, &ui_weak, &runtime, false);
+                    }
                 }
             }
         }
@@ -453,33 +456,7 @@ pub fn sync<F: LibraryFilter>(
         let _span = tracing::info_span!("map_library_cards").entered();
         let mut visible_items = Vec::with_capacity(raw_items.len());
         for item in raw_items {
-            let progress = item.progress();
             visible_items.push(MediaCardItem {
-                id: item.id.as_str().into(),
-                media_type: item.r#type.as_str().into(),
-                video_id: library_details_video_id(
-                    item.state.video_id.as_deref(),
-                    item.state.time_offset,
-                    item.behavior_hints.default_video_id.as_deref(),
-                    !continue_watching_mode,
-                )
-                .unwrap_or_default()
-                .into(),
-                title: item.name.as_str().into(),
-                poster_url: item
-                    .poster
-                    .as_ref()
-                    .map(url::Url::as_str)
-                    .unwrap_or_default()
-                    .into(),
-                poster: crate::image_cache::kept(
-                    crate::image_cache::Size::Card,
-                    item.poster.as_ref().map(url::Url::as_str).unwrap_or_default(),
-                ),
-                description: item.r#type.as_str().into(),
-                show_checkmark: item.watched(),
-                show_progress: progress > 0.0,
-                progress_value: (progress / 100.0).clamp(0.0, 1.0) as f32,
                 new_videos: i32::try_from(
                     notification_counts
                         .get(&item.id)
@@ -489,7 +466,7 @@ pub fn sync<F: LibraryFilter>(
                 )
                 .unwrap_or(99),
                 can_play: playable.contains(&item.id),
-                ..Default::default()
+                ..library_card(item, !continue_watching_mode)
             });
         }
         visible_items
@@ -498,6 +475,33 @@ pub fn sync<F: LibraryFilter>(
     ui.set_library_column_count(columns as i32);
 
     show_rows(ui, visible_items, columns);
+}
+
+/// A title of the library, as a card. `from_the_start`: its page opens with the
+/// episodes, not with the one that was being watched.
+pub(crate) fn library_card(item: &LibraryItem, from_the_start: bool) -> MediaCardItem {
+    let progress = item.progress();
+    let poster = item.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
+    MediaCardItem {
+        id: item.id.as_str().into(),
+        media_type: item.r#type.as_str().into(),
+        video_id: library_details_video_id(
+            item.state.video_id.as_deref(),
+            item.state.time_offset,
+            item.behavior_hints.default_video_id.as_deref(),
+            from_the_start,
+        )
+        .unwrap_or_default()
+        .into(),
+        title: item.name.as_str().into(),
+        poster_url: poster.into(),
+        poster: crate::image_cache::kept(crate::image_cache::Size::Card, poster),
+        description: item.r#type.as_str().into(),
+        show_checkmark: item.watched(),
+        show_progress: progress > 0.0,
+        progress_value: (progress / 100.0).clamp(0.0, 1.0) as f32,
+        ..Default::default()
+    }
 }
 
 /// The cards as lines of the grid; lines that are the same stay as they are.
