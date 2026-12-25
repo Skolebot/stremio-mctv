@@ -116,7 +116,7 @@ struct PlaybackEventInbox {
 mod tests {
     use super::{
         ExternalSubtitle, PlaybackEvent, PlaybackEventInbox, PlaybackState, SessionState,
-        UNKNOWN_SUBTITLE_ORIGIN, addon_origin, goes_on_at, subtitle_track_label, why_not,
+        UNKNOWN_SUBTITLE_ORIGIN, addon_origin, goes_on_at, is_final, subtitle_track_label, why_not,
     };
     use std::sync::Arc;
 
@@ -195,10 +195,21 @@ mod tests {
 
     #[test]
     fn a_failure_is_told_in_words() {
-        for error in ["libmpv operation failed (-13): loading failed", "libmpv operation failed (-17): unrecognized file format", "libmpv operation failed (-14): audio output initialization failed", "MPV command queue is full", ""] {
-            let words = why_not(error);
+        for error in [
+            "libmpv operation failed (-13): loading failed",
+            "libmpv operation failed (-17): unrecognized file format",
+            "libmpv operation failed (-14): audio output initialization failed",
+            "MPV command queue is full",
+            "",
+        ] {
+            let words = why_not(error, None);
             assert!(!words.contains("mpv") && !words.contains("(-"), "{words}");
         }
+        // The server's word is worth more than the player's.
+        assert!(why_not("(-13)", Some(429)).contains("429"));
+        assert!(why_not("(-13)", Some(502)).contains("502"));
+        assert!(is_final(404) && is_final(403));
+        assert!(!is_final(429) && !is_final(503) && !is_final(408));
     }
 
     #[test]
@@ -445,8 +456,14 @@ struct SessionState {
     preserve_end_timer_for_next_load: bool,
     last_capture_path: Option<PathBuf>,
     stream_switch_position: Option<f64>,
+    /// The link that MPV has for it (`film_link`).
+    opened: Option<String>,
+    /// Where the source that's on was to start.
+    start_at: Option<f64>,
+    /// It's no film at all, but an add-on's few words about it.
+    a_message: bool,
     pending_pause_restore: Option<bool>,
-    /// Whether this source has come at all, since it was chosen.
+    /// Whether anything of this source was seen, since it was chosen.
     came: bool,
     /// Nobody picked it: it's the next one, because the one before it didn't come.
     by_itself: bool,
@@ -484,7 +501,6 @@ impl SessionState {
 
     fn on_file_loaded(&mut self) -> Vec<ExternalSubtitle> {
         self.media_loaded = true;
-        self.came = true;
         self.take_pending_subtitles()
     }
 
@@ -1281,6 +1297,7 @@ impl NativePlayback {
         let event_runtime_handle = runtime_handle.clone();
         let event_shader_coordinator = shader_coordinator.clone();
         let event_thumbnails = thumbnails.clone();
+        runtime_handle.spawn(crate::film_link::listen());
         let event_task = runtime_handle.spawn(async move {
             while let Some(event) = event_inbox.recv().await {
                 handle_event(
@@ -1438,6 +1455,9 @@ impl NativePlaybackBridge {
             session.by_itself = false;
             session.chosen = None;
             session.last_time = 0;
+            session.start_at = None;
+            session.a_message = false;
+            session.opened = Some(url.clone());
             session.last_paused = None;
             session.load_requested_at = Some(Instant::now());
             session.recovery.reset_for_source();
@@ -1721,6 +1741,10 @@ impl NativePlaybackBridge {
                 session.came = false;
                 session.by_itself = chosen.is_some_and(|(_, by_itself)| by_itself);
                 let start_at = session.stream_switch_position.take().or(resume_at);
+                session.start_at = start_at;
+                session.a_message = false;
+                let opened = crate::film_link::for_mpv(&url);
+                session.opened = Some(opened.clone());
                 session.last_time = start_at.unwrap_or_default().round().max(0.0) as u64;
                 session.last_time_dispatch = None;
                 session.last_paused = None;
@@ -1733,7 +1757,7 @@ impl NativePlaybackBridge {
                 session.last_discord_paused = None;
                 session.tidb_fetched_id = None;
                 session.tidb_segments.clear();
-                Some((session.playback_generation, url.clone(), start_at))
+                Some((session.playback_generation, opened, start_at))
             }
         };
         if let Some((generation, url, start_at)) = pending_load {
@@ -2248,11 +2272,14 @@ impl NativePlaybackBridge {
             move || {
                 let snapshot = read_state(&state).clone();
                 let (url, last_time) = {
-                    let current = lock_session(&session);
-                    (current.url.clone(), current.last_time)
-                };
-                let Some(url) = url else {
-                    return;
+                    let mut current = lock_session(&session);
+                    let Some(url) = current.url.clone() else {
+                        return;
+                    };
+                    let opened = crate::film_link::for_mpv(&url);
+                    current.opened = Some(opened.clone());
+                    current.load_requested_at = Some(Instant::now());
+                    (opened, current.last_time)
                 };
                 let start_at = goes_on_at(last_time, snapshot.duration > 0.0);
                 if let Some(ui) = weak.upgrade() {
@@ -2355,6 +2382,7 @@ impl NativePlaybackBridge {
                     .model()
                     .ok()
                     .and_then(|model| model.ctx.profile.settings.player_type.clone());
+                let url = playback_mpv::for_others(&url);
                 match crate::other_player::play(chosen.as_deref(), &url) {
                     Ok(()) if !ui.get_player_paused() => ui.invoke_player_toggle_pause(),
                     Ok(()) => {}
@@ -2378,7 +2406,7 @@ impl NativePlaybackBridge {
             let session = self.session.clone();
             move |device| {
                 let session = lock_session(&session);
-                let Some(source) = session.url.clone() else {
+                let Some(source) = session.url.as_deref().map(playback_mpv::for_others) else {
                     tracing::warn!("cannot cast before a stream is loaded");
                     return;
                 };
@@ -2517,10 +2545,8 @@ impl NativePlaybackBridge {
                         _ => None,
                     }
                 });
-                if let Some(url) = next
-                    && playback_mpv::is_remote(url.as_str())
-                {
-                    tokio::spawn(wake_link(url));
+                if let Some(url) = next {
+                    tokio::spawn(async move { crate::film_link::find(url.as_str()).await });
                 }
             }
         });
@@ -2994,7 +3020,7 @@ impl NativePlaybackBridge {
     pub fn set_thumbnail_previews_enabled(&self, enabled: bool) {
         let current_source = if enabled && read_state(&self.state).loaded {
             let session = lock_session(&self.session);
-            session.url.as_ref().map(|url| ThumbnailSource {
+            session.opened.as_ref().map(|url| ThumbnailSource {
                 generation: session.playback_generation,
                 url: url.clone(),
                 initial_position: session.last_time as f64,
@@ -3010,14 +3036,16 @@ impl NativePlaybackBridge {
     pub fn prepare_stream_switch(&self) {
         let state = read_state(&self.state).clone();
         let mut session = lock_session(&self.session);
-        // One that never came has no time of its own: then where it was to start.
-        let at = if session.came {
+        // One that isn't there has no time of its own: then where it was, or was to start.
+        let at = if session.a_message {
+            session.start_at
+        } else if session.came && state.loaded {
             Some(state.time.max(0.0))
         } else {
             goes_on_at(session.last_time, false)
         };
         session.stream_switch_position = at;
-        session.pending_pause_restore = session.came.then_some(state.paused);
+        session.pending_pause_restore = (session.came && state.loaded).then_some(state.paused);
         session.last_time = at.unwrap_or_default().round() as u64;
         session.recovery.reset_for_source();
     }
@@ -3090,11 +3118,24 @@ fn schedule_automatic_recovery(
     let task_ui = ui.clone();
     let task = runtime_handle.spawn(async move {
         tokio::time::sleep(Duration::from_secs(1)).await;
+        // By now it's known what its server said, if it said anything.
+        let refused = refused(&task_session);
+        if refused == Some(TOO_MANY) {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+        }
+        // It may be the film's own link that's too old, or that wants to be asked for every time.
+        let led_on = crate::film_link::led_on(&url);
+        let no_use = refused.is_some_and(is_final) && !led_on;
+        let mut opened = url.clone();
         let current_source = {
             let mut current = lock_session(&task_session);
             let current_source = current.playback_generation == generation
                 && current.url.as_deref() == Some(url.as_str());
-            if current_source {
+            if current_source && !no_use {
+                if current.came || !led_on {
+                    opened = crate::film_link::for_mpv(&url);
+                }
+                current.opened = Some(opened.clone());
                 current.load_requested_at = Some(Instant::now());
                 current.begin_subtitle_reload();
             }
@@ -3103,6 +3144,10 @@ fn schedule_automatic_recovery(
         };
         if !current_source {
             tracing::debug!(generation, "discarded stale playback recovery callback");
+            return;
+        }
+        if no_use {
+            another_source(&task_ui, why_not("", refused), refused);
             return;
         }
         let _ = slint::invoke_from_event_loop(move || {
@@ -3114,7 +3159,7 @@ fn schedule_automatic_recovery(
                 ui.set_player_status_message("Trying Again…".into());
             }
         });
-        log_command(controller.send(PlaybackCommand::Load { url, start_at }));
+        log_command(controller.send(PlaybackCommand::Load { url: opened, start_at }));
     });
     lock_session(session).recovery_task = Some(task);
     RecoveryDisposition::Scheduled
@@ -3130,17 +3175,63 @@ fn goes_on_at(last_time: u64, was_on: bool) -> Option<f64> {
     (at > 0).then_some(at as f64)
 }
 
-/// The player's own reasons, in words.
-fn why_not(error: &str) -> &'static str {
-    if error.contains("(-13)") {
-        "The source can’t be reached right now.\nAnother one may work."
-    } else if error.contains("(-14)") {
-        "The sound couldn’t be started.\nCheck your speakers or headphones."
-    } else if error.contains("(-16)") || error.contains("(-17)") {
-        "This isn’t a file that can be played.\nAnother source may work."
-    } else {
-        "The source stopped working.\nAnother one may work."
+/// "Too many requests": less asking is what helps.
+const TOO_MANY: u16 = 429;
+
+/// How the source's server said no just now, if it did: 404, 429.
+fn refused(session: &Arc<Mutex<SessionState>>) -> Option<u16> {
+    let asked = lock_session(session).load_requested_at?;
+    // (Not what was said about the timeline's pictures, an hour ago.)
+    let lately = Instant::now().checked_sub(Duration::from_secs(20));
+    playback_mpv::refused_since(lately.map_or(asked, |lately| lately.max(asked)))
+}
+
+/// Whether a server that said this says it again. Too many requests, or trouble of its own,
+/// can be over in a moment.
+fn is_final(status: u16) -> bool {
+    (400..500).contains(&status) && !matches!(status, 408 | 425 | TOO_MANY)
+}
+
+/// Why it doesn't play, in words: what the server said, or the player's own reasons.
+fn why_not(error: &str, refused: Option<u16>) -> String {
+    match refused {
+        Some(status @ (401 | 403)) => {
+            format!("The source refused to play ({status}). Its link may be too old.")
+        }
+        Some(status @ (404 | 410)) => format!("The file isn’t there any more ({status})."),
+        Some(TOO_MANY) => {
+            "Too many requests at once (429). It works again in a minute or two.".into()
+        }
+        Some(451) => "The file was taken down (451).".into(),
+        Some(504) => "The source didn’t answer in time.".into(),
+        Some(status @ 500..) => format!("The source’s server has a problem ({status})."),
+        Some(status) => format!("The source said no ({status})."),
+        None if error.contains("(-13)") => "The source can’t be reached right now.".into(),
+        None if error.contains("(-14)") => {
+            "The sound couldn’t be started.\nCheck your speakers or headphones.".into()
+        }
+        None if error.contains("(-16)") || error.contains("(-17)") => {
+            "This isn’t a file that can be played.".into()
+        }
+        None => "The source stopped working.".into(),
     }
+}
+
+/// The add-on that the source that's on is from. For the log.
+fn playing_from(core: &Arc<Runtime<DesktopEnv, AppModel>>) -> String {
+    core.model()
+        .ok()
+        .and_then(|model| {
+            Some(crate::next_source::addon_of(&model.player.selected.as_ref()?.stream))
+        })
+        .unwrap_or_default()
+}
+
+/// The next source, or these words when there's none to go on with.
+fn another_source(ui: &slint::Weak<MainWindow>, why: String, refused: Option<u16>) {
+    let _ = ui.upgrade_in_event_loop(move |ui| {
+        ui.invoke_player_source_failed(why.into(), refused == Some(TOO_MANY));
+    });
 }
 
 /// Why a file came to its end.
@@ -3169,7 +3260,7 @@ fn how_it_ended(
     let at = current.last_time as f64;
     if state.duration > 0.0 && at > state.duration + 2.0 {
         current.last_time = 0;
-        if let Some(url) = current.url.clone() {
+        if let Some(url) = current.opened.clone() {
             return Ending::PastTheEnd(url);
         }
     }
@@ -3254,6 +3345,20 @@ fn handle_event(
                 Ok(mut current) => *current = state.clone(),
                 Err(poisoned) => *poisoned.into_inner() = state.clone(),
             }
+            let begun = {
+                let mut session = lock_session(session);
+                // (Not by the last words about the one before it.)
+                let of_this_one = state.loaded
+                    && state.started.is_some_and(|started| {
+                        session.load_requested_at.is_none_or(|asked| started > asked)
+                    });
+                let begun = of_this_one && !session.came;
+                session.came |= of_this_one;
+                begun
+            };
+            if begun {
+                tracing::info!(from = playing_from(core), "a source came");
+            }
             lock_session(session).recovery.observe_playback(
                 state.loaded,
                 state.paused,
@@ -3284,7 +3389,7 @@ fn handle_event(
                     session
                         .load_requested_at
                         .map(|started_at| started_at.elapsed().as_millis()),
-                    session.url.as_ref().map(|url| ThumbnailSource {
+                    session.opened.as_ref().map(|url| ThumbnailSource {
                         generation: session.playback_generation,
                         url: url.clone(),
                         initial_position: session.last_time as f64,
@@ -3328,9 +3433,35 @@ fn handle_event(
         }
         PlaybackEvent::Ended { reason, error } => {
             tracing::info!(?reason, error = error.as_deref(), "MPV playback ended");
-            if reason == EndReason::Eof {
+            // (A start at the very end: there's nothing left to play, which MPV calls an error.)
+            let nothing_left = reason == EndReason::Error
+                && read_state(state_slot).duration > 0.0
+                && error.as_deref().is_some_and(|error| error.contains("(-16)"));
+            if reason == EndReason::Eof || nothing_left {
                 let state = read_state(state_slot).clone();
+                let more = core.model().ok().is_some_and(|model| {
+                    model.ctx.profile.settings.binge_watching && model.player.next_video.is_some()
+                });
+                let from_the_start = lock_session(session).last_time == 0;
                 match how_it_ended(&state, session, core) {
+                    Ending::Over if nothing_left && from_the_start => {
+                        let refused = refused(session);
+                        return another_source(ui, why_not("(-16)", refused), refused);
+                    }
+                    // Seen to the end last time, and nothing comes after it: once more, then.
+                    Ending::Over if nothing_left && !more => {
+                        let url = {
+                            let mut current = lock_session(session);
+                            current.last_time = 0;
+                            current.opened.clone()
+                        };
+                        if let (Some(controller), Some(url)) = (controller.get(), url) {
+                            log_command(
+                                controller.send(PlaybackCommand::Load { url, start_at: None }),
+                            );
+                        }
+                        return;
+                    }
                     Ending::Over => {}
                     Ending::PastTheEnd(url) => {
                         tracing::info!("the file is shorter than where the film was left; from its start");
@@ -3351,17 +3482,19 @@ fn handle_event(
                             schedule_automatic_recovery(&state, session, controller, ui, runtime_handle),
                             RecoveryDisposition::Exhausted | RecoveryDisposition::Unavailable
                         ) {
-                            show_player_error(
+                            another_source(
                                 ui,
-                                "The source stopped before the end.\nAnother one may have all of it.".to_owned(),
+                                "The source stopped before the end.".to_owned(),
+                                None,
                             );
                         }
                         return;
                     }
                     Ending::Message => {
-                        show_player_error(
+                        another_source(
                             ui,
-                            "The add-on sent a short message instead of the film.\nAnother source may work.".to_owned(),
+                            "The add-on sent a short message instead of the film.".to_owned(),
+                            None,
                         );
                         return;
                     }
@@ -3383,9 +3516,6 @@ fn handle_event(
                     });
                     return;
                 }
-                let more = core.model().ok().is_some_and(|model| {
-                    model.ctx.profile.settings.binge_watching && model.player.next_video.is_some()
-                });
                 let advanced = more && play_next(core);
                 if advanced {
                     let ui = ui.clone();
@@ -3424,15 +3554,9 @@ fn handle_event(
                 ) {
                     RecoveryDisposition::Scheduled | RecoveryDisposition::InFlight => {}
                     RecoveryDisposition::Exhausted | RecoveryDisposition::Unavailable => {
-                        let words = why_not(error.as_deref().unwrap_or_default()).to_owned();
-                        if lock_session(session).came {
-                            show_player_error(ui, words);
-                        } else {
-                            // The next one of the list, or the words when there's none.
-                            let _ = ui.upgrade_in_event_loop(move |ui| {
-                                ui.invoke_player_source_failed(words.into());
-                            });
-                        }
+                        let refused = refused(session);
+                        let why = why_not(error.as_deref().unwrap_or_default(), refused);
+                        another_source(ui, why, refused);
                     }
                 }
             }
@@ -3549,7 +3673,7 @@ fn handle_event(
             ) {
                 RecoveryDisposition::Scheduled | RecoveryDisposition::InFlight => {}
                 RecoveryDisposition::Exhausted | RecoveryDisposition::Unavailable => {
-                    show_player_error(ui, why_not(&error).to_owned());
+                    show_player_error(ui, why_not(&error, None));
                 }
             }
         }
@@ -4135,10 +4259,14 @@ fn dispatch_state_to_core(
     if let Some(action) = paused_action {
         dispatch_player(core, action);
     }
-    if core_projection.as_ref().is_some_and(|projection| {
-        position::is_a_message(state.duration, projection.film_length)
-    }) {
-        time_action = None;
+    if state.loaded
+        && let Some(projection) = &core_projection
+    {
+        let a_message = position::is_a_message(state.duration, projection.film_length);
+        lock_session(session).a_message = a_message;
+        if a_message {
+            time_action = None;
+        }
     }
     if let Some(action) = time_action {
         dispatch_player(core, action);
@@ -5053,27 +5181,6 @@ fn resume_time(player: &Player) -> Option<f64> {
         return None;
     }
     position::resume(item.state.time_offset, item.state.duration)
-}
-
-/// A debrid link is made ready the first time somebody asks for it, which takes
-/// a few seconds. Asks for its first byte while the credits of the episode
-/// before it still run, so that the next one starts at once.
-async fn wake_link(url: url::Url) {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-    let started = Instant::now();
-    let answer = CLIENT
-        .get_or_init(reqwest::Client::new)
-        .get(url)
-        .header(reqwest::header::RANGE, "bytes=0-0")
-        .timeout(Duration::from_secs(25))
-        .send()
-        .await;
-    // Without the address: it can hold the person's key.
-    tracing::info!(
-        ready = answer.is_ok_and(|answer| answer.status().is_success()),
-        elapsed_ms = started.elapsed().as_millis(),
-        "next episode's link asked for"
-    );
 }
 
 fn play_next(core: &Arc<Runtime<DesktopEnv, AppModel>>) -> bool {

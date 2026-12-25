@@ -468,6 +468,30 @@ impl PlaybackSelections {
             .map(|(id, _)| id.clone())
     }
 
+    /// The same file in the list when its link is another one by now: they're made anew for
+    /// everyone who asks.
+    pub fn find_same(&self, stream: &Stream) -> Option<String> {
+        let file = |stream: &Stream| {
+            stream.behavior_hints.filename.clone().filter(|name| !name.is_empty())
+        };
+        let wanted = file(stream);
+        let entries = self
+            .entries
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        entries
+            .iter()
+            .filter(|(_, entry)| entry.selected.stream_request.is_some())
+            .map(|(id, entry)| (id, &entry.selected.stream))
+            .filter(|(_, other)| match &wanted {
+                Some(wanted) => file(other).as_ref() == Some(wanted),
+                None => other.name == stream.name && other.description == stream.description,
+            })
+            // Several have it: the one that was called the same.
+            .min_by_key(|(id, other)| (other.name != stream.name, id.to_string()))
+            .map(|(id, _)| id.clone())
+    }
+
     pub fn resolve(&self, id: &str) -> Option<(Selected, String)> {
         let entries = match self.entries.read() {
             Ok(entries) => entries,

@@ -97,6 +97,8 @@ mod discord;
 mod event_loop;
 mod logger;
 mod navigation;
+mod next_source;
+mod film_link;
 mod theintrodb;
 mod updater;
 

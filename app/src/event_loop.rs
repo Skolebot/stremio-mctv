@@ -208,6 +208,9 @@ pub(crate) fn project_stream_selection_views(
     if let Err(all) = update_vec_model(&ui.get_stream_menu_all(), all) {
         ui.set_stream_menu_all(slint::ModelRc::new(slint::VecModel::from(all)));
     }
+    if !stream_links.is_empty() {
+        crate::next_source::list_came();
+    }
     let current_streams = ui.get_stream_links();
     if let Err(stream_links) = update_vec_model(&current_streams, stream_links) {
         ui.set_stream_links(slint::ModelRc::new(slint::VecModel::from(stream_links)));

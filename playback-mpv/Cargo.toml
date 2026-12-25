@@ -9,6 +9,7 @@ glow.workspace = true
 libloading = "0.8.9"
 thiserror.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [build-dependencies]
 pkg-config = "0.3.34"

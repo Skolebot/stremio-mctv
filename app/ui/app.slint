@@ -1171,7 +1171,7 @@ export component MainWindow inherits Window {
     callback player-retry-playback();
     callback player-choose-another-stream();
     // A source that never came, with the reason in words.
-    callback player-source-failed(string);
+    callback player-source-failed(string, bool);
     callback player-return-to-details();
     callback player-seek-hover(float);
     callback player-seek-leave();

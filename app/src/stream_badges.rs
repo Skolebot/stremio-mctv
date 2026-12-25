@@ -20,6 +20,8 @@ pub enum State {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Source {
     pub state: State,
+    /// The add-on it's from, when its words say so.
+    pub from: String,
     pub resolution: String,
     pub quality: String,
     /// Out of five; `None` when it wasn't rated.
@@ -107,6 +109,7 @@ pub fn read(name: &str, description: &str, file: &str, size: Option<u64>) -> Sou
             };
             origin = parts(Some(line.split('⚿').next().unwrap_or(line)));
             origin.truncate(2);
+            source.from = origin.first().cloned().unwrap_or_default();
         }
         if line.starts_with(['✓', '⛿']) {
             let line = line.trim_start_matches(['✓', '⛿', ' ', '·']);

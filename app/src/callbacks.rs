@@ -7,11 +7,9 @@ use crate::{
     playback::PlaybackSelections,
 };
 use core_env::DesktopEnv;
-use slint::{ComponentHandle, Model, SharedString};
+use slint::{ComponentHandle, Model};
 use std::{
-    cell::{Cell, RefCell},
     path::Path,
-    rc::Rc,
     sync::{Arc, Mutex},
 };
 use stremio_core::{
@@ -47,34 +45,6 @@ fn title_of_download(model: &AppModel) -> String {
         }
         None => meta.preview.name.clone(),
     }
-}
-
-/// So many sources are tried before you're asked: the one you picked, and those after it.
-const SOURCES_TRIED: usize = 4;
-
-/// The source to go on with when one doesn't come: the next of the list that's like it, and
-/// from the top after the last. Never one that has to be fetched somewhere first, and none
-/// from other people's computers when the one you picked wasn't.
-fn next_source(
-    list: &[crate::StreamLink],
-    gone: &[SharedString],
-    same_link: impl Fn(&str, &str) -> bool,
-) -> Option<SharedString> {
-    const READY: i32 = 1;
-    const WAITING: i32 = 2;
-    let at = list.iter().position(|source| Some(&source.id) == gone.last())?;
-    let picked = &list[at];
-    list[at + 1..]
-        .iter()
-        .chain(&list[..at])
-        .find(|source| {
-            !source.filtered
-                && source.plain == picked.plain
-                && (source.state == READY
-                    || (source.state == picked.state && source.state != WAITING))
-                && !gone.iter().any(|gone| *gone == source.id || same_link(gone, &source.id))
-        })
-        .map(|source| source.id.clone())
 }
 
 /// Plays a source in the player that's chosen in Settings, when it isn't this one: that one's
@@ -116,7 +86,11 @@ pub(crate) fn mark_playing_source(
         .model()
         .ok()
         .and_then(|model| Some(model.player.selected.as_ref()?.stream.clone()));
-    let found = playing.and_then(|stream| playback_selections.find(&stream));
+    let found = playing.and_then(|stream| {
+        playback_selections
+            .find(&stream)
+            .or_else(|| playback_selections.find_same(&stream))
+    });
     ui.set_player_source_id(found.unwrap_or_default().into());
     ui.set_player_source_of(episode);
 }
@@ -184,23 +158,23 @@ pub fn setup_ui_callbacks(
         }
     });
 
-    // The sources that didn't come since one was picked, and whether the next is ours.
-    let gone = Rc::new(RefCell::new(Vec::<SharedString>::new()));
-    let by_itself = Rc::new(Cell::new(false));
+    let next_source = crate::next_source::NextSource::new(
+        ui_weak.clone(),
+        runtime.clone(),
+        navigation.clone(),
+        playback_selections.clone(),
+    );
 
     // Play stream action
     ui.on_play_stream({
-        let (gone, by_itself) = (gone.clone(), by_itself.clone());
+        let next_source = next_source.clone();
         let ui_weak = ui_weak.clone();
         let runtime = runtime.clone();
         let playback_selections = playback_selections.clone();
         let native_playback_bridge = native_playback_bridge.clone();
         let navigation = navigation.clone();
         move |selection_id| {
-            let by_itself = by_itself.replace(false);
-            if !by_itself {
-                gone.borrow_mut().clear();
-            }
+            let by_itself = next_source.picked();
             let switching_in_player = navigation.is_player_visible();
             tracing::info!(
                 selection_id = %selection_id,
@@ -249,7 +223,15 @@ pub fn setup_ui_callbacks(
                         }
                         return;
                     }
-                    if let Some(ui) = ui_weak.upgrade() {
+                    if by_itself {
+                        // The same film goes on: only what's about the source changes.
+                        if let Some(ui) = ui_weak.upgrade() {
+                            ui.set_player_stream_name(stream_name.into());
+                            ui.set_player_source_id(selection_id.clone());
+                            ui.set_player_source_of(ui.get_player_active_video_id());
+                            ui.set_player_video_frame(slint::Image::default());
+                        }
+                    } else if let Some(ui) = ui_weak.upgrade() {
                         let detail_title = ui.get_detail_title().to_string();
                         let is_series = ui.get_detail_is_series();
                         let player_title = if is_series {
@@ -343,53 +325,7 @@ pub fn setup_ui_callbacks(
         }
     });
 
-    ui.on_player_source_failed({
-        let ui_weak = ui.as_weak();
-        let playback_selections = playback_selections.clone();
-        move |words| {
-            let Some(ui) = ui_weak.upgrade() else { return };
-            if !ui.get_show_player() {
-                return;
-            }
-            let failed = ui.get_player_source_id();
-            let episode = ui.get_player_active_video_id();
-            let mut gone = gone.borrow_mut();
-            // Only when the list is this film's, or this episode's.
-            if !failed.is_empty()
-                && ui.get_player_source_of() == episode
-                && (!ui.get_player_is_series() || ui.get_stream_links_for() == episode)
-            {
-                gone.push(failed);
-            }
-            let tried = gone.len();
-            if (1..SOURCES_TRIED).contains(&tried) {
-                let list = ui.get_stream_links().iter().collect::<Vec<_>>();
-                let link = |id: &str| Some(playback_selections.resolve(id)?.0.stream.source);
-                if let Some(next) = next_source(&list, &gone, |a, b| link(a) == link(b)) {
-                    drop(gone);
-                    tracing::info!(tried, "the source didn't come; going on to the next one");
-                    by_itself.set(true);
-                    ui.invoke_play_stream(next);
-                    ui.set_player_status_message(
-                        "That Source Didn’t Load. Trying the Next One…".into(),
-                    );
-                    return;
-                }
-            }
-            gone.clear();
-            tracing::warn!(tried, "no other source to go on with");
-            ui.set_player_status_message("".into());
-            ui.set_player_loading(false);
-            ui.set_player_buffering(false);
-            ui.set_player_has_video_frame(false);
-            ui.set_player_error(if tried > 1 {
-                format!("{tried} sources didn’t load.\nCheck your connection, or choose another one.")
-                    .into()
-            } else {
-                words
-            });
-        }
-    });
+    ui.on_player_source_failed(move |why, too_many| next_source.failed(why, too_many));
 
     ui.on_player_sources_wanted({
         let ui_weak = ui.as_weak();
@@ -476,7 +412,8 @@ pub fn setup_ui_callbacks(
                         streaming_server_url.as_ref(),
                         &settings,
                     ));
-                    let link = sdl.external_player.streaming.clone().unwrap_or_else(|| {
+                    let ours = sdl.external_player.streaming.as_deref();
+                    let link = ours.map(playback_mpv::for_others).unwrap_or_else(|| {
                         match &selected.stream.source {
                             stremio_core::types::resource::StreamSource::Url { url } => {
                                 url.to_string()
@@ -789,55 +726,4 @@ pub fn trigger_initial_load(runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
             )),
         });
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn source(id: &str, state: i32) -> crate::StreamLink {
-        crate::StreamLink {
-            id: id.into(),
-            state,
-            ..Default::default()
-        }
-    }
-
-    #[test]
-    fn a_source_that_fails_is_followed_by_the_next_one_like_it() {
-        let mut list = vec![
-            source("a", 1),
-            source("b", 2),
-            source("c", 3),
-            source("d", 1),
-            source("e", 5),
-            source("g", 1),
-            source("f", 1),
-        ];
-        list[3].filtered = true;
-        let next = |gone: &[&str]| {
-            let gone = gone.iter().map(|id| SharedString::from(*id)).collect::<Vec<_>>();
-            next_source(&list, &gone, |a, b| (a, b) == ("a", "g")).map(|id| id.to_string())
-        };
-        // Not the one that has to be fetched, not from peers, not the hidden one, and not
-        // the same link under another name.
-        assert_eq!(next(&["a"]).as_deref(), Some("f"));
-        // From the top after the last one, and none twice.
-        assert_eq!(next(&["f"]).as_deref(), Some("a"));
-        assert_eq!(next(&["a", "f"]), None);
-        // From peers: a ready one is as good.
-        assert_eq!(next(&["c"]).as_deref(), Some("g"));
-        // Waiting ones never by themselves, even after another.
-        assert_eq!(next(&["b"]).as_deref(), Some("g"));
-        // A trailer, or a film of your own.
-        assert_eq!(next(&["trailer"]), None);
-        assert_eq!(next(&[]), None);
-    }
-
-    #[test]
-    fn a_message_is_no_source_to_go_on_with() {
-        let mut list = vec![source("a", 0), source("note", 0), source("b", 0)];
-        list[1].plain = true;
-        assert_eq!(next_source(&list, &["a".into()], |_, _| false).as_deref(), Some("b"));
-    }
 }

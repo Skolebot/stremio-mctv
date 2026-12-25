@@ -17,6 +17,7 @@ use crate::ffi::{
     FORMAT_BYTE_ARRAY, FORMAT_INT64, FORMAT_NODE_MAP, FORMAT_STRING, MpvApi, MpvClient, MpvError,
     MpvEventEndFile, MpvNode, MpvNodeList,
 };
+use crate::own_headers::direct;
 
 const CACHE_BUCKET_SECONDS: f64 = 0.1;
 const FAST_SEEK_MINIMUM_DURATION: f64 = 30.0;
@@ -574,8 +575,10 @@ fn load_source(
     let load_options = format!("start={start:.6}");
     // MPV 0.38 and newer place the playlist index before per-file options:
     // loadfile <url> <flags> <index> <options>.
+    let (url, headers) = direct(&source.url).unwrap_or_else(|| (source.url.clone(), Vec::new()));
     client
-        .command(&["loadfile", &source.url, "replace", "-1", &load_options])
+        .set_string_list("http-header-fields", &headers)
+        .and_then(|()| client.command(&["loadfile", &url, "replace", "-1", &load_options]))
         .map_err(|error| ThumbnailUnavailableReason::LoadFailed(error.to_string()))?;
     match wait_for_event(
         client,

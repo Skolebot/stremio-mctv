@@ -3,7 +3,8 @@ use std::{
     ffi::{CStr, CString, c_char, c_int, c_ulong, c_void},
     path::{Path, PathBuf},
     ptr::NonNull,
-    sync::Arc,
+    sync::{Arc, Mutex, PoisonError},
+    time::Instant,
 };
 
 use libloading::Library;
@@ -21,6 +22,7 @@ pub const FORMAT_BYTE_ARRAY: c_int = 9;
 
 pub const EVENT_NONE: c_int = 0;
 pub const EVENT_SHUTDOWN: c_int = 1;
+pub const EVENT_LOG_MESSAGE: c_int = 2;
 pub const EVENT_COMMAND_REPLY: c_int = 5;
 pub const EVENT_START_FILE: c_int = 6;
 pub const EVENT_END_FILE: c_int = 7;
@@ -171,6 +173,14 @@ pub struct MpvEventClientMessage {
 }
 
 #[repr(C)]
+pub struct MpvEventLogMessage {
+    pub prefix: *const c_char,
+    pub level: *const c_char,
+    pub text: *const c_char,
+    pub log_level: c_int,
+}
+
+#[repr(C)]
 pub struct MpvEventEndFile {
     pub reason: c_int,
     pub error: c_int,
@@ -251,6 +261,7 @@ type FreeNodeContentsFn = unsafe extern "C" fn(*mut MpvNode);
 type CommandAsyncFn = unsafe extern "C" fn(*mut MpvHandle, u64, *const *const c_char) -> c_int;
 type AbortAsyncCommandFn = unsafe extern "C" fn(*mut MpvHandle, u64);
 type ObservePropertyFn = unsafe extern "C" fn(*mut MpvHandle, u64, *const c_char, c_int) -> c_int;
+type RequestLogMessagesFn = unsafe extern "C" fn(*mut MpvHandle, *const c_char) -> c_int;
 type WaitEventFn = unsafe extern "C" fn(*mut MpvHandle, f64) -> *mut MpvEvent;
 pub(crate) type WakeupCallback = unsafe extern "C" fn(*mut c_void);
 type SetWakeupCallbackFn =
@@ -313,6 +324,7 @@ unsafe extern "C" {
         args: *const *const c_char,
     ) -> c_int;
     fn mpv_abort_async_command(handle: *mut MpvHandle, reply_userdata: u64);
+    fn mpv_request_log_messages(handle: *mut MpvHandle, min_level: *const c_char) -> c_int;
     fn mpv_observe_property(
         handle: *mut MpvHandle,
         reply_userdata: u64,
@@ -361,6 +373,7 @@ pub struct MpvApi {
     command_async: CommandAsyncFn,
     abort_async_command: AbortAsyncCommandFn,
     observe_property: ObservePropertyFn,
+    request_log_messages: RequestLogMessagesFn,
     wait_event: WaitEventFn,
     set_wakeup_callback: SetWakeupCallbackFn,
     pub render_create: RenderCreateFn,
@@ -433,6 +446,7 @@ impl MpvApi {
             command_async: mpv_command_async,
             abort_async_command: mpv_abort_async_command,
             observe_property: mpv_observe_property,
+            request_log_messages: mpv_request_log_messages,
             wait_event: mpv_wait_event,
             set_wakeup_callback: mpv_set_wakeup_callback,
             render_create: mpv_render_context_create,
@@ -539,6 +553,12 @@ impl MpvApi {
                 path,
                 b"mpv_observe_property\0",
                 "mpv_observe_property",
+            )?,
+            request_log_messages: load_runtime_symbol(
+                &library,
+                path,
+                b"mpv_request_log_messages\0",
+                "mpv_request_log_messages",
             )?,
             wait_event: load_runtime_symbol(&library, path, b"mpv_wait_event\0", "mpv_wait_event")?,
             set_wakeup_callback: load_runtime_symbol(
@@ -713,7 +733,12 @@ impl MpvClient {
     pub fn initialize(&self) -> Result<(), MpvError> {
         // SAFETY: Handle is valid and initialized exactly once by PlaybackRuntime.
         self.api
-            .result(unsafe { (self.api.initialize)(self.handle()) })
+            .result(unsafe { (self.api.initialize)(self.handle()) })?;
+        // For `listen` alone.
+        if let Err(error) = self.request_log_messages("warn") {
+            tracing::debug!(%error, "this MPV says nothing about servers");
+        }
+        Ok(())
     }
 
     pub fn command(&self, args: &[&str]) -> Result<(), MpvError> {
@@ -952,9 +977,19 @@ impl MpvClient {
         })
     }
 
+    /// MPV's own words from this level on ("warn"), as events.
+    fn request_log_messages(&self, level: &str) -> Result<(), MpvError> {
+        let level = CString::new(level)?;
+        // SAFETY: MPV reads the level's name during the call only.
+        self.api
+            .result(unsafe { (self.api.request_log_messages)(self.handle(), level.as_ptr()) })
+    }
+
     pub fn wait_event(&self, timeout: f64) -> *mut MpvEvent {
         // SAFETY: The returned pointer remains valid until the next wait call.
-        unsafe { (self.api.wait_event)(self.handle(), timeout) }
+        let event = unsafe { (self.api.wait_event)(self.handle(), timeout) };
+        listen(event);
+        event
     }
 
     pub fn set_wakeup_callback(&self, callback: Option<WakeupCallback>, context: *mut c_void) {
@@ -962,6 +997,42 @@ impl MpvClient {
         // unregisters it before the context owner is released.
         unsafe { (self.api.set_wakeup_callback)(self.handle(), callback, context) };
     }
+}
+
+/// When a server last said no, and how. FFmpeg tells its troubles to the first player of the
+/// process only, whichever of them they're about: so all of them listen, and it's kept here.
+static REFUSED: Mutex<Option<(u16, Instant)>> = Mutex::new(None);
+
+/// How a server said no since then, if one did: 404, 429.
+pub fn refused_since(then: Instant) -> Option<u16> {
+    REFUSED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .filter(|(_, at)| *at >= then)
+        .map(|(status, _)| status)
+}
+
+/// Keeps nothing of a message but the status in it: it can have the link in it too.
+fn listen(event: *const MpvEvent) {
+    // SAFETY: MPV's event is either null or valid until the next wait call, and so is the
+    // message of a LOG_MESSAGE, a null-terminated string.
+    let status = unsafe {
+        event
+            .as_ref()
+            .filter(|event| event.event_id == EVENT_LOG_MESSAGE)
+            .and_then(|event| event.data.cast::<MpvEventLogMessage>().as_ref())
+            .filter(|message| !message.text.is_null())
+            .and_then(|message| refusal(&CStr::from_ptr(message.text).to_string_lossy()))
+    };
+    if let Some(status) = status {
+        *REFUSED.lock().unwrap_or_else(PoisonError::into_inner) = Some((status, Instant::now()));
+    }
+}
+
+/// The status in FFmpeg's "HTTP error 404 Not Found".
+fn refusal(text: &str) -> Option<u16> {
+    let (_, rest) = text.split_once("HTTP error ")?;
+    rest.get(..3)?.parse().ok().filter(|status| *status >= 400)
 }
 
 fn string_list_nodes(values: &[String]) -> Result<(Vec<CString>, Vec<MpvNode>), MpvError> {
@@ -994,9 +1065,17 @@ mod tests {
     use std::ffi::CStr;
 
     use super::{
-        ApiVersion, FORMAT_STRING, HEADER_CLIENT_API_VERSION, MpvApi, MpvClient, MpvError,
+        ApiVersion, FORMAT_STRING, HEADER_CLIENT_API_VERSION, MpvApi, MpvClient, MpvError, refusal,
         string_list_nodes,
     };
+
+    #[test]
+    fn a_servers_no_is_understood() {
+        assert_eq!(refusal("https: HTTP error 429 Too Many Requests\n"), Some(429));
+        assert_eq!(refusal("http: HTTP error 404 Not Found"), Some(404));
+        assert_eq!(refusal("Failed to open https://a.example/HTTP/404."), None);
+        assert_eq!(refusal("HTTP error 2"), None);
+    }
 
     #[test]
     fn dynamically_linked_engine_should_initialize() -> Result<(), MpvError> {

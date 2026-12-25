@@ -15,12 +15,14 @@ use crate::{
     RenderSource,
     ffi::{
         END_FILE_EOF, END_FILE_ERROR, END_FILE_QUIT, END_FILE_REDIRECT, END_FILE_STOP,
-        EVENT_CLIENT_MESSAGE, EVENT_COMMAND_REPLY, EVENT_END_FILE, EVENT_FILE_LOADED, EVENT_NONE,
-        EVENT_PLAYBACK_RESTART, EVENT_PROPERTY_CHANGE, EVENT_QUEUE_OVERFLOW, EVENT_SHUTDOWN,
+        EVENT_CLIENT_MESSAGE, EVENT_COMMAND_REPLY, EVENT_END_FILE, EVENT_FILE_LOADED,
+        EVENT_NONE, EVENT_PLAYBACK_RESTART, EVENT_PROPERTY_CHANGE, EVENT_QUEUE_OVERFLOW, EVENT_SHUTDOWN,
         EVENT_START_FILE, FORMAT_DOUBLE, FORMAT_FLAG, FORMAT_INT64, FORMAT_NODE, FORMAT_NODE_ARRAY,
         FORMAT_NODE_MAP, FORMAT_NONE, FORMAT_STRING, MpvApi, MpvClient, MpvError, MpvEvent,
-        MpvEventClientMessage, MpvEventEndFile, MpvEventProperty, MpvNode, MpvNodeList,
+        MpvEventClientMessage, MpvEventEndFile, MpvEventProperty, MpvNode,
+        MpvNodeList,
     },
+    own_headers::direct,
     spatial_audio::{OrenderProbe, probe_orender},
 };
 
@@ -477,8 +479,19 @@ fn every_other_host() -> String {
         .join("|")
 }
 
+/// The path of links to this computer that send on to one on the internet.
+pub const STAND_IN: &str = "film/";
+
+/// Whether FFmpeg can open a link from the internet with nobody's help.
+pub fn opens_by_itself(url: &str) -> bool {
+    is_remote(url) && direct(url).is_none() && !needs_ytdl(url)
+}
+
 /// Whether a link leads out to the internet instead of to this computer.
 pub fn is_remote(url: &str) -> bool {
+    if direct(url).is_some() {
+        return true;
+    }
     let Some(rest) = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))
@@ -486,8 +499,11 @@ pub fn is_remote(url: &str) -> bool {
         return false;
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let sends_on = rest[host.len()..].trim_start_matches('/').starts_with(STAND_IN);
     let host = host.rsplit('@').next().unwrap_or(host);
-    !(host.starts_with("127.") || host.starts_with("localhost") || host.starts_with("[::1]"))
+    let here =
+        host.starts_with("127.") || host.starts_with("localhost") || host.starts_with("[::1]");
+    !here || sends_on
 }
 
 /// Per-file `loadfile` options, or [`None`] when the defaults already suffice.
@@ -1411,8 +1427,10 @@ fn handle_command(
                 ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
+            let (url, headers) = direct(&url).unwrap_or_else(|| (url, Vec::new()));
             let file_options = load_file_options(&url, start_at);
             set_optional_double(client, "ab-loop-a", None)
+                .and_then(|()| client.set_string_list("http-header-fields", &headers))
                 .and_then(|()| set_optional_double(client, "ab-loop-b", None))
                 .and_then(|()| match file_options {
                     Some(options) => client.command(&["loadfile", &url, "replace", "-1", &options]),
@@ -1722,6 +1740,8 @@ fn drain_events(
                 sink(PlaybackEvent::State(Arc::new(state.clone())));
             }
             EVENT_FILE_LOADED => {
+                // They were for this server: the subtitles come from others.
+                let _ = client.set_string_list("http-header-fields", &[]);
                 state.loading = false;
                 state.loaded = true;
                 if state.spatial_audio_applied == SpatialAudioMode::OmniphonySpatial {

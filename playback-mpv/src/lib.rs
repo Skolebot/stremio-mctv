@@ -10,6 +10,7 @@
 mod actor;
 mod ambient;
 mod ffi;
+mod own_headers;
 mod preview;
 mod render;
 mod spatial_audio;
@@ -18,11 +19,12 @@ mod weights;
 
 pub use actor::{
     AudioTrack, Chapter, EndReason, HdrMode, OmniphonyAudioSettings, PlaybackCommand,
-    PlaybackController, PlaybackEvent, PlaybackRuntime, PlaybackState, PlayerConfig,
-    SpatialAudioMode, SubtitleStyle, SubtitleTrack, is_remote,
+    PlaybackController, PlaybackEvent, PlaybackRuntime, PlaybackState, PlayerConfig, STAND_IN,
+    SpatialAudioMode, SubtitleStyle, SubtitleTrack, is_remote, opens_by_itself,
 };
 pub use ambient::AmbientLight;
-pub use ffi::{ApiVersion, HEADER_CLIENT_API_VERSION, MpvError};
+pub use ffi::{ApiVersion, HEADER_CLIENT_API_VERSION, MpvError, refused_since};
+pub use own_headers::for_others;
 pub use preview::{
     PreviewConfig, PreviewController, PreviewEvent, PreviewFrame, PreviewRuntime, PreviewSource,
     PreviewUnavailableReason,
