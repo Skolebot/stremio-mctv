@@ -461,6 +461,17 @@
   background-color: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.085)) !important;
   mask-image: none !important;
 }
+/* (Firefox's own answer to a sum, which a click copies: as high as the rest, with a tile too.) */
+#urlbar .urlbarView-dynamic-calculator-content { display: flex !important; align-items: center !important; min-height: calc(38px * var(--z)) !important; }
+#urlbar .urlbarView-dynamic-calculator-icon {
+  box-sizing: border-box !important;
+  width: calc(26px * var(--z)) !important;
+  height: calc(26px * var(--z)) !important;
+  padding: calc((26px * var(--z) - 16px) / 2) !important;
+  margin: 0 calc(11px * var(--z)) 0 0 !important;
+  border-radius: calc(7px * var(--z)) !important;
+  background-color: light-dark(rgba(0, 0, 0, 0.055), rgba(255, 255, 255, 0.085)) !important;
+}
 #urlbar .urlbarView-row[selected] > .urlbarView-row-inner > .urlbarView-favicon { background-color: rgba(255, 255, 255, 0.16) !important; }
 #urlbar .urlbarView-type-icon { display: none !important; }
 /* Even letters; only the chosen one's are bolder. */

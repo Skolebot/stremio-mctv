@@ -24,9 +24,17 @@ user_pref("try.folder", "C:\\\\fftry");
 open(P + r'\prefs.js', 'a', encoding='utf-8').write(QUIET)
 DIR = os.path.dirname(FOX); LOC = P.replace(os.environ['APPDATA'], os.environ['LOCALAPPDATA'])
 # While it's open, Firefox fetches its newest version, which then waits for the next start. That's when the look is put in.
+def scroll(name, seconds=8):
+    code = "(Get-Process firefox | Measure-Object CPU -Sum).Sum"
+    ask_cpu = lambda: float(subprocess.run(['powershell', '-c', code], capture_output=True, text=True).stdout.strip().replace(',', '.'))
+    u.SetCursorPos(800, 700); a = ask_cpu(); t = time.time(); d = -1
+    while time.time() - t < seconds:
+        for _ in range(8): wheel(d, 1); time.sleep(.05)
+        d = -d if int((time.time() - t) / 2) % 2 != (d > 0) else d
+    b = ask_cpu(); say(name, f'{b - a:.1f} s of processor in {time.time() - t:.0f} s of scrolling')
 start('http://harbor.lab/'); t = time.time()
 while time.time() - t < 150 and not os.path.exists(DIR + r'\\updated\\firefox.exe'): time.sleep(1)
-say('an update waits after', round(time.time() - t), 's:', os.path.exists(DIR + r'\\updated\\firefox.exe')); time.sleep(20); close(); time.sleep(2); say(os.listdir(DIR))
+say('an update waits after', round(time.time() - t), 's:', os.path.exists(DIR + r'\\updated\\firefox.exe')); time.sleep(20); scroll('without the look:'); weigh(20); close(); time.sleep(2)
 # The look, as a person puts it in. (Nobody is there to answer questions.)
 r = subprocess.run(['powershell', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', SKIN + r'\install.ps1'], capture_output=True, text=True, stdin=subprocess.DEVNULL); print(r.stdout[-2500:], r.stderr[-1500:], flush=True)
 shutil.copy(os.path.join(HERE, 'try.sys.mjs'), P + r'\chrome\goldengate')
@@ -36,11 +44,7 @@ for d in (DIR, DIR + r'\\updated'):
 subprocess.run(['icacls', ASK, '/grant', '*S-1-1-0:(OI)(CI)F'], capture_output=True); subprocess.run(['icacls', SKIN, '/grant', '*S-1-1-0:(OI)(CI)F', '/t', '/q'], capture_output=True)
 start(); time.sleep(9); say(ask('return [Services.appinfo.version, window.innerWidth, window.devicePixelRatio, document.documentElement.getAttributeNames().join(" ")]')); say(os.listdir(DIR + r'\\defaults\\pref'), 'updated' in os.listdir(DIR))
 ask('document.querySelector("#tab-notification-deck, notification-message, .infobar")?.closest("notification-message, .notificationbox-stack")?.remove(); for (const it of document.querySelectorAll("notification-message")) it.remove();'); time.sleep(.6); shot('2-start'); complaints()
-go('harbor.lab'); u.SetCursorPos(800, 600); wheel(-3, 2); time.sleep(1); combo(CTRL, F); time.sleep(.5); write('the'); key(ENTER); time.sleep(.4); key(ENTER); time.sleep(.8); shot('36-find-light'); key(ESC); time.sleep(.5)
-combo(CTRL, T); time.sleep(1.2); go('paper.lab'); u.SetCursorPos(800, 600); wheel(-3, 2); time.sleep(1); combo(CTRL, F); time.sleep(.5); write('the'); key(ENTER); time.sleep(.4); key(ENTER); time.sleep(.8); shot('36-find-dark'); key(ESC); time.sleep(.5)
-combo(CTRL, L); time.sleep(.3); write('2+2*8'); time.sleep(1.2); shot('37-sum', (400, 30, 1400, 330), 1000, 80)
-say('the rows:', ask("return [...document.querySelectorAll('.urlbarView-row')].map(r => { const b = r.getBoundingClientRect(), f = r.querySelector('.urlbarView-favicon')?.getBoundingClientRect(); return [r.getAttribute('type'), r.className, Math.round(b.top), Math.round(b.height), f && [Math.round(f.left - b.left), Math.round(f.width)], r.querySelector('.urlbarView-row-inner')?.outerHTML.replace(/\\s+/g, ' ').slice(0, 700)] })")); key(ESC); key(ESC); time.sleep(.5)
-# (An address that isn't there must not get into the log.)
-go('nowhere.lab', 3)
+go('harbor.lab'); time.sleep(12); scroll('with the look:'); scroll('with the look, once more:'); weigh(20)
+combo(CTRL, L); time.sleep(.3); write('2+2*8'); time.sleep(1.2); shot('37-sum', (400, 30, 1400, 330), 1000, 80); say('the rows:', ask("return [...document.querySelectorAll('.urlbarView-row')].map(r => { const b = r.getBoundingClientRect(), f = r.querySelector('img')?.getBoundingClientRect(); return [r.getAttribute('type'), Math.round(b.top), Math.round(b.height), f && [Math.round(f.left - b.left), Math.round(f.width)]] })")); key(ESC); key(ESC)
 log = os.path.join(SKIN, 'log.txt'); print(open(log, encoding='utf-8').read() if os.path.exists(log) else 'no log of the look', flush=True)
 close()
