@@ -355,7 +355,15 @@ pub fn install_hover_preview_callbacks(
                 return;
             };
             preview.dismiss();
+            let kind = runtime.model().ok().and_then(|model| {
+                crate::playback::find_meta_preview(&model, &meta_id)
+                    .map(|preview| preview.r#type.clone())
+                    .or_else(|| model.ctx.library.items.get(&meta_id).map(|item| item.r#type.clone()))
+            });
             crate::models::details::open_details_route(&ui, &runtime, &navigation, &meta_id);
+            // (Its page has to be asked for, and then it plays by itself.)
+            ui.set_detail_asked(true);
+            crate::models::details::load_meta_details_for_video(&runtime, meta_id, kind, None);
         }
     });
 

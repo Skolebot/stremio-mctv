@@ -242,52 +242,22 @@ export component MediaCard inherits Rectangle {
             }
         }
 
+        // New episodes: how many, as on a Mac's icons.
         if (root.item.new-videos > 0 || root.new-videos > 0) : Rectangle {
-            x: parent.width - 2.75 * root.unit;
-            y: 1 * root.unit;
-            width: 2.25 * root.unit;
-            height: 1.25 * root.unit;
-            border-radius: 0.25 * root.unit;
-            background: Theme.primary-foreground;
-
-            Rectangle {
-                x: 0.25 * root.unit;
-                y: -0.25 * root.unit;
-                width: parent.width;
-                height: parent.height;
-                border-radius: parent.border-radius;
-                background: Theme.primary-foreground.with-alpha(0.6);
-            }
-
-            Rectangle {
-                x: 0.5 * root.unit;
-                y: -0.5 * root.unit;
-                width: parent.width;
-                height: parent.height;
-                border-radius: parent.border-radius;
-                background: Theme.primary-foreground.with-alpha(0.4);
-            }
-
-            HorizontalLayout {
-                padding-left: 0.25 * root.unit;
-                padding-right: 0.25 * root.unit;
-                spacing: 0.05 * root.unit;
-                alignment: center;
-
-                Image {
-                    width: 0.8 * root.unit;
-                    height: 0.8 * root.unit;
-                    source: @image-url("../assets/images/icons/add.svg");
-                    colorize: Theme.primary-accent;
-                    image-fit: contain;
-                }
-                Text {
-                    text: root.item.new-videos > 0 ? root.item.new-videos : root.new-videos;
-                    color: Theme.primary-accent;
-                    font-size: 0.8 * root.unit;
-                    font-weight: 600;
-                    vertical-alignment: center;
-                }
+            x: parent.width - self.width - 0.55 * root.unit;
+            y: 0.55 * root.unit;
+            width: max(self.height, count.preferred-width + 0.85 * root.unit);
+            height: 1.5 * root.unit;
+            border-radius: self.height / 2;
+            background: Theme.primary-accent;
+            drop-shadow-blur: 0.5 * root.unit;
+            drop-shadow-offset-y: 0.1 * root.unit;
+            drop-shadow-color: #00000059;
+            count := Text {
+                text: root.item.new-videos > 0 ? root.item.new-videos : root.new-videos;
+                color: white;
+                font-size: 0.86 * root.unit;
+                font-weight: 700;
             }
         }
     }
