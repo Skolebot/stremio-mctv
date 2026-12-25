@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Motion, Page, Lift } from "../components/motion.slint";
-import { Tv, TvSegments, TvHeading } from "../components/cinema.slint";
+import { Tv, TvSegments, TvHeading, EdgeFade } from "../components/cinema.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { MediaCardGridRow, MediaGridPlaceholder } from "../components/media_carousel.slint";
 import { EmptyState } from "../components/feedback.slint";
@@ -91,6 +91,7 @@ export component LibraryPage inherits Page {
             private property <length> u: root.unit / 14;
             height: 76 * u;
             z: 1000;
+            EdgeFade { y: 76 * u; u: u; scrolled: -root.scroll-y; }
 
             HorizontalLayout {
                 padding-left: 2.5 * root.unit;

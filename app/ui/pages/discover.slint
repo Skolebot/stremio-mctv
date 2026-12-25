@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Motion, Page, Lift } from "../components/motion.slint";
-import { Tv, TvHeading } from "../components/cinema.slint";
+import { Tv, TvHeading, EdgeFade } from "../components/cinema.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { MediaCardGridRow, MediaGridPlaceholder } from "../components/media_carousel.slint";
 import { ButtonSurface, IconAction, PillButton } from "../components/button.slint";
@@ -121,6 +121,8 @@ export component DiscoverPage inherits Page {
 
             Rectangle {
                 height: root.selected-addon-installed ? 76 / 14 * root.unit : 11 * root.unit;
+                z: 40;
+                EdgeFade { y: parent.height; u: root.unit / 14; scrolled: -root.scroll-y; }
 
                 HorizontalLayout {
                     height: 76 / 14 * root.unit;
@@ -195,7 +197,7 @@ export component DiscoverPage inherits Page {
                         unit: root.unit;
                         label-font-size: 13 / 14 * root.unit;
                         icon-size: root.unit;
-                        label: @tr("All filters");
+                        label: @tr("All Filters");
                         show-icon: true;
                         use-svg-icon: true;
                         icon-source: @image-url("../assets/images/icons/filters.svg");

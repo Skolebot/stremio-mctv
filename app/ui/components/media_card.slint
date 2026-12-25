@@ -182,12 +182,13 @@ export component MediaCard inherits Rectangle {
             overflow: elide;
         }
 
+        // Seen: the same dark mark as an episode's.
         if (root.item.show-checkmark) : Rectangle {
-            x: 0.5 * root.unit;
-            y: 0.5 * root.unit;
+            x: 0.55 * root.unit;
+            y: 0.55 * root.unit;
             width: 1.5 * root.unit;
             height: 1.5 * root.unit;
-            background: Theme.primary-accent;
+            background: #000000a6;
             border-radius: self.width / 2;
 
             Image {
@@ -195,8 +196,8 @@ export component MediaCard inherits Rectangle {
                 y: (parent.height - self.height) / 2;
                 width: 0.75 * root.unit;
                 height: 0.75 * root.unit;
-                source: @image-url("../assets/images/icons/checkmark.svg");
-                colorize: Theme.primary-foreground;
+                source: @image-url("../assets/images/icons/tv/check.svg");
+                colorize: white;
                 image-fit: contain;
             }
         }

@@ -1,6 +1,6 @@
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Tv, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
+import { Tv, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
 import { MenuHead, MenuLine, MenuPanel, MenuRow } from "../components/menu.slint";
 import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
@@ -543,7 +543,7 @@ export component DetailsPage inherits Rectangle {
                     alignment: start;
                     Image { width: min(340 * u, 40 * root.width / 100); height: 120 * u; source: root.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
                 }
-                if (root.logo.width == 0) : Text { text: root.item-title; color: white; font-family: Tv.font; font-size: 46 * u; font-weight: 800; letter-spacing: -0.7 * u; wrap: word-wrap; }
+                if (root.logo.width == 0) : BigTitle { text: root.item-title; size: 46 * u; }
                 Text {
                     text: (root.is-series ? @tr("TV Show") : @tr("Movie"))
                         + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")

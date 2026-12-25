@@ -1,7 +1,7 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Page } from "../components/motion.slint";
-import { Tv, TvHeading, RoundButton } from "../components/cinema.slint";
+import { Tv, TvHeading, EdgeFade, RoundButton } from "../components/cinema.slint";
 import { ButtonSurface, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { AddonCardPlaceholder } from "../components/loading_placeholders.slint";
@@ -342,6 +342,7 @@ export component AddonsPage inherits Page {
         Rectangle {
             height: 76 / 14 * root.unit;
             z: 50;
+            EdgeFade { y: parent.height; u: root.unit / 14; scrolled: -root.scroll-y; }
 
             HorizontalLayout {
                 width: parent.width;

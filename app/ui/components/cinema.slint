@@ -421,6 +421,20 @@ export component RoundButton inherits ButtonSurface {
     Image { width: root.icon-size; height: root.icon-size; source: root.icon; colorize: white; }
 }
 
+// A title in words, for one without a logo: a long one is smaller, and never more than three lines.
+export component BigTitle inherits Text {
+    in property <length> size;
+    private property <int> long: root.text.character-count;
+    color: white;
+    font-family: Tv.font;
+    font-size: root.size * (root.long > 44 ? 0.66 : root.long > 24 ? 0.82 : 1);
+    font-weight: 800;
+    letter-spacing: -0.014 * self.font-size;
+    wrap: word-wrap;
+    overflow: elide;
+    height: min(self.preferred-height, 3.7 * self.font-size);
+}
+
 export component TvPlay inherits ButtonSurface {
     swell: 0.035;
     give: 0.05;
@@ -604,15 +618,7 @@ export component TvBanner inherits Rectangle {
             alignment: start;
             Image { width: 260 * u * root.big; height: 92 * u * root.big; source: root.now.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
         }
-        if (root.now.logo.width == 0) : Text {
-            text: root.now.title;
-            color: white;
-            font-family: Tv.font;
-            font-size: 38 * u * root.big;
-            font-weight: 800;
-            letter-spacing: -0.5 * u;
-            wrap: word-wrap;
-        }
+        if (root.now.logo.width == 0) : BigTitle { text: root.now.title; size: 38 * u * root.big; }
         Text { text: root.now.facts; color: #ffffffe6; font-family: Tv.text-font; font-size: 13 * v; font-weight: 500; overflow: elide; }
         Text { height: min(self.preferred-height, 50 * v); text: root.now.description; color: #ebebf5cc; font-family: Tv.text-font; font-size: 13 * v; wrap: word-wrap; overflow: elide; }
         HorizontalLayout {
@@ -933,6 +939,15 @@ export component TvSegments inherits Rectangle {
         }
         part-touch := TouchArea { clicked => { root.chosen(name); } }
     }
+}
+
+// Where a list goes in under its page's heading it fades, as at the top of a Mac's window.
+export component EdgeFade inherits Rectangle {
+    in property <length> u: 1px;
+    in property <length> scrolled;
+    height: 26 * u;
+    opacity: clamp(root.scrolled / (30 * u), 0, 1);
+    background: @linear-gradient(180deg, Tv.page 0%, Tv.page.with-alpha(0.62) 42%, Tv.page.with-alpha(0) 100%);
 }
 
 export component TvHeading inherits Text {

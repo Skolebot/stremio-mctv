@@ -137,8 +137,9 @@ export component BoardPage inherits Rectangle {
 
     // The first row carries the banner, so rows stay virtualized and posters
     // far below never join the active image set.
+    private property <length> scrolled: 0px;
     if (root.sections.length > 0) : list := ListView {
-        changed viewport-y => { Motion.moved(); }
+        changed viewport-y => { root.scrolled = self.viewport-y; Motion.moved(); }
         width: root.width;
         height: root.height;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
@@ -204,6 +205,17 @@ export component BoardPage inherits Rectangle {
                 wide-requested(url) => { root.wide-requested(url); }
             }
         }
+    }
+
+    // The posters fade out under the top edge, where the window's buttons are.
+    if (root.sections.length > 0) : Rectangle {
+        private property <length> u: root.unit / 14;
+        x: root.lead;
+        width: root.width - root.lead;
+        y: 0;
+        height: 84 * u;
+        opacity: clamp((-root.scrolled - (root.featured.length > 0 ? max(26 * root.unit, root.height - 160 * u) - 110 * u : 0px)) / (70 * u), 0, 1);
+        background: @linear-gradient(180deg, Tv.page.with-alpha(0.96) 0%, Tv.page.with-alpha(0.8) 38%, Tv.page.with-alpha(0.36) 70%, Tv.page.with-alpha(0) 100%);
     }
 
     if (root.show-server-warning) : StreamingServerWarning {
