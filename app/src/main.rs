@@ -84,6 +84,7 @@ mod tray;
 mod window_events;
 mod window_controls;
 mod window_hooks;
+mod window_place;
 mod window_style;
 
 // Modular sub-files
@@ -226,6 +227,7 @@ async fn run_app(
         "Stremio client shell is ready"
     );
     opening::prepare(&ui);
+    window_place::restore(&ui);
     if !start_hidden {
         ui.show()?;
     }

@@ -2,7 +2,7 @@
 //!
 //! Slint's `SystemTrayIcon` renders the stock Win32 menu, which cannot be
 //! themed. Instead we own the notification-area icon directly through
-//! `Shell_NotifyIconW` on a message-only host window and pop up
+//! `Shell_NotifyIconW` on a hidden host window and pop up
 //! [`TrayPanel`](crate::TrayPanel) — a real Slint window — where the stock menu
 //! would have appeared.
 //!
@@ -28,12 +28,13 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, CreateWindowExW, DefWindowProcW, DestroyWindow, GWL_EXSTYLE, GWLP_WNDPROC,
-    GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, HICON, HWND_MESSAGE, HWND_TOPMOST,
+    GetCursorPos, GetSystemMetrics, GetWindowLongPtrW, HICON, HWND_TOPMOST,
     IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LoadIconW, LoadImageW, RegisterClassExW,
     RegisterWindowMessageW, SM_CXSCREEN, SM_CXSMICON, SM_CYSCREEN, SM_CYSMICON, SW_HIDE, SW_SHOW,
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WM_ACTIVATE, WM_APP, WM_CONTEXTMENU, WM_KILLFOCUS, WM_LBUTTONUP, WM_RBUTTONUP,
-    WM_USER, WNDCLASSEXW, WNDPROC, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    ShowWindow, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_CONTEXTMENU, WM_KILLFOCUS, WM_LBUTTONUP,
+    WM_RBUTTONUP, WM_USER, WNDCLASSEXW, WNDPROC, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -151,8 +152,8 @@ pub(super) fn create(actions: TrayActions) -> anyhow::Result<Tray> {
     let icon = unsafe { load_tray_icon() };
     TRAY_ICON.with(|slot| slot.set(icon));
     if let Err(error) = unsafe { add_notification_icon(host, icon) } {
-        unsafe { destroy_host_window(host) };
-        return Err(error);
+        // (Explorer isn't up yet, or is starting again: the icon comes when it says that it's there.)
+        tracing::warn!(%error, "no tray icon yet");
     }
 
     ACTIONS.with(|slot| *slot.borrow_mut() = Some(actions));
@@ -241,18 +242,18 @@ unsafe fn create_host_window() -> anyhow::Result<HWND> {
         };
         RegisterClassExW(&class);
 
-        // A message-only window receives the shell callbacks without ever being
-        // visible or appearing in the task switcher.
+        // It's never shown. (Not a message-only one: those don't hear Explorer say that it
+        // started again, and the icon would stay away.)
         let host = CreateWindowExW(
-            Default::default(),
+            WS_EX_TOOLWINDOW,
             PCWSTR(class_name.as_ptr()),
             PCWSTR(class_name.as_ptr()),
-            Default::default(),
+            WS_POPUP,
             0,
             0,
             0,
             0,
-            Some(HWND_MESSAGE),
+            None,
             None,
             Some(instance.into()),
             None,
@@ -352,6 +353,9 @@ unsafe extern "system" fn tray_wnd_proc(
         if let Err(error) = unsafe { add_notification_icon(hwnd, icon) } {
             tracing::warn!(%error, "failed to restore the tray icon after an Explorer restart");
         }
+        return LRESULT(0);
+    } else if msg == WM_CLOSE {
+        // (Meant for the program's real window. This one goes with the program.)
         return LRESULT(0);
     }
     // SAFETY: forwarding the untouched message parameters to the default handler.

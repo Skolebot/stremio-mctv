@@ -66,8 +66,8 @@ pub fn file(new: Option<&str>) -> Option<PathBuf> {
             },
             UI::{
                 Shell::{
-                    FOS_FORCEFILESYSTEM, FileOpenDialog, FileSaveDialog, IFileDialog,
-                    SIGDN_FILESYSPATH,
+                    Common::COMDLG_FILTERSPEC, FOS_FORCEFILESYSTEM, FileOpenDialog, FileSaveDialog,
+                    IFileDialog, SIGDN_FILESYSPATH,
                 },
                 WindowsAndMessaging::GetForegroundWindow,
             },
@@ -83,6 +83,12 @@ pub fn file(new: Option<&str>) -> Option<PathBuf> {
             let dialog: IFileDialog = CoCreateInstance(kind, None, CLSCTX_INPROC_SERVER).ok()?;
             dialog
                 .SetOptions(dialog.GetOptions().ok()? | FOS_FORCEFILESYSTEM)
+                .ok()?;
+            dialog
+                .SetFileTypes(&[COMDLG_FILTERSPEC {
+                    pszName: w!("Backup of Stremio TV"),
+                    pszSpec: w!("*.zip"),
+                }])
                 .ok()?;
             if let Some(name) = new {
                 dialog.SetFileName(&HSTRING::from(name)).ok()?;

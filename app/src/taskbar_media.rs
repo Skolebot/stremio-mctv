@@ -199,7 +199,12 @@ mod windows_impl {
         let state = unsafe { &mut *(refdata as *mut ThumbState) };
 
         if umsg == state.button_created_msg {
-            unsafe { ensure_added(hwnd, state) };
+            // (Also when Explorer started again: the new taskbar has nothing on it yet.)
+            state.added = false;
+            unsafe {
+                update_button(hwnd, state);
+                apply_progress_state(hwnd, state);
+            }
         } else if umsg == WM_COMMAND
             && hiword(wparam.0) == THBN_CLICKED
             && loword(wparam.0) == BUTTON_ID
