@@ -1,0 +1,25 @@
+[package]
+name = "tvkit"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace]
+
+[dependencies]
+glow = "0.16"
+zeno = "0.3"
+cosmic-text = { version = "0.14", default-features = false, features = ["std", "swash"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["game-activity"] }
+khronos-egl = { version = "6", features = ["static"] }
+jni = "0.21"
+log = "0.4"
+android_logger = "0.15"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+khronos-egl = { version = "6", features = ["dynamic"] }
+libloading = "0.8"

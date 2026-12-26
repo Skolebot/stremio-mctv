@@ -21,6 +21,8 @@ jobs:
         include:
           - { abi: arm64-v8a, target: aarch64-linux-android }
           - { abi: x86_64, target: x86_64-linux-android }
+          # Android's own pretended televisions.
+          - { abi: x86, target: i686-linux-android }
           # The small Shield from 2019 only knows 32-bit apps.
           - { abi: armeabi-v7a, target: armv7-linux-androideabi }
     steps:
@@ -32,22 +34,23 @@ jobs:
           cargo install cargo-ndk --locked --version 4.1.2
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: shield
-          key: ${{ matrix.abi }}
+          workspaces: |
+            shield
+            home
+          key: ${{ matrix.abi }}-light
           cache-on-failure: true
       - name: The Rust side
-        working-directory: shield
         run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64" ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
-          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
-          export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar" ANDROID_BUILD_TOOLS_VERSION=35.0.0
-          ls -la "$ANDROID_JAR"
-          cargo ndk -t ${{ matrix.abi }} -o out build --release --lib --locked
-          ls -la out/*
+          export ANDROID_NDK_HOME="$ANDROID_NDK_ROOT"
+          for app in shield home; do
+            [ -d $app ] || continue
+            (cd $app && cargo ndk -t ${{ matrix.abi }} -o ../out/$app build --release --lib --locked)
+          done
+          ls -laR out
       - uses: actions/upload-artifact@v7
         with:
           name: rust-${{ matrix.abi }}
-          path: shield/out
+          path: out
           retention-days: 3
   apk:
     name: App
@@ -61,18 +64,27 @@ jobs:
         with:
           pattern: rust-*
           merge-multiple: true
-          path: shield/android/app/src/main/jniLibs
-      - name: The app
-        working-directory: shield/android
+          path: libs
+      - name: The apps
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          ls -laR app/src/main/jniLibs
           curl -sSfL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o /tmp/g.zip && unzip -q /tmp/g.zip -d /tmp
-          /tmp/gradle-8.10.2/bin/gradle --no-daemon -q assembleRelease
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/StremioTV.apk"
-          ls -la "$GITHUB_WORKSPACE/out"
+          mkdir -p apps/stremio apps/home
+          pack() {
+            [ -d $1/android ] && [ -d libs/$1 ] || return 0
+            mkdir -p $1/android/app/src/main/jniLibs && cp -r libs/$1/* $1/android/app/src/main/jniLibs/
+            (cd $1/android && /tmp/gradle-8.10.2/bin/gradle --no-daemon -q assembleRelease)
+            cp $1/android/app/build/outputs/apk/release/app-release.apk "$2"
+          }
+          pack shield apps/stremio/StremioTV.apk
+          pack home apps/home/Home.apk
+          ls -laR apps
       - uses: actions/upload-artifact@v7
         with:
           name: StremioTV-Shield
-          path: out/StremioTV.apk
+          path: apps/stremio/StremioTV.apk
+      - if: hashFiles('apps/home/Home.apk') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: Home-Shield
+          path: apps/home/Home.apk

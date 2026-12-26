@@ -1,0 +1,96 @@
+//! Runs an app without a screen, told what to do in lines: `down right`, `wait 1.5`, `shot name`, `hold ok 0.8`, `type words`.
+
+use crate::{App, Gfx, Press, idle, work};
+use khronos_egl as egl;
+use std::{
+    io::BufRead,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
+    let lib = unsafe { libloading::Library::new("libEGL.so.1") }.expect("EGL");
+    let egl = unsafe { egl::DynamicInstance::<egl::EGL1_5>::load_required_from(lib) }.expect("EGL 1.5");
+    // Mesa's own, without a screen.
+    let display = unsafe { egl.get_platform_display(0x31DD, egl::DEFAULT_DISPLAY, &[egl::ATTRIB_NONE]) }.expect("a display");
+    egl.initialize(display).expect("EGL starts");
+    egl.bind_api(egl::OPENGL_ES_API).expect("OpenGL ES");
+    let config = egl
+        .choose_first_config(display, &[egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_ES3_BIT, egl::RED_SIZE, 8, egl::ALPHA_SIZE, 8, egl::NONE])
+        .expect("a config")
+        .expect("a config that fits");
+    let context = egl.create_context(display, config, None, &[egl::CONTEXT_CLIENT_VERSION, 3, egl::NONE]).expect("a context");
+    let surface = egl.create_pbuffer_surface(display, config, &[egl::WIDTH, 16, egl::HEIGHT, 16, egl::NONE]).expect("a surface");
+    egl.make_current(display, Some(surface), Some(surface), Some(context)).expect("it is current");
+    let gl = unsafe { glow::Context::from_loader_function(|name| egl.get_proc_address(name).map_or(std::ptr::null(), |f| f as *const _)) };
+    let mut g = Gfx::new(gl);
+    let mut app = make(&mut g);
+    let size = std::env::var("SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))).unwrap_or((1920, 1080));
+    let mut last = Instant::now();
+    let mut dirty = true;
+    let (mut frames, mut spent) = (0, Duration::ZERO);
+    let mut wait = |app: &mut Box<dyn App>, g: &mut Gfx, seconds: f32| {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        loop {
+            dirty |= work(&mut **app);
+            if dirty || g.moving {
+                let now = Instant::now();
+                g.begin(size, (now - last).as_secs_f32().min(0.1));
+                last = now;
+                app.frame(g);
+                g.end();
+                frames += 1;
+                spent += now.elapsed();
+                dirty = false;
+            } else {
+                last = Instant::now();
+                std::thread::sleep(idle(app.rest()).unwrap_or(Duration::from_millis(20)).min(Duration::from_millis(20)));
+                dirty = app.rest().is_some();
+            }
+            if Instant::now() > end {
+                dirty = true;
+                return (frames, spent);
+            }
+        }
+    };
+    wait(&mut app, &mut g, 0.3);
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let mut words = line.split_whitespace();
+        match words.next() {
+            Some("wait") => {
+                wait(&mut app, &mut g, words.next().and_then(|s| s.parse().ok()).unwrap_or(1.));
+            }
+            Some("shot") => {
+                let name = words.next().unwrap_or("shot");
+                wait(&mut app, &mut g, 0.01);
+                let (w, h, bytes) = g.shot();
+                let picture = image::RgbaImage::from_raw(w, h, bytes).expect("as large as said");
+                image::DynamicImage::from(picture).into_rgb8().save(pictures.join(format!("{name}.png"))).expect("saved");
+            }
+            Some("hold") => {
+                let key = words.next().unwrap_or("ok");
+                app.key(key, Press::Down);
+                wait(&mut app, &mut g, words.next().and_then(|s| s.parse().ok()).unwrap_or(0.8));
+                app.key(key, Press::Up);
+            }
+            Some("type") => {
+                for letter in line[5..].chars() {
+                    app.key(&letter.to_string(), Press::Down);
+                }
+            }
+            Some("speed") => {
+                let (many, time) = wait(&mut app, &mut g, 0.01);
+                println!("{many} pictures, {:.1} ms each", time.as_secs_f32() * 1000. / many.max(1) as f32);
+            }
+            Some(first) => {
+                for key in std::iter::once(first).chain(words) {
+                    app.key(key, Press::Down);
+                    wait(&mut app, &mut g, 0.08);
+                    app.key(key, Press::Up);
+                    wait(&mut app, &mut g, 0.08);
+                }
+            }
+            None => {}
+        }
+    }
+}

@@ -1,6 +1,6 @@
 [package]
 name = "stremio-tv-shield"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -11,15 +11,15 @@ publish = false
 name = "stremio_tv"
 crate-type = ["cdylib", "rlib"]
 
-# The same app in a window, to look at it without a television.
+# The same app without a screen, to try it without a television.
 [[bin]]
-name = "tv-window"
+name = "tv-try"
 path = "src/main.rs"
 
 [dependencies]
 stremio-core = { git = "https://github.com/perpetus/stremio-core.git", rev = "4562b37be8ea788801e12c608a6aa3e43c646123", features = ["derive", "analytics", "env-future-send"] }
 stream-ranking = { path = "../stream-ranking" }
-slint = { version = "1.17.1", default-features = false, features = ["std", "compat-1-2"] }
+tvkit = { path = "../tvkit" }
 tokio = { version = "1.53.1", features = ["rt-multi-thread", "time", "sync", "fs"] }
 # (0.12 and its own certificates: 0.13 asks Android's through Java helpers.)
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "charset", "http2", "gzip"] }
@@ -35,21 +35,7 @@ tracing = { version = "0.1", features = ["release_max_level_info"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
-i-slint-backend-android-activity = { version = "=1.17.1", features = ["game-activity", "aa-06"], default-features = false }
-jni = "0.21"
-android_logger = "0.15"
 log = "0.4"
-
-[target.'cfg(not(target_os = "android"))'.dependencies]
-slint = { version = "1.17.1", default-features = false, features = ["backend-winit-x11", "renderer-skia-opengl"] }
-
-[build-dependencies]
-slint-build = "1.17.1"
-
-[patch.crates-io]
-# Slint's drawing, with the glass (see the app for the PC).
-i-slint-renderer-skia = { path = "../vendor/i-slint-renderer-skia" }
-i-slint-core = { path = "../vendor/i-slint-core" }
 
 [profile.release]
 opt-level = 3

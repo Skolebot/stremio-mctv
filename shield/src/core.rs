@@ -35,7 +35,7 @@ use stremio_core::{
 
 #[derive(Model, Clone)]
 #[model(TvEnv)]
-pub struct Tv {
+pub struct Stremio {
     pub ctx: Ctx,
     pub link: Link<LinkAuthKey>,
     pub going_on: ContinueWatchingPreview,
@@ -46,14 +46,14 @@ pub struct Tv {
     pub player: Player,
 }
 
-static CORE: OnceLock<Runtime<TvEnv, Tv>> = OnceLock::new();
+static CORE: OnceLock<Runtime<TvEnv, Stremio>> = OnceLock::new();
 
 pub fn started() -> bool {
     CORE.get().is_some()
 }
 
 /// Reads what the last time left and begins. `changed` hears what is new.
-pub async fn start(changed: impl Fn(Vec<TvField>) + Send + 'static) -> Result<(), EnvError> {
+pub async fn start(changed: impl Fn(Vec<StremioField>) + Send + 'static) -> Result<(), EnvError> {
     if let Err(error) = TvEnv::migrate_storage_schema().await {
         tracing::warn!(error = error.message(), "what was kept couldn't be brought up to date");
     }
@@ -82,7 +82,7 @@ pub async fn start(changed: impl Fn(Vec<TvField>) + Send + 'static) -> Result<()
     let (going_on, effects) = ContinueWatchingPreview::new(&library, &news);
     let (shelf, more) = LibraryWithFilters::<NotRemovedFilter>::new(&library, &news);
     let effects = effects.into_iter().chain(more).collect();
-    let model = Tv {
+    let model = Stremio {
         ctx: Ctx::new(profile, library, streams, servers, news, searches, dismissed),
         link: Default::default(),
         going_on,
@@ -141,11 +141,11 @@ async fn kept<T: for<'de> serde::Deserialize<'de> + Send + 'static>(key: &str) -
     })
 }
 
-pub fn read<T>(look: impl FnOnce(&Tv) -> T) -> Option<T> {
+pub fn read<T>(look: impl FnOnce(&Stremio) -> T) -> Option<T> {
     CORE.get()?.model().ok().map(|model| look(&model))
 }
 
-pub fn act(field: Option<TvField>, action: Action) {
+pub fn act(field: Option<StremioField>, action: Action) {
     if let Some(core) = CORE.get() {
         core.dispatch(RuntimeAction { field, action });
     }
@@ -157,11 +157,11 @@ pub fn signed_in() -> bool {
 
 pub fn load_home() {
     let all = Catalogs { r#type: None, extra: vec![] };
-    act(Some(TvField::Board), Action::Load(ActionLoad::CatalogsWithExtra(all)));
-    load_rows(TvField::Board, 5);
+    act(Some(StremioField::Board), Action::Load(ActionLoad::CatalogsWithExtra(all)));
+    load_rows(StremioField::Board, 5);
 }
 
-pub fn load_rows(field: TvField, to: usize) {
+pub fn load_rows(field: StremioField, to: usize) {
     act(Some(field), Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..to)));
 }
 
@@ -170,13 +170,13 @@ pub fn search(words: &str) {
         r#type: None,
         extra: vec![ExtraValue { name: "search".into(), value: words.into() }],
     };
-    act(Some(TvField::Search), Action::Load(ActionLoad::CatalogsWithExtra(words)));
-    load_rows(TvField::Search, 30);
+    act(Some(StremioField::Search), Action::Load(ActionLoad::CatalogsWithExtra(words)));
+    load_rows(StremioField::Search, 30);
 }
 
 pub fn load_film(kind: &str, id: &str, video: Option<&str>) {
     act(
-        Some(TvField::Film),
+        Some(StremioField::Film),
         Action::Load(ActionLoad::MetaDetails(Film {
             meta_path: ResourcePath::without_extra(META_RESOURCE_NAME, kind, id),
             stream_path: video
@@ -187,15 +187,15 @@ pub fn load_film(kind: &str, id: &str, video: Option<&str>) {
 }
 
 pub fn player(action: ActionPlayer) {
-    act(Some(TvField::Player), Action::Player(action));
+    act(Some(StremioField::Player), Action::Player(action));
 }
 
 pub fn ask_code() {
-    act(Some(TvField::Link), Action::Load(ActionLoad::Link));
+    act(Some(StremioField::Link), Action::Load(ActionLoad::Link));
 }
 
 pub fn ask_if_linked() {
-    act(Some(TvField::Link), Action::Link(ActionLink::ReadData));
+    act(Some(StremioField::Link), Action::Link(ActionLink::ReadData));
 }
 
 pub fn sign_in(token: String) {

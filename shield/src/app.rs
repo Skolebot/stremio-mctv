@@ -1,28 +1,20 @@
-//! What is on the screen and what the remote does with it. The look (`ui/tv.slint`) only shows.
+//! What there is and what the remote does with it. How it looks is in `draw.rs`.
 
 use crate::{
-    Card, Hero, Row, Source, TvWindow,
-    core::{self, TvField},
+    core::{self, StremioField as Field},
     env,
-    pictures::{self, Size},
     player::{self, Order, Said, Track},
     stream_badges, subs,
 };
 use serde::{Deserialize, Serialize};
-use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
-    cell::RefCell,
+    any::Any,
     collections::{HashMap, HashSet},
-    rc::Rc,
     time::{Duration, Instant},
 };
 use stremio_core::{
     constants::*,
-    models::{
-        catalogs_with_extra::CatalogsWithExtra,
-        common::Loadable,
-        player::Selected,
-    },
+    models::{catalogs_with_extra::CatalogsWithExtra, common::Loadable, player::Selected},
     runtime::msg::{Action, ActionLoad, ActionPlayer},
     types::{
         addon::{ResourcePath, ResourceRequest},
@@ -30,16 +22,16 @@ use stremio_core::{
         resource::{MetaItem, MetaItemPreview, Stream, StreamSource, Video},
     },
 };
+use tvkit::{Gfx, Press, Tex, after, cancel};
 
-const HERO_Y: f32 = 406.;
-const ROW_AT: f32 = 170.;
 const HIDE_AFTER: Duration = Duration::from_secs(4);
 const HOLD: Duration = Duration::from_millis(480);
-const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzæøå";
+pub const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzæøå";
 const DEVICE: &str = "shield";
+const TURN: Duration = Duration::from_secs(9);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Page {
+pub enum Page {
     SignIn,
     Rows,
     Film,
@@ -47,8 +39,26 @@ enum Page {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Zone {
-    Bar,
+pub enum Tab {
+    Search,
+    Home,
+    Films,
+    Series,
+    Library,
+    Settings,
+}
+
+pub const TABS: [(Tab, &str, &str); 6] = [
+    (Tab::Search, "Search", "find"),
+    (Tab::Home, "Home", "home"),
+    (Tab::Films, "Films", "film"),
+    (Tab::Series, "Series", "series"),
+    (Tab::Library, "Library", "library"),
+    (Tab::Settings, "Settings", "gear"),
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Zone {
     Buttons,
     Rows,
     Letters,
@@ -57,76 +67,95 @@ enum Zone {
     Parts,
 }
 
+/// Where the remote is while a film plays.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum At {
+    Line,
+    /// Subtitles, sound, the next one.
+    Sign(usize),
+    /// Under the line.
+    Tab(usize),
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
-struct Item {
-    kind: String,
-    id: String,
-    name: String,
-    card: String,
+pub struct Item {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub card: String,
     /// When there is no such picture.
-    other: String,
-    back: String,
-    logo: String,
-    line: String,
-    words: String,
-    sub: String,
-    progress: f32,
+    pub other: String,
+    pub back: String,
+    pub logo: String,
+    pub line: String,
+    pub words: String,
+    pub sub: String,
+    pub progress: f32,
     /// Being watched: choosing it goes on at once.
-    goes_on: bool,
+    pub goes_on: bool,
 }
 
-struct Line {
-    title: String,
-    wide: bool,
-    items: Vec<Item>,
-    cards: Rc<VecModel<Card>>,
-    col: usize,
-    y: f32,
+pub struct Line {
+    pub title: String,
+    pub wide: bool,
+    pub items: Vec<Item>,
+    pub col: usize,
 }
 
-struct Part {
-    id: String,
-    season: u32,
-    episode: u32,
-    title: String,
+#[derive(Clone)]
+pub struct Part {
+    pub id: String,
+    pub season: u32,
+    pub episode: u32,
+    pub title: String,
+    pub words: String,
+    pub picture: String,
+    pub progress: f32,
+    pub seen: bool,
 }
 
 #[derive(Default)]
-struct Film {
-    kind: String,
-    id: String,
-    name: String,
-    back: String,
-    logo: String,
+pub struct Film {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub back: String,
+    pub other: String,
+    pub logo: String,
+    pub poster: String,
+    pub line: String,
+    pub words: String,
+    pub label: String,
     preview: Option<MetaItemPreview>,
     base: Option<ResourceRequest>,
-    kept: bool,
-    parts: Vec<Part>,
-    seasons: Vec<u32>,
-    season: usize,
-    in_season: Vec<usize>,
-    cards: Rc<VecModel<Card>>,
-    pictures: Vec<String>,
+    pub kept: bool,
+    pub parts: Vec<Part>,
+    pub seasons: Vec<u32>,
+    pub season: usize,
+    /// Which of `parts` are in the season on screen.
+    pub in_season: Vec<usize>,
+    pub part: usize,
     /// What Play plays, and from where.
     video: String,
-    at: u64,
+    pub at: u64,
     /// The person chose a season: it stays.
     chose: bool,
-    answered: bool,
+    pub answered: bool,
 }
 
-struct Src {
+pub struct Src {
     stream: Stream,
     request: ResourceRequest,
     url: String,
-    badges: stream_badges::Source,
-    from: String,
+    pub badges: stream_badges::Source,
+    pub from: String,
+    pub words: String,
     /// It would play, as far as one can tell before.
     good: bool,
 }
 
 #[derive(Clone)]
-enum Pick {
+pub enum Pick {
     None,
     Inner(String),
     Outer(String),
@@ -135,9 +164,9 @@ enum Pick {
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(default)]
-struct Settings {
-    glass: bool,
-    best: bool,
+pub struct Settings {
+    pub glass: bool,
+    pub best: bool,
     subs: String,
     audio: String,
 }
@@ -148,219 +177,255 @@ impl Default for Settings {
     }
 }
 
-pub struct App {
-    ui: slint::Weak<TvWindow>,
-    page: Page,
-    zone: Zone,
-    tab: usize,
-    button: usize,
-    lines: Vec<Line>,
-    row: usize,
-    slides: Rc<VecModel<f32>>,
-    rows: Rc<VecModel<Row>>,
-    hero: Item,
-    behind: String,
-    behind_wanted: String,
-    behind_second: bool,
-    settle: Timer,
+/// How the remote moved last, for cards to lean that way.
+#[derive(Clone, Copy, Default)]
+pub struct Lean {
+    pub x: f32,
+    pub y: f32,
+    pub new: bool,
+}
+
+pub struct Tv {
+    pub page: Page,
+    pub zone: Zone,
+    pub tab: Tab,
+    /// The sidebar is out, and where the remote is in it.
+    pub side: Option<usize>,
+    pub button: usize,
+    pub featured: Vec<Item>,
+    pub turn: usize,
+    turned: Instant,
+    pub lines: Vec<Line>,
+    pub row: usize,
     asked_rows: usize,
     asking_again: bool,
     addons: Vec<String>,
-    words: String,
-    letter: usize,
-    search_later: Timer,
-    set_at: usize,
-    set: Settings,
-    linking: Timer,
+    pub words: String,
+    pub letter: usize,
+    pub set_at: usize,
+    pub set: Settings,
     was_signed_in: bool,
+    pub code: String,
+    pub square: Option<(usize, Vec<bool>)>,
+    pub busy: bool,
+    pub empty: &'static str,
+    pub lean: Lean,
+    pub pushed: bool,
 
-    film: Film,
-    sources: Vec<Src>,
+    pub film: Film,
+    pub sources: Vec<Src>,
     sources_for: String,
-    loading: usize,
-    out: bool,
-    source: usize,
+    pub loading: usize,
+    torrents: usize,
+    pub out: bool,
+    pub source: usize,
     /// Play as soon as there is something to play.
     auto: Option<Instant>,
-    auto_timer: Timer,
     tried: HashSet<String>,
     playing: Option<usize>,
     last_group: Option<(String, String)>,
 
-    paused: bool,
-    waiting: bool,
-    shown: bool,
-    at: usize,
+    pub paused: bool,
+    pub waiting: bool,
+    pub shown: bool,
+    pub at: At,
+    pub info: bool,
     ms: u64,
-    len: u64,
+    pub len: u64,
+    pub ready: u64,
     when: Instant,
     told: Instant,
     speed: f32,
-    fast: bool,
-    hold: Timer,
+    pub fast: bool,
     holding: bool,
-    tick: Timer,
     hide: Instant,
+    pub play_line: String,
+    pub has_next: bool,
     audio: Vec<Track>,
     text: Vec<Track>,
     outer: Vec<(String, String, String)>,
     cues: Vec<subs::Cue>,
     cues_from: String,
     chose_words: bool,
-    pick: Vec<(String, Pick)>,
-    pick_at: usize,
-    note: Timer,
-}
-
-thread_local! {
-    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-}
-
-fn with<T>(work: impl FnOnce(&mut App) -> T) -> Option<T> {
-    APP.with(|app| app.try_borrow_mut().ok()?.as_mut().map(work))
+    pub pick: Vec<(String, Pick)>,
+    pub pick_title: &'static str,
+    pub pick_is: usize,
+    pub pick_at: usize,
+    pub note: String,
+    /// The newest small copy of the film's picture.
+    pub copy: Option<(u32, u32, Vec<u8>)>,
+    pub square_tex: Option<Tex>,
 }
 
 /// From any thread, on the screen's.
-pub fn later(work: impl FnOnce(&mut App) + Send + 'static) {
-    let _ = slint::invoke_from_event_loop(move || {
-        with(work);
-    });
+pub fn later(work: impl FnOnce(&mut Tv) + Send + 'static) {
+    tvkit::later(work);
 }
 
-pub fn begin(ui: &TvWindow) {
-    let file = env::home().join("settings.json");
-    let set = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-    let now = Instant::now();
-    let app = App {
-        ui: ui.as_weak(),
-        page: Page::Rows,
-        zone: Zone::Bar,
-        tab: 0,
-        button: 0,
-        lines: vec![],
-        row: 0,
-        slides: Default::default(),
-        rows: Default::default(),
-        hero: Item::default(),
-        behind: String::new(),
-        behind_wanted: String::new(),
-        behind_second: false,
-        settle: Timer::default(),
-        asked_rows: 0,
-        asking_again: false,
-        addons: vec![],
-        words: String::new(),
-        letter: 0,
-        search_later: Timer::default(),
-        set_at: 0,
-        set,
-        linking: Timer::default(),
-        was_signed_in: false,
-        film: Film::default(),
-        sources: vec![],
-        sources_for: String::new(),
-        loading: 0,
-        out: false,
-        source: 0,
-        auto: None,
-        auto_timer: Timer::default(),
-        tried: HashSet::new(),
-        playing: None,
-        last_group: None,
-        paused: false,
-        waiting: false,
-        shown: false,
-        at: 1,
-        ms: 0,
-        len: 0,
-        when: now,
-        told: now,
-        speed: 1.,
-        fast: false,
-        hold: Timer::default(),
-        holding: false,
-        tick: Timer::default(),
-        hide: now,
-        audio: vec![],
-        text: vec![],
-        outer: vec![],
-        cues: vec![],
-        cues_from: String::new(),
-        chose_words: false,
-        pick: vec![],
-        pick_at: 0,
-        note: Timer::default(),
-    };
-    ui.set_rows(ModelRc::from(app.rows.clone()));
-    ui.set_slides(ModelRc::from(app.slides.clone()));
-    let mut letters: Vec<SharedString> = LETTERS.chars().map(|c| c.to_string().into()).collect();
-    letters.extend(["Space".into(), "Delete".into()]);
-    ui.set_letters(model(letters));
-    ui.set_busy(true);
-    ui.on_key(|text, again| with(|app| app.key(&text, again)).unwrap_or(false));
-    ui.on_key_up(|text| {
-        with(|app| app.key_up(&text));
-    });
-    APP.set(Some(app));
-}
-
-/// The core is there: show what it has.
-pub fn ready() {
-    with(|app| {
-        app.was_signed_in = core::signed_in();
-        app.addons = addons();
-        core::load_home();
-        if app.was_signed_in {
-            app.fill();
-            app.zone = Zone::Buttons;
-            app.show();
-        } else {
-            app.sign_in();
-        }
-    });
-}
-
-pub fn changed(fields: Vec<TvField>) {
-    later(move |app| app.changed(&fields));
+pub fn changed(fields: Vec<Field>) {
+    later(move |tv| tv.changed(&fields));
 }
 
 pub fn said(words: &str) {
     match serde_json::from_str::<Said>(words) {
-        Ok(said) => later(move |app| app.heard(said)),
+        Ok(said) => later(move |tv| tv.heard(said)),
         Err(error) => tracing::warn!(%error, "the player said something odd"),
     }
 }
 
 /// A small copy of the film's picture.
-pub fn frame(picture: slint::SharedPixelBuffer<slint::Rgba8Pixel>) {
-    later(move |app| {
-        if app.page == Page::Playing {
-            app.ui().set_film(Image::from_rgba8(picture));
+pub fn frame(w: u32, h: u32, bytes: Vec<u8>) {
+    later(move |tv| {
+        if tv.page == Page::Playing {
+            tv.copy = Some((w, h, bytes));
         }
     });
-}
-
-fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
-    ModelRc::from(Rc::new(VecModel::from(items)))
 }
 
 fn addons() -> Vec<String> {
     core::read(|tv| tv.ctx.profile.addons.iter().map(|addon| addon.transport_url.to_string()).collect()).unwrap_or_default()
 }
 
-impl App {
-    fn ui(&self) -> TvWindow {
-        self.ui.upgrade().expect("the window lives as long as the app")
+impl tvkit::App for Tv {
+    fn key(&mut self, key: &str, press: Press) -> bool {
+        if press == Press::Up {
+            if key == "ok" {
+                self.let_go();
+            }
+            return true;
+        }
+        if matches!(key, "up" | "down" | "left" | "right" | "ok" | "back") {
+            self.press(key, press == Press::Again);
+            return true;
+        }
+        // A keyboard types where there is something to look for.
+        if self.page == Page::Rows && self.tab == Tab::Search {
+            if key == "delete" {
+                self.words.pop();
+            } else if let Some(c) = key.chars().next().filter(|c| c.is_alphanumeric() || *c == ' ') {
+                self.words.push(c);
+            }
+            self.look();
+            return true;
+        }
+        false
     }
 
-    fn say(&mut self, words: &str) {
-        self.ui().set_note(words.into());
-        let ui = self.ui.clone();
-        self.note.start(TimerMode::SingleShot, Duration::from_millis(3500), move || {
-            if let Some(ui) = ui.upgrade() {
-                ui.set_note("".into());
-            }
-        });
+    fn frame(&mut self, g: &mut Gfx) {
+        crate::draw::frame(self, g);
+        self.lean.new = false;
+        self.pushed = false;
+    }
+
+    fn any(&mut self) -> &mut dyn Any {
+        self
+    }
+
+    fn rest(&self) -> Option<Duration> {
+        match self.page {
+            // (The line moves a point about twice a second; subtitles want to be on time.)
+            Page::Playing if self.shown => Some(Duration::from_millis(250)),
+            Page::Playing if !self.cues.is_empty() && !self.paused => Some(Duration::from_millis(100)),
+            Page::Rows if self.turning() => Some(TURN.saturating_sub(self.turned.elapsed()).max(Duration::from_millis(50))),
+            _ => None,
+        }
+    }
+
+    fn shown(&mut self, shown: bool) {
+        if !shown && self.page == Page::Playing && !self.paused {
+            self.pause(true);
+        }
+    }
+}
+
+impl Tv {
+    pub fn new() -> Self {
+        let file = env::home().join("settings.json");
+        let set = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+        let now = Instant::now();
+        Self {
+            page: Page::Rows,
+            zone: Zone::Buttons,
+            tab: Tab::Home,
+            side: None,
+            button: 0,
+            featured: vec![],
+            turn: 0,
+            turned: now,
+            lines: vec![],
+            row: 0,
+            asked_rows: 0,
+            asking_again: false,
+            addons: vec![],
+            words: String::new(),
+            letter: 0,
+            set_at: 0,
+            set,
+            was_signed_in: false,
+            code: String::new(),
+            square: None,
+            busy: true,
+            empty: "",
+            lean: Lean::default(),
+            pushed: false,
+            film: Film::default(),
+            sources: vec![],
+            sources_for: String::new(),
+            loading: 0,
+            torrents: 0,
+            out: false,
+            source: 0,
+            auto: None,
+            tried: HashSet::new(),
+            playing: None,
+            last_group: None,
+            paused: false,
+            waiting: false,
+            shown: false,
+            at: At::Line,
+            info: false,
+            ms: 0,
+            len: 0,
+            ready: 0,
+            when: now,
+            told: now,
+            speed: 1.,
+            fast: false,
+            holding: false,
+            hide: now,
+            play_line: String::new(),
+            has_next: false,
+            audio: vec![],
+            text: vec![],
+            outer: vec![],
+            cues: vec![],
+            cues_from: String::new(),
+            chose_words: false,
+            pick: vec![],
+            pick_title: "",
+            pick_is: 0,
+            pick_at: 0,
+            note: String::new(),
+            copy: None,
+            square_tex: None,
+        }
+    }
+
+    /// The core is there: show what it has.
+    pub fn ready(&mut self) {
+        self.was_signed_in = core::signed_in();
+        self.addons = addons();
+        core::load_home();
+        if self.was_signed_in {
+            self.fill();
+        } else {
+            self.sign_in();
+        }
+    }
+
+    pub fn say(&mut self, words: &str) {
+        words.clone_into(&mut self.note);
+        after("note", Duration::from_millis(3500), |tv: &mut Self| tv.note.clear());
     }
 
     fn save(&self) {
@@ -369,10 +434,38 @@ impl App {
         }
     }
 
+    pub fn has_hero(&self) -> bool {
+        matches!(self.tab, Tab::Home | Tab::Films | Tab::Series)
+    }
+
+    pub fn hero(&self) -> Option<&Item> {
+        self.featured.get(self.turn)
+    }
+
+    fn turning(&self) -> bool {
+        self.has_hero() && self.zone == Zone::Buttons && self.side.is_none() && self.featured.len() > 1
+    }
+
+    /// The next of the big ones, by itself.
+    pub fn turn_by_itself(&mut self) {
+        if self.page == Page::Rows && self.turning() && self.turned.elapsed() >= TURN {
+            self.turn_to((self.turn + 1) % self.featured.len());
+        }
+    }
+
+    fn turn_to(&mut self, to: usize) {
+        self.turn = to;
+        self.turned = Instant::now();
+        if let Some(next) = self.featured.get((to + 1) % self.featured.len().max(1)) {
+            crate::pictures::soon(&next.back, crate::pictures::Size::Full);
+            crate::pictures::soon(&next.logo, crate::pictures::Size::Logo);
+        }
+    }
+
     // ------------------------------------------------------------ news from the core
 
-    fn changed(&mut self, fields: &[TvField]) {
-        if fields.contains(&TvField::Ctx) {
+    fn changed(&mut self, fields: &[Field]) {
+        if fields.contains(&Field::Ctx) {
             let signed_in = core::signed_in();
             let addons = addons();
             if addons != self.addons || signed_in != self.was_signed_in {
@@ -381,28 +474,25 @@ impl App {
                 core::load_home();
             }
             if signed_in && !self.was_signed_in && self.page == Page::SignIn {
-                self.linking.stop();
+                cancel("link");
                 self.page = Page::Rows;
                 self.zone = Zone::Buttons;
-                self.fill();
-                self.show();
                 self.say("You're signed in");
             }
             self.was_signed_in = signed_in;
         }
-        if fields.contains(&TvField::Link) && self.page == Page::SignIn {
+        if fields.contains(&Field::Link) && self.page == Page::SignIn {
             self.link();
         }
-        if fields.contains(&TvField::Film) && (self.page == Page::Film || self.auto.is_some()) {
+        if fields.contains(&Field::Film) && (self.page == Page::Film || self.auto.is_some()) {
             self.fill_film();
         }
-        if fields.contains(&TvField::Player) && self.page == Page::Playing {
+        if fields.contains(&Field::Player) && self.page == Page::Playing {
             self.fill_player();
         }
-        let rows = [TvField::Board, TvField::GoingOn, TvField::Search, TvField::Library, TvField::Ctx];
+        let rows = [Field::Board, Field::GoingOn, Field::Search, Field::Library, Field::Ctx];
         if self.page != Page::Playing && fields.iter().any(|field| rows.contains(field)) {
             self.fill();
-            self.show();
         }
     }
 
@@ -410,54 +500,57 @@ impl App {
 
     fn sign_in(&mut self) {
         self.page = Page::SignIn;
+        self.side = None;
+        self.code.clear();
+        self.square = None;
+        self.square_tex = None;
         core::ask_code();
-        self.linking.start(TimerMode::Repeated, Duration::from_secs(3), || {
-            // (No code yet, for want of internet: ask again.)
-            match core::read(|tv| matches!(tv.link.code, Some(Loadable::Err(_)))) {
-                Some(true) => core::ask_code(),
-                _ => core::ask_if_linked(),
-            }
-        });
-        self.show();
+        after("link", Duration::from_secs(3), Self::ask_link);
+    }
+
+    fn ask_link(&mut self) {
+        if self.page != Page::SignIn {
+            return;
+        }
+        // (No code yet, for want of internet: ask again.)
+        match core::read(|tv| matches!(tv.link.code, Some(Loadable::Err(_)))) {
+            Some(true) => core::ask_code(),
+            _ => core::ask_if_linked(),
+        }
+        after("link", Duration::from_secs(3), Self::ask_link);
     }
 
     fn link(&mut self) {
         let Some((code, data)) = core::read(|tv| (tv.link.code.clone(), tv.link.data.clone())) else { return };
-        let ui = self.ui();
         match code {
-            Some(Loadable::Ready(code)) => {
-                if ui.get_code() != code.code.as_str() {
-                    if let Ok(square) = qrcode::QrCode::new(code.link.as_bytes()) {
-                        let wide = square.width() as u32;
-                        let mut picture = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(wide, wide);
-                        for (pixel, dot) in picture.make_mut_slice().iter_mut().zip(square.to_colors()) {
-                            let shade = if dot == qrcode::Color::Dark { 0 } else { 255 };
-                            *pixel = slint::Rgba8Pixel::new(shade, shade, shade, 255);
-                        }
-                        ui.set_square(Image::from_rgba8(picture));
-                        ui.set_has_square(true);
-                    }
-                    ui.set_code(code.code.into());
+            Some(Loadable::Ready(code)) if self.code != code.code => {
+                if let Ok(square) = qrcode::QrCode::new(code.link.as_bytes()) {
+                    let dark = square.to_colors().into_iter().map(|dot| dot == qrcode::Color::Dark).collect();
+                    self.square = Some((square.width(), dark));
+                    self.square_tex = None;
                 }
+                self.code = code.code;
             }
-            Some(Loadable::Err(_)) => {
-                self.say("Stremio doesn't answer. Is the TV on the internet?");
-            }
-            _ => ui.set_code("".into()),
+            Some(Loadable::Err(_)) => self.say("Stremio doesn't answer. Is the TV on the internet?"),
+            _ => {}
         }
         if let Some(Loadable::Ready(key)) = data {
-            self.linking.stop();
+            cancel("link");
             core::sign_in(key.auth_key);
         }
     }
 
     // ------------------------------------------------------------ rows
 
-    /// The rows of this page, from what the core has now. Cards that stay keep their pictures.
+    /// The rows of this page, from what the core has now.
     fn fill(&mut self) {
         let wanted: Vec<(String, bool, Vec<Item>)> = core::read(|tv| match self.tab {
-            0..=2 => {
-                let kind = ["", "movie", "series"][self.tab];
+            Tab::Home | Tab::Films | Tab::Series => {
+                let kind = match self.tab {
+                    Tab::Films => "movie",
+                    Tab::Series => "series",
+                    _ => "",
+                };
                 let mut rows = Vec::new();
                 let going: Vec<Item> = tv
                     .going_on
@@ -473,7 +566,7 @@ impl App {
                 rows.extend(catalogs(&tv.board, &tv.ctx.profile.addons, kind));
                 rows
             }
-            3 => {
+            Tab::Library => {
                 let mut items: Vec<&LibraryItem> = tv.ctx.library.items.values().filter(|item| !item.removed && !item.temp).collect();
                 items.sort_by_key(|item| std::cmp::Reverse(item.state.last_watched.unwrap_or(item.mtime)));
                 let mut rows = Vec::new();
@@ -481,7 +574,7 @@ impl App {
                     let of: Vec<Item> = items
                         .iter()
                         .filter(|item| if kind.is_empty() { item.r#type != "movie" && item.r#type != "series" } else { item.r#type == kind })
-                        .take(120)
+                        .take(200)
                         .map(|item| from_library(item))
                         .collect();
                     if !of.is_empty() {
@@ -490,50 +583,43 @@ impl App {
                 }
                 rows
             }
-            4 if self.words.chars().count() > 1 => catalogs(&tv.search, &tv.ctx.profile.addons, ""),
+            Tab::Search if self.words.trim().chars().count() > 1 => catalogs(&tv.search, &tv.ctx.profile.addons, ""),
             _ => vec![],
         })
         .unwrap_or_default();
 
+        // The big ones at the top: of the first two rows of posters, in turns. They stay while they are looked at.
+        if self.has_hero() && self.featured.is_empty() {
+            let mut from: Vec<_> = wanted.iter().filter(|row| !row.1).take(2).map(|row| row.2.iter().filter(|item| !item.back.is_empty())).collect();
+            for _ in 0..3 {
+                for row in &mut from {
+                    if let Some(item) = row.next() && !self.featured.iter().any(|other| other.id == item.id) {
+                        self.featured.push(item.clone());
+                    }
+                }
+            }
+            // (Only one row has come yet: wait for the other, for both kinds.)
+            if from.len() < 2 && self.featured.len() < 3 {
+                self.featured.clear();
+            } else if !self.featured.is_empty() {
+                self.turn_to(0);
+            }
+        }
+
         let before = self.lines.get(self.row).map(|line| line.title.clone());
         let mut old: Vec<Line> = std::mem::take(&mut self.lines);
-        let mut y = match self.tab {
-            0..=2 => HERO_Y,
-            3 => 92.,
-            _ => 208.,
-        };
         for (title, wide, items) in wanted {
             let place = old.iter().position(|line| line.title == title && line.wide == wide);
             let mut line = match place {
                 Some(place) => old.remove(place),
-                None => Line { title, wide, items: vec![], cards: Default::default(), col: 0, y: 0. },
+                None => Line { title, wide, items: vec![], col: 0 },
             };
             if line.items != items {
                 // (The one looked at stays the one looked at, wherever it went.)
                 let on = line.items.get(line.col).map(|item| item.id.clone());
-                line.col = on
-                    .and_then(|id| items.iter().position(|item| item.id == id))
-                    .unwrap_or(line.col)
-                    .min(items.len().saturating_sub(1));
-                let cards: Vec<Card> = items
-                    .iter()
-                    .map(|item| {
-                        let picture = line.cards.iter().zip(&line.items).find(|(_, had)| had.card == item.card).map(|(card, _)| card);
-                        Card {
-                            title: item.name.as_str().into(),
-                            sub: item.sub.as_str().into(),
-                            here: picture.as_ref().is_some_and(|card| card.here),
-                            picture: picture.map(|card| card.picture).unwrap_or_default(),
-                            progress: item.progress,
-                            seen: false,
-                        }
-                    })
-                    .collect();
-                line.cards.set_vec(cards);
+                line.col = on.and_then(|id| items.iter().position(|item| item.id == id)).unwrap_or(line.col).min(items.len().saturating_sub(1));
                 line.items = items;
             }
-            line.y = y;
-            y += if line.wide { 202. } else { 262. };
             self.lines.push(line);
         }
         if self.zone == Zone::Rows {
@@ -542,200 +628,35 @@ impl App {
                 .unwrap_or(self.row)
                 .min(self.lines.len().saturating_sub(1));
             if self.lines.is_empty() {
-                self.zone = if self.tab == 4 { Zone::Letters } else { Zone::Bar };
+                self.zone = if self.tab == Tab::Search { Zone::Letters } else { Zone::Buttons };
             }
         } else {
             self.row = 0;
         }
-        self.rows.set_vec(
-            self.lines
-                .iter()
-                .map(|line| Row {
-                    title: line.title.as_str().into(),
-                    y: line.y,
-                    wide: line.wide,
-                    cards: ModelRc::from(line.cards.clone()),
-                })
-                .collect::<Vec<_>>(),
-        );
-        self.slides.set_vec(self.lines.iter().map(slide).collect::<Vec<_>>());
-        if self.zone != Zone::Rows && let Some(first) = self.lines.first().and_then(|line| line.items.get(line.col)) {
-            self.hero = first.clone();
-        }
         let waiting = match self.tab {
-            0..=2 => self.lines.len() < 2,
-            4 => self.words.chars().count() > 1 && self.lines.is_empty() && searching(),
+            _ if self.has_hero() => self.lines.len() < 2 && self.featured.is_empty(),
+            Tab::Search => self.words.trim().chars().count() > 1 && self.lines.is_empty() && searching(),
             _ => false,
         };
-        let cut_off = waiting && self.tab < 3 && no_answers();
+        let cut_off = waiting && self.has_hero() && no_answers();
         if cut_off && !self.asking_again {
             self.asking_again = true;
-            Timer::single_shot(Duration::from_secs(6), || {
-                with(|app| app.asking_again = false);
+            after("again", Duration::from_secs(6), |tv: &mut Self| {
+                tv.asking_again = false;
                 core::load_home();
             });
         }
-        let empty = match self.tab {
-            0..=2 if cut_off && self.lines.is_empty() => "Nothing answers. Is the TV on the internet? It keeps trying.",
-            3 if self.lines.is_empty() => "Your library is empty. Films and series you add with + come here.",
-            4 if self.words.chars().count() > 1 && self.lines.is_empty() && !waiting => "Nothing was found.",
+        self.empty = match self.tab {
+            _ if cut_off && self.lines.is_empty() => "Nothing answers. Is the TV on the internet? It keeps trying.",
+            Tab::Library if self.lines.is_empty() => "Your library is empty. Films and series you add with + come here.",
+            Tab::Search if self.words.trim().chars().count() > 1 && self.lines.is_empty() && !waiting => "Nothing was found.",
             _ => "",
         };
-        let ui = self.ui();
-        ui.set_busy(waiting && !cut_off && self.page == Page::Rows || self.page == Page::Film && !self.film.answered);
-        ui.set_empty(empty.into());
-        self.ask_pictures();
+        self.busy = waiting && !cut_off;
         // The rest of the rows, once the first ones are there.
-        if self.tab < 3 && self.lines.len() >= 3 && self.asked_rows == 0 {
+        if self.has_hero() && self.lines.len() >= 3 && self.asked_rows == 0 {
             self.asked_rows = 60;
-            Timer::single_shot(Duration::from_millis(900), || core::load_rows(TvField::Board, 60));
-        }
-    }
-
-    /// The pictures of the rows in sight, and a little around them.
-    fn ask_pictures(&mut self) {
-        let first = if self.zone == Zone::Rows { self.row.saturating_sub(1) } else { 0 };
-        for line in self.lines.iter().skip(first).take(4) {
-            let many = if line.wide { 7 } else { 10 };
-            let from = line.col.saturating_sub(5);
-            for place in from..(line.col + many).min(line.items.len()) {
-                let Some(mut card) = line.cards.row_data(place) else { continue };
-                if card.here {
-                    continue;
-                }
-                let size = if line.wide { Size::Wide } else { Size::Poster };
-                let item = &line.items[place];
-                let link = if pictures::missing(&item.card) { &item.other } else { &item.card };
-                if let Some(picture) = pictures::get(link, size, came) {
-                    card.picture = picture;
-                    card.here = true;
-                    line.cards.set_row_data(place, card);
-                }
-            }
-        }
-    }
-
-    fn picture_came(&mut self, link: &str) {
-        self.ask_pictures();
-        for (place, picture) in self.film.pictures.iter().enumerate() {
-            if picture == link && let Some(mut card) = self.film.cards.row_data(place)
-                && let Some(picture) = pictures::get(link, Size::Wide, came)
-            {
-                card.picture = picture;
-                card.here = true;
-                self.film.cards.set_row_data(place, card);
-            }
-        }
-        if link == self.behind_wanted {
-            self.show_behind();
-        }
-        if link == self.hero.logo || link == self.film.logo {
-            self.show_hero();
-        }
-    }
-
-    /// The big picture follows, a moment after the remote rests.
-    fn want_behind(&mut self, link: &str) {
-        if self.behind_wanted == link || link.is_empty() {
-            return;
-        }
-        link.clone_into(&mut self.behind_wanted);
-        self.settle.start(TimerMode::SingleShot, Duration::from_millis(220), || {
-            with(App::show_behind);
-        });
-    }
-
-    fn show_behind(&mut self) {
-        if pictures::missing(&self.behind_wanted) && self.behind_wanted == self.hero.back {
-            self.behind_wanted = self.hero.other.clone();
-        }
-        if self.behind == self.behind_wanted {
-            return;
-        }
-        if let Some(picture) = pictures::get(&self.behind_wanted, Size::Full, came) {
-            self.behind = self.behind_wanted.clone();
-            self.behind_second = !self.behind_second;
-            let ui = self.ui();
-            if self.behind_second { ui.set_behind_b(picture) } else { ui.set_behind_a(picture) }
-            ui.set_behind_second(self.behind_second);
-        }
-    }
-
-    fn show_hero(&mut self) {
-        let ui = self.ui();
-        let (title, logo, line, words) = if self.page == Page::Film {
-            let hero = ui.get_hero();
-            (self.film.name.clone(), self.film.logo.clone(), hero.line.to_string(), hero.words.to_string())
-        } else {
-            (self.hero.name.clone(), self.hero.logo.clone(), self.hero.line.clone(), self.hero.words.clone())
-        };
-        self.put_hero(&title, &logo, &line, &words);
-    }
-
-    fn put_hero(&self, title: &str, logo: &str, line: &str, words: &str) {
-        let logo = pictures::get(logo, Size::Logo, came);
-        self.ui().set_hero(Hero {
-            title: title.into(),
-            has_logo: logo.is_some(),
-            logo: logo.unwrap_or_default(),
-            line: line.into(),
-            words: words.into(),
-        });
-    }
-
-    /// Everything that depends on where the remote is.
-    fn show(&mut self) {
-        let ui = self.ui();
-        let row = if self.zone == Zone::Rows && self.page == Page::Rows { self.row as i32 } else { -1 };
-        let hero = self.zone != Zone::Rows;
-        ui.set_page(self.page as i32);
-        ui.set_tab(self.tab as i32);
-        ui.set_bar_chosen(self.zone == Zone::Bar);
-        ui.set_button(if self.zone == Zone::Buttons && !self.out { self.button as i32 } else { -1 });
-        ui.set_letter(if self.zone == Zone::Letters { self.letter as i32 } else { -1 });
-        ui.set_set_at(if self.zone == Zone::Settings { self.set_at as i32 } else { -1 });
-        ui.set_season_at(if self.zone == Zone::Seasons { self.film.season as i32 } else { -1 });
-        ui.set_sources_out(self.out);
-        match self.page {
-            Page::Rows => {
-                if let Some(line) = self.lines.get(self.row).filter(|_| self.zone == Zone::Rows) {
-                    if let Some(item) = line.items.get(line.col) {
-                        self.hero = item.clone();
-                    }
-                    ui.set_col_at(line.col as i32);
-                    ui.set_scroll((line.y - if self.tab == 4 { 208. } else if self.tab == 3 { 92. } else { ROW_AT }).max(0.));
-                    self.slides.set_row_data(self.row, slide(line));
-                } else {
-                    ui.set_scroll(0.);
-                }
-                ui.set_row_at(row);
-                ui.set_row_near(if row < 0 { 0 } else { row });
-                ui.set_hero_shown(if hero && self.tab < 3 { 1. } else { 0. });
-                let back = self.hero.back.clone();
-                self.want_behind(&back);
-                if self.tab < 3 {
-                    let label = if self.hero.goes_on { "Resume" } else { "Play" };
-                    let kept = self.is_kept(&self.hero.id);
-                    let mut buttons: Vec<SharedString> = vec![];
-                    if !self.hero.id.is_empty() {
-                        buttons = vec![label.into(), if kept { "tick" } else { "plus" }.into(), "list".into()];
-                    }
-                    ui.set_buttons(model(buttons));
-                }
-                if self.tab == 5 {
-                    self.show_settings();
-                }
-                self.show_hero();
-                self.ask_pictures();
-            }
-            Page::Film => {
-                let film = &self.film;
-                let parts = self.zone == Zone::Parts;
-                ui.set_part_at(if parts { ui.get_part_at().max(0) } else { -1 });
-                ui.set_film_scroll(if matches!(self.zone, Zone::Parts | Zone::Seasons) { 160. } else { 0. });
-                ui.set_season(film.season as i32);
-            }
-            _ => {}
+            after("rows", Duration::from_millis(900), |_: &mut Self| core::load_rows(Field::Board, 60));
         }
     }
 
@@ -743,24 +664,26 @@ impl App {
         core::read(|tv| tv.ctx.library.items.get(id).is_some_and(|item| !item.removed && !item.temp)).unwrap_or(false)
     }
 
-    fn show_settings(&self) {
-        let ui = self.ui();
-        let account = core::read(|tv| tv.ctx.profile.auth.is_some()).unwrap_or(false);
-        let names = ["Play the best source by itself", "Real glass over films", "Subtitles", "Sound", if account { "Sign out" } else { "Sign in" }];
-        let on = |on| if on { "On" } else { "Off" };
-        let values = [
-            on(self.set.best).to_owned(),
-            on(self.set.glass).to_owned(),
-            match self.words_language().as_str() {
+    pub fn hero_kept(&self) -> bool {
+        self.hero().is_some_and(|item| self.is_kept(&item.id))
+    }
+
+    pub fn account(&self) -> String {
+        core::read(|tv| tv.ctx.profile.auth.as_ref().map(|auth| auth.user.email.clone())).flatten().unwrap_or_default()
+    }
+
+    pub fn settings(&self) -> [(&'static str, String); 5] {
+        let on = |on: bool| if on { "On" } else { "Off" }.to_owned();
+        [
+            ("Play the Best Source by Itself", on(self.set.best)),
+            ("Liquid Glass", on(self.set.glass)),
+            ("Subtitles", match self.words_language().as_str() {
                 "" => "Off".to_owned(),
                 code => language(code),
-            },
-            if self.set.audio.is_empty() { "The film's own".to_owned() } else { language(&self.set.audio) },
-            String::new(),
-        ];
-        ui.set_set_names(model(names.iter().map(|name| (*name).into()).collect()));
-        ui.set_set_values(model(values.iter().map(|value| value.as_str().into()).collect()));
-        ui.set_set_foot(format!("Stremio TV for Android TV {} · not made by Stremio", env!("CARGO_PKG_VERSION")).as_str().into());
+            }),
+            ("Audio Language", if self.set.audio.is_empty() { "Original".to_owned() } else { language(&self.set.audio) }),
+            (if core::signed_in() { "Sign Out" } else { "Sign In" }, String::new()),
+        ]
     }
 
     /// Which subtitles come on by themselves. Not chosen here yet: what the account says.
@@ -774,55 +697,28 @@ impl App {
 
     // ------------------------------------------------------------ the remote
 
-    fn key(&mut self, text: &str, again: bool) -> bool {
-        use slint::platform::Key;
-        let is = |key: Key| text == SharedString::from(key).as_str();
-        let key = if is(Key::UpArrow) {
-            "up"
-        } else if is(Key::DownArrow) {
-            "down"
-        } else if is(Key::LeftArrow) {
-            "left"
-        } else if is(Key::RightArrow) {
-            "right"
-        } else if is(Key::Return) {
-            "ok"
-        } else if is(Key::Back) || is(Key::Escape) {
-            "back"
-        } else {
-            // A keyboard types where there is something to look for.
-            if self.page == Page::Rows && self.tab == 4 {
-                if is(Key::Backspace) {
-                    self.words.pop();
-                } else if let Some(c) = text.chars().next().filter(|c| c.is_alphanumeric() || *c == ' ') {
-                    self.words.push(c);
-                } else {
-                    return false;
-                }
-                self.look();
-                return true;
-            }
-            return false;
-        };
-        self.press(key, again);
-        true
-    }
-
-    fn key_up(&mut self, text: &str) {
-        if text == SharedString::from(slint::platform::Key::Return).as_str() {
-            self.let_go();
-        }
-    }
-
     pub fn press(&mut self, key: &str, again: bool) {
         // (Held down, only moving goes on.)
         if again && matches!(key, "ok" | "back") {
             return;
         }
+        let (x, y) = match key {
+            "left" => (-1., 0.),
+            "right" => (1., 0.),
+            "up" => (0., -1.),
+            "down" => (0., 1.),
+            _ => (0., 0.),
+        };
+        self.lean = Lean { x, y, new: x != 0. || y != 0. };
+        self.pushed = key == "ok";
+        self.turned = Instant::now();
+        if self.side.is_some() {
+            return self.press_side(key);
+        }
         match self.page {
             Page::SignIn => {
                 if matches!(key, "ok" | "back") {
-                    self.linking.stop();
+                    cancel("link");
                     self.page = Page::Rows;
                     self.zone = Zone::Buttons;
                     self.fill();
@@ -831,52 +727,62 @@ impl App {
             Page::Rows => self.press_rows(key),
             Page::Film if self.out => self.press_sources(key),
             Page::Film => self.press_film(key),
-            Page::Playing => return self.press_playing(key, again),
+            Page::Playing => self.press_playing(key, again),
         }
-        if self.page != Page::Playing {
-            self.show();
+    }
+
+    fn open_side(&mut self) {
+        self.side = TABS.iter().position(|(tab, ..)| *tab == self.tab);
+    }
+
+    fn press_side(&mut self, key: &str) {
+        let Some(at) = self.side else { return };
+        match key {
+            "up" => self.side = Some(at.saturating_sub(1)),
+            "down" => self.side = Some((at + 1).min(TABS.len() - 1)),
+            "back" if self.tab == Tab::Home => player::tell(Order::Leave),
+            "back" => {
+                self.go_to(Tab::Home);
+                self.side = Some(1);
+            }
+            _ => {
+                self.go_to(TABS[at].0);
+                self.side = None;
+            }
         }
+    }
+
+    fn go_to(&mut self, tab: Tab) {
+        if tab != self.tab {
+            self.tab = tab;
+            self.row = 0;
+            self.button = 0;
+            self.lines.clear();
+            self.featured.clear();
+            self.turn = 0;
+        }
+        self.zone = match tab {
+            Tab::Search => Zone::Letters,
+            Tab::Settings => Zone::Settings,
+            Tab::Library => Zone::Rows,
+            _ => Zone::Buttons,
+        };
+        self.fill();
     }
 
     fn press_rows(&mut self, key: &str) {
         match (self.zone, key) {
-            (Zone::Bar, "left" | "right") => {
-                let to = if key == "left" { self.tab.saturating_sub(1) } else { (self.tab + 1).min(5) };
-                if to != self.tab {
-                    self.tab = to;
-                    self.row = 0;
-                    self.button = 0;
-                    self.lines.clear();
-                    self.fill();
-                }
+            (Zone::Buttons, "left") if self.button > 0 => self.button -= 1,
+            (Zone::Buttons, "left") if self.turn > 0 => self.turn_to(self.turn - 1),
+            (Zone::Buttons, "right") if self.button < 1 => self.button = 1,
+            (Zone::Buttons, "right") if self.turn + 1 < self.featured.len() => {
+                self.turn_to(self.turn + 1);
+                self.button = 0;
             }
-            (Zone::Bar, "down" | "ok") => {
-                self.zone = match self.tab {
-                    0..=2 if !self.hero.id.is_empty() => Zone::Buttons,
-                    4 => Zone::Letters,
-                    5 => Zone::Settings,
-                    _ if !self.lines.is_empty() => Zone::Rows,
-                    _ => Zone::Bar,
-                };
-            }
-            (Zone::Bar, "back") => {
-                if self.tab == 0 {
-                    player::tell(Order::Leave);
-                } else {
-                    self.tab = 0;
-                    self.lines.clear();
-                    self.fill();
-                }
-            }
-            (Zone::Buttons, "left") => self.button = self.button.saturating_sub(1),
-            (Zone::Buttons, "right") => self.button = (self.button + 1).min(2),
+            (Zone::Buttons, "right") => {}
             (Zone::Buttons, "ok") => {
-                let item = self.hero.clone();
-                match self.button {
-                    0 => self.open(&item, true),
-                    1 => self.keep(&item),
-                    _ => self.open(&item, false),
-                }
+                let Some(item) = self.hero().cloned() else { return };
+                if self.button == 0 { self.open(&item, false) } else { self.keep(&item) }
             }
             (Zone::Buttons | Zone::Letters, "down") => {
                 if !self.lines.is_empty() {
@@ -884,24 +790,25 @@ impl App {
                     self.row = 0;
                 }
             }
-            (Zone::Rows, "left" | "right") => {
+            (Zone::Rows, "left") if self.lines.get(self.row).is_some_and(|line| line.col > 0) => self.lines[self.row].col -= 1,
+            (Zone::Rows, "right") => {
                 if let Some(line) = self.lines.get_mut(self.row) {
-                    line.col = if key == "left" { line.col.saturating_sub(1) } else { (line.col + 1).min(line.items.len().saturating_sub(1)) };
+                    line.col = (line.col + 1).min(line.items.len().saturating_sub(1));
                 }
             }
             (Zone::Rows, "down") => self.row = (self.row + 1).min(self.lines.len().saturating_sub(1)),
             (Zone::Rows, "up") if self.row > 0 => self.row -= 1,
-            (Zone::Rows, "up" | "back") => {
-                self.zone = match self.tab {
-                    0..=2 => Zone::Buttons,
-                    4 => Zone::Letters,
-                    _ => Zone::Bar,
-                };
-                if self.tab < 3 && key == "back" {
-                    self.zone = Zone::Bar;
-                }
+            (Zone::Rows, "up") if self.has_hero() => {
+                self.zone = Zone::Buttons;
                 self.button = 0;
+            }
+            (Zone::Rows, "up") if self.tab == Tab::Search => self.zone = Zone::Letters,
+            // First back to the start of the row, as Apple's does it, then out.
+            (Zone::Rows, "back") if self.lines.get(self.row).is_some_and(|line| line.col > 3) => self.lines[self.row].col = 0,
+            (Zone::Rows, "back") if self.row > 0 || self.has_hero() => {
                 self.row = 0;
+                self.zone = if self.has_hero() { Zone::Buttons } else { Zone::Rows };
+                self.button = 0;
             }
             (Zone::Rows, "ok") => {
                 if let Some(item) = self.lines.get(self.row).and_then(|line| line.items.get(line.col)).cloned() {
@@ -909,7 +816,7 @@ impl App {
                     self.open(&item, on);
                 }
             }
-            (Zone::Letters, "left") => self.letter = self.letter.saturating_sub(1),
+            (Zone::Letters, "left") if self.letter > 0 => self.letter -= 1,
             (Zone::Letters, "right") => self.letter = (self.letter + 1).min(LETTERS.chars().count() + 1),
             (Zone::Letters, "ok") => {
                 match LETTERS.chars().nth(self.letter) {
@@ -923,8 +830,8 @@ impl App {
             }
             (Zone::Settings, "down") => self.set_at = (self.set_at + 1).min(4),
             (Zone::Settings, "up") if self.set_at > 0 => self.set_at -= 1,
-            (Zone::Settings, "ok" | "right" | "left") => self.change_setting(key),
-            (_, "up" | "back") => self.zone = Zone::Bar,
+            (Zone::Settings, "ok" | "right") => self.change_setting(key),
+            (_, "up" | "back" | "left") => self.open_side(),
             _ => {}
         }
     }
@@ -933,8 +840,7 @@ impl App {
         const SPOKEN: [&str; 9] = ["", "eng", "dan", "jpn", "swe", "nor", "ger", "fre", "spa"];
         let step = |now: &str| {
             let place = SPOKEN.iter().position(|code| *code == now).unwrap_or(0);
-            let many = SPOKEN.len();
-            SPOKEN[if key == "left" { place + many - 1 } else { place + 1 } % many]
+            SPOKEN[(place + 1) % SPOKEN.len()]
         };
         match self.set_at {
             0 => self.set.best = !self.set.best,
@@ -955,16 +861,12 @@ impl App {
     }
 
     fn look(&mut self) {
-        let words = self.words.trim().to_owned();
-        self.ui().set_looked_for(self.words.as_str().into());
-        self.search_later.start(TimerMode::SingleShot, Duration::from_millis(450), move || {
+        after("look", Duration::from_millis(450), |tv: &mut Self| {
+            let words = tv.words.trim().to_owned();
             if words.chars().count() > 1 {
                 core::search(&words);
             }
-            with(|app| {
-                app.fill();
-                app.show();
-            });
+            tv.fill();
         });
     }
 
@@ -1000,30 +902,27 @@ impl App {
             id: item.id.clone(),
             name: item.name.clone(),
             back: item.back.clone(),
+            other: item.other.clone(),
+            poster: item.other.clone(),
             logo: item.logo.clone(),
+            line: item.line.clone(),
+            words: item.words.clone(),
+            label: if play { "One Moment" } else { "Play" }.to_owned(),
             ..Film::default()
         };
         self.page = Page::Film;
         self.zone = Zone::Buttons;
         self.button = 0;
         self.out = false;
+        self.busy = true;
         self.sources.clear();
         self.sources_for.clear();
         self.tried.clear();
         self.auto = play.then(Instant::now);
-        let ui = self.ui();
-        ui.set_parts(ModelRc::from(self.film.cards.clone()));
-        ui.set_seasons(model(vec![]));
-        ui.set_part_slide(0.);
-        ui.set_busy(true);
-        ui.set_buttons(model(vec![if play { "One moment…" } else { "Play" }.into(), "Sources".into(), "plus".into()]));
-        self.put_hero(&item.name, &item.logo, &item.line, &item.words);
-        self.want_behind(&item.back);
         core::load_film(&item.kind, &item.id, None);
         if play {
             self.wait_to_play();
         }
-        self.show();
         self.fill_film();
     }
 
@@ -1047,7 +946,7 @@ impl App {
         };
         if all_failed && !self.film.answered {
             self.film.answered = true;
-            self.ui().set_busy(false);
+            self.busy = false;
             self.say("None of your add-ons knows this one");
         }
         if let Some(meta) = meta {
@@ -1060,39 +959,41 @@ impl App {
             }
         }
         self.fill_sources();
-        self.show();
     }
 
     fn fill_meta(&mut self, meta: &MetaItem, item: Option<&LibraryItem>, seen: impl Fn(&Video) -> bool) {
         let preview = &meta.preview;
         let first = !self.film.answered;
-        self.film.answered = true;
-        self.film.name = preview.name.clone();
+        let kept = self.is_kept(&preview.id);
+        let film = &mut self.film;
+        film.answered = true;
+        film.name = preview.name.clone();
         if let Some(back) = &preview.background {
-            self.film.back = back.to_string();
+            film.back = back.to_string();
         }
         if let Some(logo) = &preview.logo {
-            self.film.logo = logo.to_string();
+            film.logo = logo.to_string();
         }
-        self.film.preview = Some(preview.clone());
-        self.film.kept = self.is_kept(&preview.id);
+        if let Some(poster) = &preview.poster {
+            film.poster = poster.to_string();
+        }
+        film.preview = Some(preview.clone());
+        film.kept = kept;
         let state = item.map(|item| &item.state);
-        let (going, at) = state
-            .and_then(|state| Some((state.video_id.clone()?, state.time_offset)))
-            .unwrap_or_default();
-
+        let (going, at) = state.and_then(|state| Some((state.video_id.clone()?, state.time_offset))).unwrap_or_default();
         let series = meta.videos.iter().any(|video| video.series_info.is_some());
         let mut label = "Play".to_owned();
         if series {
+            let number = |video: &Video| video.series_info.as_ref().map(|info| (info.season, info.episode)).unwrap_or_default();
             let mut parts: Vec<&Video> = meta.videos.iter().filter(|video| video.series_info.is_some()).collect();
-            parts.sort_by_key(|video| video.series_info.as_ref().map(|info| (info.season, info.episode)));
-            let mut seasons: Vec<u32> = parts.iter().filter_map(|video| Some(video.series_info.as_ref()?.season)).collect();
+            parts.sort_by_key(|video| number(video));
+            let mut seasons: Vec<u32> = parts.iter().map(|video| number(video).0).collect();
             seasons.dedup();
             // (Specials last.)
             seasons.sort_by_key(|season| if *season == 0 { u32::MAX } else { *season });
             let now = chrono::Utc::now();
             let out = |video: &&&Video| video.released.is_none_or(|day| day <= now);
-            let story = || parts.iter().filter(|video| video.series_info.as_ref().is_some_and(|info| info.season > 0)).filter(out);
+            let story = || parts.iter().filter(|video| number(video).0 > 0).filter(out);
             let next = parts
                 .iter()
                 .find(|video| video.id == going && at > 0)
@@ -1102,89 +1003,67 @@ impl App {
                 })
                 .or(parts.first());
             if let Some(next) = next {
-                let info = next.series_info.as_ref().map(|info| (info.season, info.episode)).unwrap_or_default();
+                let (season, episode) = number(next);
                 let resumes = next.id == going && at > 0;
-                self.film.video = next.id.clone();
-                self.film.at = if resumes { at } else { 0 };
-                label = format!("{} S{} E{}", if resumes { "Resume" } else { "Play" }, info.0, info.1);
-                if !self.film.chose {
-                    self.film.season = seasons.iter().position(|season| *season == info.0).unwrap_or(0);
+                film.video = next.id.clone();
+                film.at = if resumes { at } else { 0 };
+                label = format!("{} S{season}, E{episode}", if resumes { "Resume" } else { "Play" });
+                if !film.chose {
+                    film.season = seasons.iter().position(|other| *other == season).unwrap_or(0);
                 }
             }
-            self.film.parts = parts
+            film.parts = parts
                 .iter()
                 .map(|video| {
-                    let info = video.series_info.as_ref().map(|info| (info.season, info.episode)).unwrap_or_default();
-                    Part { id: video.id.clone(), season: info.0, episode: info.1, title: video.title.clone() }
+                    let (season, episode) = number(video);
+                    let on = video.id == going && at > 0;
+                    Part {
+                        id: video.id.clone(),
+                        season,
+                        episode,
+                        title: video.title.clone(),
+                        words: match (&video.released, out(&video)) {
+                            (Some(day), false) => format!("Out {}", day.format("%-d %B")),
+                            _ => stream_badges::clean(video.overview.as_deref().unwrap_or_default()),
+                        },
+                        picture: video.thumbnail.clone().unwrap_or_default(),
+                        progress: if on { state.map_or(0., |state| share(at, state.duration)) } else { 0. },
+                        seen: seen(video) && !on,
+                    }
                 })
                 .collect();
-            self.film.seasons = seasons;
-            let names = self.film.seasons.iter().map(|season| if *season == 0 { "Specials".into() } else { format!("Season {season}").as_str().into() });
-            self.ui().set_seasons(model(names.collect()));
-            let season = self.film.seasons.get(self.film.season).copied().unwrap_or(1);
-            let mut cards = Vec::new();
-            let mut links = Vec::new();
-            self.film.in_season.clear();
-            for (place, video) in parts.iter().enumerate() {
-                let Some(info) = video.series_info.as_ref().filter(|info| info.season == season) else { continue };
-                let link = video.thumbnail.clone().filter(|link| !link.is_empty()).unwrap_or_else(|| self.film.back.clone());
-                let picture = pictures::get(&link, Size::Wide, came);
-                let on = video.id == going && at > 0;
-                let sub = match (&video.released, out(&video)) {
-                    (Some(day), false) => format!("Out {}", day.format("%-d %B")),
-                    _ => stream_badges::clean(video.overview.as_deref().unwrap_or_default()),
-                };
-                cards.push(Card {
-                    title: format!("{}. {}", info.episode, video.title).as_str().into(),
-                    sub: sub.as_str().into(),
-                    here: picture.is_some(),
-                    picture: picture.unwrap_or_default(),
-                    progress: if on { state.map_or(0., |state| share(at, state.duration)) } else { 0. },
-                    seen: seen(video) && !on,
-                });
-                links.push(link);
-                self.film.in_season.push(place);
+            film.seasons = seasons;
+            film.count_season();
+            if first {
+                film.part = film.play_part();
             }
-            self.film.cards.set_vec(cards);
-            self.film.pictures = links;
         } else {
-            self.film.video = preview.behavior_hints.default_video_id.clone().unwrap_or_else(|| preview.id.clone());
-            self.film.at = if at > 0 { at } else { 0 };
+            film.video = preview.behavior_hints.default_video_id.clone().unwrap_or_else(|| preview.id.clone());
+            film.at = at;
             if at > 0 {
                 label = "Resume".to_owned();
             }
         }
-        if self.auto.is_some() {
-            label = "One moment…".to_owned();
-        }
-        let ui = self.ui();
-        ui.set_busy(false);
-        ui.set_first_wide(if label.len() > 8 { 170. } else { 134. });
-        ui.set_buttons(model(vec![label.as_str().into(), "Sources".into(), if self.film.kept { "tick" } else { "plus" }.into()]));
-        let line = about(preview, state.filter(|_| !series).filter(|state| state.time_offset > 0).map(|state| left(state.time_offset, state.duration)));
-        let (name, logo, back) = (self.film.name.clone(), self.film.logo.clone(), self.film.back.clone());
-        self.put_hero(&name, &logo, &line, &stream_badges::clean(preview.description.as_deref().unwrap_or_default()));
-        self.want_behind(&back);
-        if first && series {
-            let at = self.film.in_season.iter().position(|place| self.film.parts[*place].id == self.film.video).unwrap_or(0);
-            ui.set_part_slide(part_slide(at, self.film.in_season.len()));
-        }
-    }
-
-    fn part_now(&self) -> usize {
-        self.ui().get_part_at().max(0) as usize
+        film.label = if self.auto.is_some() { "One Moment".to_owned() } else { label };
+        film.line = about(preview, state.filter(|state| !series && state.time_offset > 0).map(|state| left(state.time_offset, state.duration)));
+        film.words = stream_badges::clean(preview.description.as_deref().unwrap_or_default());
+        self.busy = false;
     }
 
     fn press_film(&mut self, key: &str) {
-        let ui = self.ui();
         let many = self.film.in_season.len();
+        let seasons = self.film.seasons.len();
         match (self.zone, key) {
-            (_, "back") if self.zone == Zone::Buttons => {
+            (Zone::Buttons, "back") => {
                 self.auto = None;
-                self.auto_timer.stop();
+                cancel("play");
                 self.page = Page::Rows;
-                self.zone = if self.lines.is_empty() || self.ui().get_row_at() < 0 && self.tab < 3 { Zone::Buttons } else { Zone::Rows };
                 self.button = 0;
+                self.zone = match self.tab {
+                    _ if !self.lines.is_empty() && (self.row > 0 || !self.has_hero() || self.from_row()) => Zone::Rows,
+                    Tab::Search => Zone::Letters,
+                    _ => Zone::Buttons,
+                };
                 self.fill();
             }
             (_, "back") => self.zone = Zone::Buttons,
@@ -1202,36 +1081,26 @@ impl App {
                     }
                 }
             },
-            (Zone::Buttons, "down") => {
-                self.zone = match (self.film.seasons.len(), many) {
-                    (_, 0) => Zone::Buttons,
-                    (0 | 1, _) => Zone::Parts,
-                    _ => Zone::Seasons,
-                };
-                self.to_part_of_play();
+            (Zone::Buttons, "down") if many > 0 => {
+                self.zone = if seasons > 1 { Zone::Seasons } else { Zone::Parts };
+                self.film.part = self.film.play_part();
             }
             (Zone::Seasons, "left" | "right") => {
-                let to = if key == "left" { self.film.season.saturating_sub(1) } else { (self.film.season + 1).min(self.film.seasons.len() - 1) };
+                let to = if key == "left" { self.film.season.saturating_sub(1) } else { (self.film.season + 1).min(seasons - 1) };
                 if to != self.film.season {
                     self.film.season = to;
                     self.film.chose = true;
-                    ui.set_part_slide(0.);
-                    self.fill_film();
+                    self.film.count_season();
+                    self.film.part = self.film.play_part();
                 }
             }
             (Zone::Seasons, "up") => self.zone = Zone::Buttons,
-            (Zone::Seasons, "down" | "ok") if many > 0 => {
-                self.zone = Zone::Parts;
-                self.to_part_of_play();
-            }
-            (Zone::Parts, "up") => self.zone = if self.film.seasons.len() > 1 { Zone::Seasons } else { Zone::Buttons },
-            (Zone::Parts, "left" | "right") => {
-                let to = if key == "left" { self.part_now().saturating_sub(1) } else { (self.part_now() + 1).min(many.saturating_sub(1)) };
-                ui.set_part_at(to as i32);
-                ui.set_part_slide(part_slide(to, many));
-            }
+            (Zone::Seasons, "down" | "ok") if many > 0 => self.zone = Zone::Parts,
+            (Zone::Parts, "up") => self.zone = if seasons > 1 { Zone::Seasons } else { Zone::Buttons },
+            (Zone::Parts, "left") => self.film.part = self.film.part.saturating_sub(1),
+            (Zone::Parts, "right") => self.film.part = (self.film.part + 1).min(many.saturating_sub(1)),
             (Zone::Parts, "ok") => {
-                let Some(part) = self.film.in_season.get(self.part_now()).map(|place| &self.film.parts[*place]) else { return };
+                let Some(part) = self.film.in_season.get(self.film.part).map(|place| &self.film.parts[*place]) else { return };
                 let id = part.id.clone();
                 if id != self.film.video {
                     self.film.at = 0;
@@ -1246,15 +1115,12 @@ impl App {
         }
     }
 
-    fn to_part_of_play(&mut self) {
-        let at = self.film.in_season.iter().position(|place| self.film.parts[*place].id == self.film.video).unwrap_or(0);
-        let ui = self.ui();
-        ui.set_part_at(at as i32);
-        ui.set_part_slide(part_slide(at, self.film.in_season.len()));
+    /// It was opened from a card, not from the big picture.
+    fn from_row(&self) -> bool {
+        self.lines.get(self.row).and_then(|line| line.items.get(line.col)).is_some_and(|item| item.id == self.film.id) && self.hero().is_none_or(|item| item.id != self.film.id)
     }
 
     // ------------------------------------------------------------ sources
-
     fn fill_sources(&mut self) {
         let video = self.sources_for.clone();
         let Some((mut found, loading, torrents)) = core::read(|tv| {
@@ -1287,6 +1153,7 @@ impl App {
                         StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => found.push(Src {
                             url: url.to_string(),
                             badges: read_badges(stream),
+                            words: words_of(stream),
                             stream: stream.clone(),
                             request: page.request.clone(),
                             from: from.clone(),
@@ -1302,6 +1169,7 @@ impl App {
             return;
         };
         self.loading = loading;
+        self.torrents = torrents;
         for source in &mut found {
             let badges = &source.badges;
             // (The Shield's chip doesn't know AV1: it would be a slide show.)
@@ -1340,34 +1208,13 @@ impl App {
         let mut found: Vec<Option<Src>> = found.into_iter().map(Some).collect();
         self.sources = order.iter().filter_map(|(_, place)| found[*place].take()).collect();
         self.source = on.filter(|_| self.source > 0).and_then(|url| self.sources.iter().position(|source| source.url == url)).unwrap_or(0);
-        let ui = self.ui();
-        ui.set_sources(model(self.sources.iter().map(shown_source).collect()));
-        ui.set_sources_say(
-            match (self.sources.len(), loading, torrents) {
-                (_, 1.., _) => "Still looking…".to_owned(),
-                (0, 0, 1..) => "Only torrents".to_owned(),
-                (0, 0, 0) => "Nothing found".to_owned(),
-                (many, ..) => format!("{many} found"),
-            }
-            .as_str()
-            .into(),
-        );
-        self.show_source();
         self.try_to_play();
-    }
-
-    fn show_source(&self) {
-        let ui = self.ui();
-        ui.set_source_at(self.source as i32);
-        let most = (self.sources.len() as f32 * 66. - 440.).max(0.);
-        ui.set_source_slide((self.source as f32 * 66. - 187.).clamp(0., most));
     }
 
     fn open_sources(&mut self) {
         self.auto = None;
         self.out = true;
         self.source = 0;
-        self.show_source();
         if self.sources.is_empty() && self.loading == 0 {
             self.nothing();
         }
@@ -1385,7 +1232,6 @@ impl App {
             }
             _ => {}
         }
-        self.show_source();
     }
 
     fn play_when_ready(&mut self) {
@@ -1399,8 +1245,11 @@ impl App {
     }
 
     fn wait_to_play(&mut self) {
-        self.auto_timer.start(TimerMode::Repeated, Duration::from_millis(400), || {
-            with(App::try_to_play);
+        after("play", Duration::from_millis(400), |tv: &mut Self| {
+            tv.try_to_play();
+            if tv.auto.is_some() {
+                tv.wait_to_play();
+            }
         });
     }
 
@@ -1410,7 +1259,7 @@ impl App {
         if self.film.video.is_empty() || self.sources_for != self.film.video {
             if self.film.answered && self.film.preview.is_none() {
                 self.auto = None;
-                self.auto_timer.stop();
+                cancel("play");
             }
             return;
         }
@@ -1420,7 +1269,7 @@ impl App {
             return;
         }
         self.auto = None;
-        self.auto_timer.stop();
+        cancel("play");
         match good {
             Some(place) => self.start(place),
             None => {
@@ -1430,13 +1279,12 @@ impl App {
                 self.fill_film();
                 self.out = !self.sources.is_empty();
                 self.nothing();
-                self.show();
             }
         }
     }
 
     fn nothing(&mut self) {
-        let words = if self.sources.is_empty() && self.ui().get_sources_say() == "Only torrents" {
+        let words = if self.sources.is_empty() && self.torrents > 0 {
             "Only torrents were found. They need TorBox or something like it in your add-ons."
         } else if self.sources.is_empty() {
             "No add-on has this one"
@@ -1468,9 +1316,11 @@ impl App {
         self.paused = false;
         self.waiting = true;
         self.shown = false;
-        self.at = 1;
+        self.at = At::Line;
+        self.info = false;
         self.ms = self.film.at;
         self.len = 0;
+        self.ready = 0;
         self.when = Instant::now();
         self.speed = 1.;
         self.fast = false;
@@ -1488,14 +1338,10 @@ impl App {
             .chain(line.into_iter().filter(|word| !word.is_empty()))
             .collect::<Vec<_>>()
             .join("  ·  ");
-        let ui = self.ui();
-        ui.set_film(Image::default());
-        ui.set_play_title(self.film.name.as_str().into());
-        ui.set_play_line(line.as_str().into());
-        ui.set_words_now("".into());
-        ui.set_has_next(false);
-        ui.set_pick(model(vec![]));
-        core::act(Some(TvField::Player), Action::Load(ActionLoad::Player(Box::new(selected))));
+        self.play_line = line;
+        self.has_next = false;
+        self.copy = None;
+        core::act(Some(Field::Player), Action::Load(ActionLoad::Player(Box::new(selected))));
         player::tell(Order::Load {
             url,
             headers,
@@ -1503,72 +1349,51 @@ impl App {
             audio: short(&self.set.audio).to_owned(),
             text: short(&self.words_language()).to_owned(),
         });
-        self.tick.start(TimerMode::Repeated, Duration::from_millis(100), || {
-            with(App::tick);
-        });
-        self.show_player();
-        self.show();
     }
 
     fn stop(&mut self) {
         player::tell(Order::Stop);
-        core::act(Some(TvField::Player), Action::Unload);
-        self.tick.stop();
-        self.hold.stop();
+        core::act(Some(Field::Player), Action::Unload);
+        cancel("hold");
         self.playing = None;
         self.film.at = self.ms;
         self.page = Page::Film;
         self.zone = Zone::Buttons;
         self.button = 0;
-        let ui = self.ui();
-        ui.set_film(Image::default());
-        ui.set_buttons_out(false);
+        self.shown = false;
+        self.pick.clear();
+        self.copy = None;
         self.fill_film();
-        self.show();
     }
 
-    fn clock(&self) -> u64 {
+    pub fn clock(&self) -> u64 {
         if self.paused || self.waiting {
             return self.ms;
         }
         self.ms + (self.when.elapsed().as_secs_f32() * 1000. * self.speed) as u64
     }
 
-    fn tick(&mut self) {
-        let ui = self.ui();
-        let words = subs::at(&self.cues, self.clock());
-        if ui.get_words_now() != words.as_str() {
-            ui.set_words_now(words.as_str().into());
-        }
-        if self.shown {
-            if !self.paused && self.pick.is_empty() && self.hide.elapsed() > HIDE_AFTER {
-                self.shown = false;
-                self.show_player();
-            } else {
-                self.show_time();
-            }
+    /// What is said now, from an add-on's subtitles.
+    pub fn words_now(&self) -> String {
+        subs::at(&self.cues, self.clock())
+    }
+
+    /// Called with every picture: the buttons go by themselves.
+    pub fn tick(&mut self) {
+        if self.shown && !self.paused && self.pick.is_empty() && !self.info && self.hide.elapsed() > HIDE_AFTER {
+            self.show_buttons(false);
         }
     }
 
-    fn show_time(&self) {
-        let ui = self.ui();
-        let now = self.clock().min(self.len.max(1));
-        ui.set_done(share(now, self.len));
-        ui.set_time_now(clock(now).as_str().into());
-        ui.set_time_left(if self.len > 0 { format!("−{}", clock(self.len.saturating_sub(now))) } else { String::new() }.as_str().into());
-    }
-
-    fn show_player(&self) {
-        let ui = self.ui();
-        if ui.get_buttons_out() != self.shown {
-            ui.set_buttons_out(self.shown);
-            player::tell(Order::Frames { on: self.shown && self.set.glass, out: self.shown });
+    fn show_buttons(&mut self, shown: bool) {
+        if self.shown != shown {
+            self.shown = shown;
+            player::tell(Order::Frames { on: shown && self.set.glass, out: shown });
         }
-        ui.set_playing(!self.paused);
-        ui.set_waiting(self.waiting);
-        ui.set_play_at(self.at as i32);
-        ui.set_fast(self.fast);
-        self.show_time();
+        if !shown {
+            self.info = false;
+            self.at = At::Line;
+        }
     }
 
     fn fill_player(&mut self) {
@@ -1597,7 +1422,7 @@ impl App {
             *count <= 3
         });
         self.outer = outer;
-        self.ui().set_has_next(next);
+        self.has_next = next;
         self.words_by_themselves();
     }
 
@@ -1655,14 +1480,13 @@ impl App {
                     self.paused = !playing;
                     core::player(ActionPlayer::PausedChanged { paused: self.paused });
                 }
-                self.show_player();
             }
             Said::Pos { ms, len, ready } => {
                 let first = self.len == 0 && len > 0;
                 self.ms = ms;
                 self.len = len;
                 self.when = Instant::now();
-                self.ui().set_loaded(share(ready, len));
+                self.ready = ready;
                 if first {
                     self.words_by_themselves();
                 }
@@ -1701,7 +1525,6 @@ impl App {
                 } else {
                     self.stop();
                     self.out = true;
-                    self.show();
                     self.say("None of the first four played. Choose another.");
                 }
             }
@@ -1724,9 +1547,8 @@ impl App {
         self.tried.clear();
         self.playing = None;
         self.waiting = true;
-        self.shown = false;
+        self.show_buttons(false);
         player::tell(Order::Stop);
-        self.show_player();
         core::load_film(&self.film.kind, &self.film.id, Some(&next.id));
         self.auto = Some(Instant::now());
         self.wait_to_play();
@@ -1740,7 +1562,6 @@ impl App {
         self.paused = pause;
         player::tell(if pause { Order::Pause } else { Order::Play });
         core::player(ActionPlayer::PausedChanged { paused: pause });
-        self.show_player();
     }
 
     fn jump(&mut self, by: i64) {
@@ -1751,7 +1572,6 @@ impl App {
         if self.len > 0 {
             core::player(ActionPlayer::Seek { time: self.ms, duration: self.len, device: DEVICE.into() });
         }
-        self.show_time();
     }
 
     fn media_key(&mut self, name: &str) {
@@ -1775,13 +1595,24 @@ impl App {
     }
 
     fn come_out(&mut self) {
-        self.shown = true;
         self.hide = Instant::now();
-        self.show_player();
+        self.show_buttons(true);
+    }
+
+    pub fn play_tabs(&self) -> Vec<&'static str> {
+        let mut tabs = vec!["Info", "Sources"];
+        if !self.film.parts.is_empty() {
+            tabs.insert(1, "Episodes");
+        }
+        tabs
     }
 
     fn press_playing(&mut self, key: &str, again: bool) {
         self.hide = Instant::now();
+        if self.out {
+            self.press_sources(key);
+            return;
+        }
         if !self.pick.is_empty() {
             return self.press_pick(key);
         }
@@ -1789,59 +1620,65 @@ impl App {
             match key {
                 "back" => return self.stop(),
                 "left" | "right" => {
-                    self.at = 3;
                     self.come_out();
                     self.jump(if key == "left" { -10 } else { 10 });
                 }
                 "ok" => {
                     // Let go at once: pause. Held: faster, as long as it's held.
                     self.holding = true;
-                    self.hold.start(TimerMode::SingleShot, HOLD, || {
-                        with(|app| {
-                            if app.holding && !app.paused {
-                                app.speed(1.5);
-                                app.fast = true;
-                                app.show_player();
-                            }
-                        });
+                    after("hold", HOLD, |tv: &mut Self| {
+                        if tv.holding && !tv.paused {
+                            tv.speed(1.5);
+                            tv.fast = true;
+                        }
                     });
                 }
                 _ => {
-                    self.at = if key == "down" { 4 } else { 1 };
+                    self.at = if key == "down" { At::Tab(0) } else { At::Line };
                     self.come_out();
                 }
             }
             return;
         }
-        let last = if self.ui().get_has_next() { 6 } else { 5 };
+        let signs = if self.has_next { 3 } else { 2 };
+        let tabs = self.play_tabs();
         match (self.at, key) {
-            (_, "back") => self.shown = false,
-            (3, "left" | "right") => {
+            (_, "back") if self.info => self.info = false,
+            (_, "back") => self.show_buttons(false),
+            (At::Line, "left" | "right") => {
                 let by = if again { 30 } else { 10 };
                 self.jump(if key == "left" { -by } else { by });
             }
-            (0, "left") => {}
-            (_, "left") if self.at < 3 => self.at -= 1,
-            (4, "left") => {}
-            (_, "left") => self.at -= 1,
-            (2, "right") => self.at = 4,
-            (_, "right") => self.at = (self.at + 1).min(last),
-            (0..=2, "down") => self.at = 4,
-            (4..=6, "down") => self.at = 3,
-            (3, "up") => self.at = 4,
-            (4..=6, "up") => self.at = 1,
-            (0, "ok") => self.jump(-10),
-            (1 | 3, "ok") => self.pause(!self.paused),
-            (2, "ok") => self.jump(10),
-            (4, "ok") => self.pick_words(),
-            (5, "ok") => self.pick_sound(),
-            (6, "ok") => {
+            (At::Line, "ok") => self.pause(!self.paused),
+            (At::Line, "up") => self.at = At::Sign(0),
+            (At::Line, "down") => self.at = At::Tab(0),
+            (At::Sign(place), "left") => self.at = At::Sign(place.saturating_sub(1)),
+            (At::Sign(place), "right") => self.at = At::Sign((place + 1).min(signs - 1)),
+            (At::Sign(_), "down") => self.at = At::Line,
+            (At::Sign(0), "ok") => self.pick_words(),
+            (At::Sign(1), "ok") => self.pick_sound(),
+            (At::Sign(2), "ok") => {
                 self.next();
-                return;
             }
+            (At::Tab(_), "up") => {
+                self.info = false;
+                self.at = At::Line;
+            }
+            (At::Tab(place), "left") => self.at = At::Tab(place.saturating_sub(1)),
+            (At::Tab(place), "right") => self.at = At::Tab((place + 1).min(tabs.len() - 1)),
+            (At::Tab(place), "ok") => match tabs[place] {
+                "Info" => self.info = !self.info,
+                "Sources" => self.open_sources(),
+                _ => {
+                    self.stop();
+                    self.zone = Zone::Parts;
+                }
+            },
             _ => {}
         }
-        self.show_player();
+        if !matches!(self.at, At::Tab(0)) {
+            self.info = false;
+        }
     }
 
     fn speed(&mut self, to: f32) {
@@ -1855,13 +1692,12 @@ impl App {
         if !std::mem::take(&mut self.holding) || self.page != Page::Playing {
             return;
         }
-        self.hold.stop();
+        cancel("hold");
         if std::mem::take(&mut self.fast) {
             self.speed(1.);
-            self.show_player();
-        } else {
+            } else {
             self.pause(!self.paused);
-            self.at = 1;
+            self.at = At::Line;
             self.come_out();
         }
     }
@@ -1902,21 +1738,11 @@ impl App {
         self.show_pick("Sound", pick, now);
     }
 
-    fn show_pick(&mut self, title: &str, pick: Vec<(String, Pick)>, now: usize) {
+    fn show_pick(&mut self, title: &'static str, pick: Vec<(String, Pick)>, now: usize) {
         self.pick = pick;
         self.pick_at = now;
-        let ui = self.ui();
-        ui.set_pick_title(title.into());
-        ui.set_pick_is(now as i32);
-        ui.set_pick(model(self.pick.iter().map(|(name, _)| name.as_str().into()).collect()));
-        self.show_pick_at();
-    }
-
-    fn show_pick_at(&self) {
-        let ui = self.ui();
-        ui.set_pick_at(self.pick_at as i32);
-        let most = (self.pick.len() as f32 - 6.).max(0.);
-        ui.set_pick_slide((self.pick_at as f32 - 2.5).clamp(0., most) * 38.);
+        self.pick_is = now;
+        self.pick_title = title;
     }
 
     fn press_pick(&mut self, key: &str) {
@@ -1944,22 +1770,12 @@ impl App {
             "back" | "left" => self.pick.clear(),
             _ => {}
         }
-        if self.pick.is_empty() {
-            self.ui().set_pick(model(vec![]));
-            self.show_player();
-        } else {
-            self.show_pick_at();
-        }
     }
 
-    /// For the pretended television: where things are.
+    /// For trying it: where things are.
     pub fn where_now(&self) -> String {
-        format!("{:?} {:?} tab {} rows {} row {} sources {} (+{}) at {} of {}", self.page, self.zone, self.tab, self.lines.len(), self.row, self.sources.len(), self.loading, self.clock(), self.len)
+        format!("{:?} {:?} {:?} side {:?} rows {} row {} sources {} (+{}) at {} of {}", self.page, self.zone, self.tab, self.side, self.lines.len(), self.row, self.sources.len(), self.loading, self.clock(), self.len)
     }
-}
-
-pub fn where_now() -> String {
-    with(|app| app.where_now()).unwrap_or_default()
 }
 
 trait LastSeen {
@@ -1970,10 +1786,6 @@ impl<'a, 'b: 'a, I: Iterator<Item = &'a &'b Video>> LastSeen for I {
     fn rposition_seen(self, seen: &impl Fn(&Video) -> bool) -> Option<usize> {
         self.enumerate().filter(|(_, video)| seen(video)).map(|(place, _)| place).last()
     }
-}
-
-fn came(link: &str) {
-    with(|app| app.picture_came(link));
 }
 
 /// Every row was asked for, and all that came back were errors.
@@ -1989,27 +1801,16 @@ fn searching() -> bool {
     core::read(|tv| tv.search.catalogs.iter().flatten().any(|page| matches!(page.content, Some(Loadable::Loading)))).unwrap_or(false)
 }
 
-fn slide(line: &Line) -> f32 {
-    let (pitch, before) = if line.wide { (218., 2) } else { (146., 3) };
-    let most = (line.items.len() as f32 * pitch - 18. - 868.).max(0.);
-    (line.col.saturating_sub(before) as f32 * pitch).min(most)
-}
-
-fn part_slide(at: usize, many: usize) -> f32 {
-    let most = (many as f32 * 222. - 18. - 868.).max(0.);
-    (at.saturating_sub(1) as f32 * 222.).min(most)
-}
-
-fn share(part: u64, whole: u64) -> f32 {
+pub fn share(part: u64, whole: u64) -> f32 {
     if whole == 0 { 0. } else { (part as f64 / whole as f64).clamp(0., 1.) as f32 }
 }
 
-fn clock(ms: u64) -> String {
+pub fn clock(ms: u64) -> String {
     let s = ms / 1000;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
-fn left(at: u64, len: u64) -> String {
+pub fn left(at: u64, len: u64) -> String {
     let minutes = len.saturating_sub(at).div_ceil(60_000);
     if minutes >= 60 { format!("{} h {} min left", minutes / 60, minutes % 60) } else { format!("{minutes} min left") }
 }
@@ -2158,25 +1959,34 @@ fn read_badges(stream: &Stream) -> stream_badges::Source {
     )
 }
 
-fn shown_source(source: &Src) -> Source {
-    let badges = &source.badges;
-    let from = if badges.from.is_empty() { source.from.clone() } else { badges.from.clone() };
-    let mut facts = badges.facts.clone();
-    if !facts.contains(&from) {
-        facts.push(from.clone());
+fn words_of(stream: &Stream) -> String {
+    stream_badges::clean(stream.name.as_deref().unwrap_or_default()).replace('\n', " ").trim().to_owned()
+}
+
+impl Src {
+    /// What is written small under it.
+    pub fn facts(&self) -> String {
+        if self.badges.plain {
+            return stream_badges::clean(self.stream.description.as_deref().unwrap_or_default()).replace('\n', " ");
+        }
+        let from = if self.badges.from.is_empty() { &self.from } else { &self.badges.from };
+        let mut facts = self.badges.facts.clone();
+        if !facts.contains(from) {
+            facts.push(from.clone());
+        }
+        facts.join("  ·  ")
     }
-    let words = stream_badges::clean(source.stream.name.as_deref().unwrap_or_default()).replace('\n', " ");
-    Source {
-        res: if badges.resolution.is_empty() { "–".into() } else { badges.resolution.as_str().into() },
-        title: if badges.plain || badges.quality.is_empty() { words.trim().into() } else { badges.quality.as_str().into() },
-        facts: if badges.plain { stream_badges::clean(source.stream.description.as_deref().unwrap_or_default()).replace('\n', " ").as_str().into() } else { facts.join("  ·  ").as_str().into() },
-        from: from.as_str().into(),
-        badges: model(badges.badges.iter().take(4).map(|badge| badge.as_str().into()).collect()),
-        ready: match badges.state {
-            stream_badges::State::Ready => 1,
-            stream_badges::State::Waiting => 2,
-            _ => 0,
-        },
+}
+
+impl Film {
+    fn count_season(&mut self) {
+        let season = self.seasons.get(self.season).copied().unwrap_or(1);
+        self.in_season = self.parts.iter().enumerate().filter(|(_, part)| part.season == season).map(|(place, _)| place).collect();
+    }
+
+    /// Where in this season the one is that Play plays.
+    fn play_part(&self) -> usize {
+        self.in_season.iter().position(|place| self.parts[*place].id == self.video).unwrap_or(0)
     }
 }
 

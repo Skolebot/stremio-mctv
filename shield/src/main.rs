@@ -1,15 +1,14 @@
-//! The TV app in a window with a pretended player, to look at it without a television.
+//! The TV app without a screen and with a pretended player: `tv-try FOLDER-FOR-PICTURES < steps`.
 //! `TV_HOME`: where it keeps things. `TV_FILM`: a picture that stands for the film.
 
 fn main() {
     #[cfg(not(target_os = "android"))]
-    window::main();
+    pretend::main();
 }
 
 #[cfg(not(target_os = "android"))]
-mod window {
+mod pretend {
     use serde_json::{Value, json};
-    use slint::ComponentHandle;
     use std::{
         sync::{Arc, Mutex},
         time::{Duration, Instant},
@@ -39,12 +38,9 @@ mod window {
     }
 
     pub fn main() {
-        tracing_subscriber::fmt().init();
+        tracing_subscriber::fmt().with_writer(std::io::stderr).init();
         let state = Arc::new(Mutex::new(Pretend::default()));
-        let film = std::env::var("TV_FILM").ok().and_then(|file| image::open(file).ok()).map(|picture| {
-            let small = picture.resize_exact(480, 270, image::imageops::FilterType::Triangle).into_rgba8();
-            slint::SharedPixelBuffer::clone_from_slice(small.as_raw(), 480, 270)
-        });
+        let film = std::env::var("TV_FILM").ok().and_then(|file| image::open(file).ok()).map(|picture| picture.resize_exact(480, 270, image::imageops::FilterType::Triangle).into_rgba8().into_raw());
         let teller = state.clone();
         stremio_tv::install_player(move |words| {
             let order: Value = serde_json::from_str(&words).unwrap();
@@ -81,17 +77,13 @@ mod window {
                 }
                 "frames" => {
                     if let Some(film) = film.clone().filter(|_| order["on"] == true) {
-                        stremio_tv::frame(film);
+                        stremio_tv::frame(480, 270, film);
                     }
                 }
                 "stop" => *now = Pretend::default(),
-                "leave" => std::process::exit(0),
                 _ => {}
             }
         });
-        let home = std::env::var("TV_HOME").unwrap_or_else(|_| "/tmp/stremio-tv".into());
-        let ui = stremio_tv::run(home.into()).expect("a window");
-        ui.set_fake_film(true);
         let ticker = state;
         std::thread::spawn(move || {
             loop {
@@ -99,16 +91,13 @@ mod window {
                 let now = ticker.lock().unwrap();
                 if now.on {
                     let ms = now.ms + now.since.map_or(0., |since| since.elapsed().as_secs_f64() * 1000. * now.speed) as u64;
-                    let end = ms >= LEN;
                     drop(now);
                     stremio_tv::said(&json!({"t": "pos", "ms": ms.min(LEN), "len": LEN, "ready": (ms + 90_000).min(LEN)}).to_string());
-                    if end {
-                        ticker.lock().unwrap().on = false;
-                        stremio_tv::said(r#"{"t":"ended"}"#);
-                    }
                 }
             }
         });
-        ui.run().expect("it runs");
+        let home = std::env::var("TV_HOME").unwrap_or_else(|_| "/tmp/stremio-tv".into());
+        let folder = std::env::args().nth(1).unwrap_or_else(|| ".".into());
+        tvkit::headless::run(|_| stremio_tv::begin(home.into()), folder.as_ref());
     }
 }

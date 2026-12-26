@@ -1,14 +1,15 @@
-//! Posters and backgrounds: fetched once, kept on the disk, their corners already round.
+//! Posters and backgrounds: fetched once, kept on the disk, and on the graphics chip while they are shown.
 
-use crate::env;
-use slint::{Image, Rgba8Pixel, SharedPixelBuffer};
+use crate::{app::Tv, env};
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet, hash_map::DefaultHasher},
+    collections::{HashMap, hash_map::DefaultHasher},
     hash::{Hash, Hasher},
+    rc::Rc,
     sync::{Arc, OnceLock},
 };
 use tokio::sync::Semaphore;
+use tvkit::{Gfx, Tex};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Size {
@@ -21,82 +22,135 @@ pub enum Size {
 impl Size {
     fn fits(self) -> (u32, u32) {
         match self {
-            Self::Poster => (264, 396),
-            Self::Wide => (448, 252),
-            Self::Logo => (680, 220),
+            Self::Poster => (280, 420),
+            Self::Wide => (480, 270),
+            Self::Logo => (760, 260),
             Self::Full => (1280, 720),
         }
     }
-    fn corner(self) -> f32 {
-        match self {
-            Self::Poster | Self::Wide => 24.,
-            _ => 0.,
-        }
-    }
 }
 
-type Key = (String, Size);
-const KEPT: usize = 170;
+enum Is {
+    Asked,
+    Came(u32, u32, Vec<u8>),
+    Here(Rc<Tex>, u64),
+    Missing,
+}
+
+/// So much of the graphics chip's memory: about 60 cards and a few backgrounds.
+const MOST: u64 = 96 << 20;
 
 thread_local! {
-    static HERE: RefCell<HashMap<Key, (Image, u64)>> = RefCell::default();
-    static ASKED: RefCell<HashSet<Key>> = RefCell::default();
-    static MISSING: RefCell<HashSet<String>> = RefCell::default();
-    static NOW: RefCell<u64> = const { RefCell::new(0) };
+    static ALL: RefCell<HashMap<(String, Size), Is>> = RefCell::default();
+    static CLOCK: RefCell<(u64, u64, u32)> = const { RefCell::new((0, 0, 0)) };
 }
 
-/// The picture if it is here. If not it is fetched, and `came` is called on the screen's thread.
-pub fn get(link: &str, size: Size, came: fn(&str)) -> Option<Image> {
+/// Once for every picture of the screen that is drawn.
+pub fn tick() {
+    CLOCK.with_borrow_mut(|clock| {
+        clock.0 += 1;
+        clock.2 = 0;
+    });
+}
+
+fn size_of(tex: &Tex) -> u64 {
+    u64::from(tex.w) * u64::from(tex.h) * 16 / 3
+}
+
+/// The picture if it is here, and how much of it there is yet (it fades in). If not it is fetched.
+pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
     if link.is_empty() {
         return None;
     }
-    let key = (link.to_owned(), size);
-    let now = NOW.with_borrow_mut(|now| {
-        *now += 1;
-        *now
-    });
-    let here = HERE.with_borrow_mut(|here| {
-        here.get_mut(&key).map(|(picture, used)| {
-            *used = now;
-            picture.clone()
-        })
-    });
-    if here.is_some() || !ASKED.with_borrow_mut(|asked| asked.insert(key.clone())) {
-        return here;
+    ALL.with_borrow_mut(|all| {
+        let key = (link.to_owned(), size);
+        let which = tvkit::hash(link) ^ size as usize;
+        let now = CLOCK.with_borrow(|clock| clock.0);
+        match all.get_mut(&key) {
+            Some(Is::Here(tex, used)) => {
+                *used = now;
+                return Some((tex.clone(), g.glide("picture", which, 1., 2.6)));
+            }
+            Some(Is::Asked | Is::Missing) => return None,
+            Some(Is::Came(..)) => {}
+            None => {
+                ask(key.clone());
+                all.insert(key, Is::Asked);
+                return None;
+            }
+        }
+        // A few at a time: each takes a moment to hand over.
+        if CLOCK.with_borrow_mut(|clock| {
+            clock.2 += 1;
+            clock.2 > if size == Size::Full { 1 } else { 3 }
+        }) {
+            g.moving = true;
+            return None;
+        }
+        let Some(Is::Came(w, h, bytes)) = all.remove(&key) else { return None };
+        let tex = Rc::new(g.upload(w, h, &bytes, true));
+        let sum = CLOCK.with_borrow_mut(|clock| {
+            clock.1 += size_of(&tex);
+            clock.1
+        });
+        if sum > MOST {
+            let mut old: Vec<_> = all
+                .iter()
+                .filter_map(|(key, is)| match is {
+                    Is::Here(tex, used) if used + 90 < now => Some((*used, size_of(tex), key.clone())),
+                    _ => None,
+                })
+                .collect();
+            old.sort_unstable_by_key(|one| one.0);
+            let mut over = sum - MOST * 3 / 4;
+            for (_, size, key) in old {
+                all.remove(&key);
+                CLOCK.with_borrow_mut(|clock| clock.1 -= size.min(clock.1));
+                over = over.saturating_sub(size);
+                if over == 0 {
+                    break;
+                }
+            }
+        }
+        g.put("picture", which, 0.);
+        g.moving = true;
+        all.insert(key, Is::Here(tex.clone(), now));
+        Some((tex, 0.))
+    })
+}
+
+/// It was asked for, and there is none.
+pub fn missing(link: &str, size: Size) -> bool {
+    link.is_empty() || ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Missing)))
+}
+
+/// Fetches it for later without showing it.
+pub fn soon(link: &str, size: Size) {
+    if link.is_empty() {
+        return;
     }
+    ALL.with_borrow_mut(|all| {
+        let key = (link.to_owned(), size);
+        if !all.contains_key(&key) {
+            ask(key.clone());
+            all.insert(key, Is::Asked);
+        }
+    });
+}
+
+fn ask(key: (String, Size)) {
     env::spawn(async move {
         static ROOM: OnceLock<Arc<Semaphore>> = OnceLock::new();
         let room = ROOM.get_or_init(|| Arc::new(Semaphore::new(6))).clone();
         let _place = room.acquire_owned().await;
-        let picture = fetch(&key.0, size).await;
-        let _ = slint::invoke_from_event_loop(move || {
-            let Some(picture) = picture else {
-                // (Not asked again this time.)
-                MISSING.with_borrow_mut(|missing| missing.insert(key.0.clone()));
-                return came(&key.0);
-            };
-            ASKED.with_borrow_mut(|asked| asked.remove(&key));
-            HERE.with_borrow_mut(|here| {
-                if here.len() >= KEPT {
-                    let mut ages: Vec<u64> = here.values().map(|(_, used)| *used).collect();
-                    ages.sort_unstable();
-                    let old = ages[KEPT / 4];
-                    here.retain(|_, (_, used)| *used > old);
-                }
-                here.insert(key.clone(), (Image::from_rgba8_kept(picture), now));
-            });
-            came(&key.0);
+        let came = fetch(&key.0, key.1).await;
+        tvkit::later(move |_: &mut Tv| {
+            ALL.with_borrow_mut(|all| all.insert(key, came.map_or(Is::Missing, |(w, h, bytes)| Is::Came(w, h, bytes))));
         });
     });
-    None
 }
 
-/// It was asked for, and there is none.
-pub fn missing(link: &str) -> bool {
-    MISSING.with_borrow(|missing| missing.contains(link))
-}
-
-async fn fetch(link: &str, size: Size) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+async fn fetch(link: &str, size: Size) -> Option<(u32, u32, Vec<u8>)> {
     let mut hash = DefaultHasher::new();
     link.hash(&mut hash);
     let file = env::home().join("pictures").join(format!("{:016x}", hash.finish()));
@@ -119,37 +173,37 @@ async fn fetch(link: &str, size: Size) -> Option<SharedPixelBuffer<Rgba8Pixel>> 
     made
 }
 
-fn prepare(bytes: &[u8], size: Size) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+fn prepare(bytes: &[u8], size: Size) -> Option<(u32, u32, Vec<u8>)> {
     use image::imageops::FilterType::Triangle;
     let picture = image::load_from_memory(bytes).ok()?;
     let (w, h) = size.fits();
     let mut picture = match size {
-        Size::Logo => picture.resize(w, h, Triangle),
+        Size::Logo => {
+            // The empty edges of a drawn title would push it out of line.
+            let whole = picture.into_rgba8();
+            let (mut l, mut t, mut r, mut b) = (whole.width(), whole.height(), 0, 0);
+            for (x, y, pixel) in whole.enumerate_pixels() {
+                if pixel.0[3] > 24 {
+                    (l, t, r, b) = (l.min(x), t.min(y), r.max(x + 1), b.max(y + 1));
+                }
+            }
+            if l >= r || t >= b {
+                return None;
+            }
+            image::DynamicImage::from(image::imageops::crop_imm(&whole, l, t, r - l, b - t).to_image()).resize(w, h, Triangle)
+        }
         _ => picture.resize_to_fill(w, h, Triangle),
     }
     .into_rgba8();
-    round(&mut picture, size.corner());
-    Some(SharedPixelBuffer::clone_from_slice(picture.as_raw(), picture.width(), picture.height()))
-}
-
-/// Apple's corners, not quarter circles: they start sooner and turn softly.
-fn round(picture: &mut image::RgbaImage, corner: f32) {
-    if corner <= 0. {
-        return;
-    }
-    let (w, h) = picture.dimensions();
-    let reach = corner * 1.45;
-    for y in 0..reach.ceil() as u32 {
-        for x in 0..reach.ceil() as u32 {
-            let (a, b) = (1. - (x as f32 + 0.5) / reach, 1. - (y as f32 + 0.5) / reach);
-            let far = (a.max(0.).powf(3.6) + b.max(0.).powf(3.6)).powf(1. / 3.6);
-            let there = ((1. - far) * reach + 0.5).clamp(0., 1.);
-            for (x, y) in [(x, y), (w - 1 - x, y), (x, h - 1 - y), (w - 1 - x, h - 1 - y)] {
-                let alpha = &mut picture.get_pixel_mut(x, y).0[3];
-                *alpha = (f32::from(*alpha) * there) as u8;
+    for pixel in picture.pixels_mut() {
+        let a = u16::from(pixel.0[3]);
+        if a < 255 {
+            for part in &mut pixel.0[..3] {
+                *part = (u16::from(*part) * a / 255) as u8;
             }
         }
     }
+    Some((picture.width(), picture.height(), picture.into_raw()))
 }
 
 /// Not more on the disk than this; the oldest go first.

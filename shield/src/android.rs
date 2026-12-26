@@ -1,50 +1,22 @@
 //! The way in on Android, and the way to `Tv.java`, where the player is.
 
 use crate::{app, player};
-use i_slint_backend_android_activity::{AndroidApp, AndroidPlatform};
-use jni::{
-    JNIEnv, JavaVM,
-    objects::{JByteBuffer, JObject, JString, JValue},
-    sys::jint,
+use tvkit::android::{
+    android_activity::AndroidApp,
+    jni::{
+        JNIEnv,
+        objects::{JByteBuffer, JObject, JString},
+        sys::jint,
+    },
 };
-use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 
 #[unsafe(no_mangle)]
-fn android_main(app: AndroidApp) {
-    android_logger::init_once(
-        android_logger::Config::default().with_max_level(log::LevelFilter::Info).with_tag("StremioTV"),
-    );
+fn android_main(android: AndroidApp) {
+    tvkit::android::begin(&android, "StremioTV");
     let _ = tracing::subscriber::set_global_default(ToLog);
-    std::panic::set_hook(Box::new(|info| log::error!("it fell over: {info}")));
-
-    let home = app.internal_data_path().expect("Android gives every app a place");
-    // SAFETY: both pointers are Android's own and live as long as the activity.
-    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) }.expect("there is a Java machine");
-    let activity = {
-        let env = vm.attach_current_thread_permanently().expect("this thread can talk to Java");
-        env.new_global_ref(unsafe { JObject::from_raw(app.activity_as_ptr().cast()) }).expect("the activity is there")
-    };
-    player::install(move |words| {
-        let told = vm.attach_current_thread_permanently().and_then(|mut env| {
-            let words = env.new_string(words)?;
-            env.call_method(&activity, "told", "(Ljava/lang/String;)V", &[JValue::Object(&words)])?;
-            env.delete_local_ref(words)
-        });
-        if let Err(error) = told {
-            log::error!("Java didn't hear that: {error}");
-        }
-    });
-    slint::platform::set_platform(Box::new(AndroidPlatform::new(app))).expect("nobody else set one");
-    match crate::run(home) {
-        Ok(ui) => {
-            if let Err(error) = ui.run() {
-                log::error!("the screen stopped: {error}");
-            }
-        }
-        Err(error) => log::error!("no screen: {error}"),
-    }
-    // Android keeps the program for the next time; what is static here is only made once.
-    std::process::exit(0);
+    player::install(|words| tvkit::android::tell(&words));
+    let home = android.internal_data_path().expect("Android gives every app a place");
+    tvkit::android::run(android, |_| crate::begin(home));
 }
 
 #[unsafe(no_mangle)]
@@ -56,7 +28,6 @@ extern "system" fn Java_io_github_skolebot_stremiotv_Tv_said(mut env: JNIEnv, _:
 
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_skolebot_stremiotv_Tv_frame(env: JNIEnv, _: JObject, pixels: JByteBuffer, w: jint, h: jint) {
-    let (w, h) = (w as u32, h as u32);
     let many = (w * h * 4) as usize;
     let (Ok(from), Ok(has)) = (env.get_direct_buffer_address(&pixels), env.get_direct_buffer_capacity(&pixels)) else { return };
     if has < many {
@@ -64,7 +35,7 @@ extern "system" fn Java_io_github_skolebot_stremiotv_Tv_frame(env: JNIEnv, _: JO
     }
     // SAFETY: Java filled at least `many` bytes and waits until this returns.
     let bytes = unsafe { std::slice::from_raw_parts(from, many) };
-    app::frame(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(bytes, w, h));
+    app::frame(w as u32, h as u32, bytes.to_vec());
 }
 
 /// What the app says about itself, in Android's log.
