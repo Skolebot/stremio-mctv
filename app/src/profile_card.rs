@@ -1,5 +1,4 @@
-//! A profile's picture as a card: Apple's rounded square, whose lower end melts like glass under the name,
-//! and the colours it throws on what's around it.
+//! A profile's picture, cut out in Apple's rounded square, and the colours it throws on what's around it.
 
 /// Points across. (It's shown at half of it on most screens.)
 pub const SIDE: usize = 600;
@@ -82,10 +81,6 @@ fn ease(from: f32, to: f32, at: f32) -> f32 {
     t * t * (3. - 2. * t)
 }
 
-fn mix(a: Point, b: Point, t: f32) -> Point {
-    std::array::from_fn(|i| a[i] * (1. - t) + b[i] * t)
-}
-
 /// How far a place is outside Apple's rounded square (below 0: inside), in parts of its side.
 fn outside(x: f32, y: f32) -> f32 {
     // (A superellipse in each corner: the straight edge goes over into it without a kink.)
@@ -112,8 +107,6 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
         }
     }
     let sharp = Sheet { side, points };
-    let some = sharp.smaller(side.min(200)).soft(2);
-    let much = sharp.smaller(side.min(100)).soft(4);
 
     let mut card = Vec::with_capacity(SIDE * SIDE * 4);
     let step = 1. / SIDE as f32;
@@ -126,28 +119,10 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
                 card.extend([0; 4]);
                 continue;
             }
-            // Glass from here down. Its rim bends what is behind it: the nearer the edge, the further in it looks.
-            let glass = ease(0.60, 0.86, y);
-            let depth = -far;
-            let rim = (1. - depth / 0.17).clamp(0., 1.);
-            let bend = (1. - (1. - rim * rim).max(0.).sqrt()) * 0.42 * glass;
-            let e = 0.004;
-            let (nx, ny) = (outside(x + e, y) - outside(x - e, y), outside(x, y + e) - outside(x, y - e));
-            let long = (nx * nx + ny * ny).sqrt().max(1e-6);
-            // A slow wave besides, so that it looks poured and not cut.
-            let wave = ((x * 9.).sin() * 0.012 + (x * 17. + 1.3).sin() * 0.007) * glass;
-            let (sx, sy) = (x - nx / long * bend, y - ny / long * bend - 0.05 * glass * glass + wave);
-            let mut point = sharp.at(sx, sy);
-            if glass > 0. {
-                let blur = ease(0.62, 0.97, y);
-                point = mix(point, some.at(sx, sy), (blur * 1.6).min(1.));
-                point = mix(point, much.at(sx, sy), (blur * 2. - 1.).max(0.) * 0.5);
-            }
-            // Darker under the words, and a line of light along the rim.
-            let shade = 1. - 0.34 * ease(0.52, 0.80, y) * (1. - 0.35 * ease(0.90, 1.0, y));
-            let light = (1. - depth / 0.007).clamp(0., 1.) * (0.10 + 0.32 * ease(0.55, 1., y));
+            let point = sharp.at(x, y);
+            // A line of light along the rim, brighter at the top and the bottom.
+            let light = (1. + far / 0.008).clamp(0., 1.) * (0.10 + 0.22 * (2. * y - 1.).abs().powi(2));
             for value in &point[..3] {
-                let value = value * shade;
                 card.push(((value + (1. - value) * light) * 255.) as u8);
             }
             card.push((there * 255.) as u8);

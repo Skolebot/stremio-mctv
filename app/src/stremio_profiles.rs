@@ -11,7 +11,7 @@ use credential_store::{CredentialError, CredentialRef, CredentialStore, SecretKi
 use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
+use slint::{ComponentHandle, Model, Rgba8Pixel, SharedPixelBuffer};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex, MutexGuard, OnceLock},
@@ -71,6 +71,12 @@ impl Looks {
         let pixels = |bytes: &[u8], side: usize| Pixels::clone_from_slice(bytes, side as u32, side as u32);
         Self { card: pixels(&made.card, profile_card::SIDE), glow: pixels(&made.glow, profile_card::GLOW), plain }
     }
+}
+
+/// For whoever has no picture: the same shape, in grey.
+fn blank() -> &'static Looks {
+    static BLANK: std::sync::OnceLock<Looks> = std::sync::OnceLock::new();
+    BLANK.get_or_init(|| Looks::of(Pixels::clone_from_slice(&[0x6c, 0x71, 0x7d, 255], 1, 1)))
 }
 
 /// What is known of the account, kept for the next start.
@@ -323,7 +329,7 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
                 name: person.name.as_str().into(),
                 letter: person.name.chars().take(1).flat_map(char::to_uppercase).collect::<String>().into(),
                 picture: image(looks(picture_link(person)).map(|looks| &looks.plain)),
-                card: image(looks(picture_link(person)).map(|looks| &looks.card)),
+                card: image(Some(&looks(picture_link(person)).unwrap_or(blank()).card)),
                 glow: image(looks(picture_link(person)).map(|looks| &looks.glow)),
                 avatar: person.avatar.filter(|_| person.gravatar.is_none()).unwrap_or(-1),
                 has_pin: person.has_pin,
@@ -343,7 +349,15 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
         ui.set_stremio_profiles_editable(is_main);
         ui.set_stremio_profiles_room(is_main && account.profiles.len().max(1) < account.room);
         ui.set_stremio_profiles_switchable(signed_in && account.several() && (is_main || main_known));
-        ui.set_stremio_profiles(slint::ModelRc::new(slint::VecModel::from(people)));
+        // (The same people again: they stay where they are, also one who is just on the way to the sidebar.)
+        let there = ui.get_stremio_profiles();
+        if there.row_count() == people.len() && there.iter().zip(&people).all(|(old, new)| old.id == new.id) {
+            for (place, person) in people.into_iter().enumerate() {
+                there.set_row_data(place, person);
+            }
+        } else {
+            ui.set_stremio_profiles(slint::ModelRc::new(slint::VecModel::from(people)));
+        }
         let pictures: Vec<slint::Image> = (0..PICTURES as i32).map(|number| image(looks(stremio_picture(number)).map(|looks| &looks.plain))).collect();
         ui.set_stremio_pictures(slint::ModelRc::new(slint::VecModel::from(pictures)));
     });
@@ -644,7 +658,9 @@ pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, 
                     state().gate = false;
                 }
                 on_screen(&ui, move |ui| {
-                    ui.set_stremio_picker_busy(false);
+                    if result.is_err() {
+                        ui.set_stremio_picker_busy(false);
+                    }
                     match result {
                         Ok(another) => {
                             if another {
@@ -654,8 +670,15 @@ pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, 
                                 crate::sync_tab_from_model(Tab::Board, &runtime_there, &ui, &ui.as_weak(), &navigation);
                                 crate::callbacks::trigger_initial_load(&runtime_there);
                             }
-                            ui.set_stremio_picker_gate(false);
-                            ui.set_show_stremio_picker(false);
+                            // (A moment later: what Home has just been given would eat the start of the way there.)
+                            let ui = ui.as_weak();
+                            slint::Timer::single_shot(Duration::from_millis(50), move || {
+                                if let Some(ui) = ui.upgrade() {
+                                    ui.set_stremio_picker_busy(false);
+                                    ui.set_stremio_picker_gate(false);
+                                    ui.set_show_stremio_picker(false);
+                                }
+                            });
                         }
                         Err(why) => ui.set_stremio_picker_error(why.into()),
                     }
