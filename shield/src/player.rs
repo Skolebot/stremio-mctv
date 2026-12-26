@@ -15,8 +15,9 @@ pub enum Order {
     Audio { id: String },
     /// An empty one: none.
     Text { id: String },
-    /// Small copies of the film's picture, for the glass over it.
-    Frames { on: bool },
+    /// The buttons came or went: the film's own subtitles make room. `on`: small copies of the
+    /// film's picture are wanted, for the glass over it.
+    Frames { on: bool, out: bool },
     Stop,
     /// Back to the television's own home.
     Leave,

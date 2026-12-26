@@ -157,7 +157,12 @@ public class Tv extends GameActivity implements Player.Listener {
         String what = order.getString("do");
         if (what.equals("load")) { load(order); return; }
         if (what.equals("leave")) { moveTaskToBack(true); return; }
-        if (what.equals("frames")) { frames = order.getBoolean("on"); copy(); return; }
+        if (what.equals("frames")) {
+            frames = order.getBoolean("on");
+            words.animate().translationY(order.getBoolean("out") ? -0.17f * words.getHeight() : 0).setDuration(260).start();
+            copy();
+            return;
+        }
         if (player == null) return;
         switch (what) {
             case "play" -> player.play();
@@ -222,6 +227,7 @@ public class Tv extends GameActivity implements Player.Listener {
             player = null;
         }
         words.setCues(null);
+        words.setTranslationY(0);
         stage.setVisibility(View.INVISIBLE);
     }
 

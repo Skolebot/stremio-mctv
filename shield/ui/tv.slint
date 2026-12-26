@@ -189,7 +189,7 @@ export component TvWindow inherits Window {
                             if !card.here || line.wide: Rectangle {
                                 border-radius: 12px * lift;
                                 background: card.here ? @linear-gradient(180deg, #00000000 45%, #000000b0 100%) : transparent;
-                                Words { x: 12px * lift; y: parent.height - self.height - (card.progress > 0 ? 17px : 10px) * lift; width: parent.width - 24px * lift; text: card.title; font-size: 14px * lift; font-weight: 700; wrap: word-wrap; max-height: 35px * lift; }
+                                Words { x: 12px * lift; height: 36px * lift; y: parent.height - self.height - (card.progress > 0 ? 16px : 10px) * lift; width: parent.width - 24px * lift; text: card.title; font-size: 14px * lift; font-weight: 700; wrap: word-wrap; vertical-alignment: bottom; }
                             }
                             // light on the upper edge, and falling on it
                             if on: Rectangle { border-radius: 12px * lift; border-width: 1px; border-color: #ffffff50; background: @linear-gradient(165deg, #ffffff38 0%, #ffffff00 42%); }

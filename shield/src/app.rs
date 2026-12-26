@@ -1548,7 +1548,7 @@ impl App {
         let ui = self.ui();
         if ui.get_buttons_out() != self.shown {
             ui.set_buttons_out(self.shown);
-            player::tell(Order::Frames { on: self.shown && self.set.glass });
+            player::tell(Order::Frames { on: self.shown && self.set.glass, out: self.shown });
         }
         ui.set_playing(!self.paused);
         ui.set_waiting(self.waiting);
