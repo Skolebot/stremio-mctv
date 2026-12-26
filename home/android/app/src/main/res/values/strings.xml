@@ -1,0 +1,3 @@
+<resources>
+    <string name="button">Opens this home screen with the Home button. Press twice for the open apps, hold for Control Center. It also lets Control Center put the TV to sleep, and takes a small picture of an app when you leave it, for the open apps. The pictures stay in memory on this TV. It reads nothing you type or watch.</string>
+</resources>

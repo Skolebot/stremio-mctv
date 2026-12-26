@@ -21,6 +21,19 @@ pub enum Order {
     Stop,
     /// Back to the television's own home.
     Leave,
+    /// What is being watched, for Android's own list: home screens show it.
+    Going { all: Vec<Going> },
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Going {
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    pub sub: String,
+    pub picture: String,
+    pub at: u64,
+    pub len: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -43,6 +56,8 @@ pub enum Said {
     Ended,
     Failed { why: String },
     Key { name: String },
+    /// One of those was chosen on the home screen.
+    Open { kind: String, id: String },
     /// The app was left: nothing plays unseen.
     Away,
 }

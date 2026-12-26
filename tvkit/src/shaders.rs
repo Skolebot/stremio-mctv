@@ -38,7 +38,12 @@ void main() {{
     float d = sd(p, box.zw, r);
     float a = clamp(.5 - d / max(fwidth(d), .0001), 0., 1.);
     if (a <= 0.) discard;
-    vec4 t = texture(tex, part.xy + uv * part.zw, blur);
+    vec2 at = part.xy + uv * part.zw; vec4 t;
+    if (blur > 0.) {{
+        // Far out of focus: a tiny copy, looked at four times so that its points don't show.
+        vec2 e = .5 * exp2(blur) / vec2(textureSize(tex, 0));
+        t = .25 * (textureLod(tex, at + e, blur) + textureLod(tex, at - e, blur) + textureLod(tex, at + vec2(e.x, -e.y), blur) + textureLod(tex, at + vec2(-e.x, e.y), blur));
+    }} else t = texture(tex, at);
     vec3 c = t.rgb * tint.rgb;
     c *= 1. - dim * smoothstep(.35, 1., uv.y);
     // Light from above that wanders with the tilt, and a bright edge.

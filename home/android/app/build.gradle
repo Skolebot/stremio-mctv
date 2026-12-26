@@ -1,0 +1,26 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "io.github.skolebot.tvhome"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.skolebot.tvhome"
+        minSdk 28
+        targetSdk 34
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName "0.1.0"
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    signingConfigs {
+        // Public, like Android's own debug key: it only lets a new version go over the old one.
+        home { storeFile file("home.jks"); storePassword "stremiotv"; keyAlias "tv"; keyPassword "stremiotv" }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.home } }
+    packagingOptions { jniLibs { useLegacyPackaging true } }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "androidx.games:games-activity:4.4.0"
+}

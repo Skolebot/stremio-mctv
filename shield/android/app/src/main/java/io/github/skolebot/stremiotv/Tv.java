@@ -1,10 +1,13 @@
 package io.github.skolebot.stremiotv;
 
+import android.content.ContentValues;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -89,6 +92,7 @@ public class Tv extends GameActivity implements Player.Listener {
         whole = Bitmap.createBitmap(SMALL_W, SMALL_H, Bitmap.Config.ARGB_8888);
         pixels = ByteBuffer.allocateDirect(SMALL_W * SMALL_H * 4).order(ByteOrder.nativeOrder());
         full();
+        wanted(getIntent());
     }
 
     @Override
@@ -156,6 +160,7 @@ public class Tv extends GameActivity implements Player.Listener {
     private void follow(JSONObject order) throws JSONException {
         String what = order.getString("do");
         if (what.equals("load")) { load(order); return; }
+        if (what.equals("going")) { copier.post(() -> going(order.optJSONArray("all"))); return; }
         if (what.equals("leave")) { moveTaskToBack(true); return; }
         if (what.equals("frames")) {
             frames = order.getBoolean("on");
@@ -173,6 +178,46 @@ public class Tv extends GameActivity implements Player.Listener {
             case "text" -> choose(C.TRACK_TYPE_TEXT, order.getString("id"));
             case "stop" -> stop();
         }
+    }
+
+    /** Android's list of what is being watched, which home screens show. Only this app's own rows are touched. */
+    private void going(JSONArray all) {
+        Uri list = Uri.parse("content://android.media.tv/watch_next_program");
+        try {
+            getContentResolver().delete(list, null, null);
+            for (int i = 0; all != null && i < all.length(); i++) {
+                JSONObject one = all.getJSONObject(i);
+                boolean film = one.getString("kind").equals("movie");
+                Intent open = new Intent(Intent.ACTION_VIEW).setClass(this, Tv.class)
+                        .putExtra("kind", one.getString("kind")).putExtra("id", one.getString("id"));
+                ContentValues row = new ContentValues();
+                row.put("type", film ? 0 : 3);
+                row.put("watch_next_type", 0);
+                row.put("last_engagement_time_utc_millis", System.currentTimeMillis() - i * 1000L);
+                row.put("title", one.getString("name"));
+                row.put("short_description", one.getString("sub"));
+                row.put("poster_art_uri", one.getString("picture"));
+                row.put("intent_uri", open.toUri(Intent.URI_INTENT_SCHEME));
+                row.put("last_playback_position_millis", one.getInt("at"));
+                row.put("duration_millis", one.getInt("len"));
+                row.put("internal_provider_id", one.getString("id"));
+                getContentResolver().insert(list, row);
+            }
+        } catch (Exception e) {
+            // (Not every Android has that list.)
+            Log.i(TAG, "what is being watched isn't listed: " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void wanted(Intent intent) {
+        String kind = intent.getStringExtra("kind"), id = intent.getStringExtra("id");
+        if (kind != null && id != null) here.postDelayed(() -> say("open", "kind", kind, "id", id), 300);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        wanted(intent);
     }
 
     private void load(JSONObject order) throws JSONException {

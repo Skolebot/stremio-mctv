@@ -255,6 +255,8 @@ pub struct Tv {
     /// The newest small copy of the film's picture.
     pub copy: Option<(u32, u32, Vec<u8>)>,
     pub square_tex: Option<Tex>,
+    told_going: Vec<player::Going>,
+    wanted: Option<(String, String)>,
 }
 
 /// From any thread, on the screen's.
@@ -408,6 +410,8 @@ impl Tv {
             note: String::new(),
             copy: None,
             square_tex: None,
+            told_going: vec![],
+            wanted: None,
         }
     }
 
@@ -421,6 +425,37 @@ impl Tv {
         } else {
             self.sign_in();
         }
+        self.tell_going();
+        if let Some((kind, id)) = self.wanted.take() {
+            self.open_wanted(kind, id);
+        }
+    }
+
+    /// Android keeps a list of what is being watched, and home screens show it.
+    fn tell_going(&mut self) {
+        let all: Vec<player::Going> = core::read(|tv| {
+            let of = |item: &LibraryItem| {
+                let shown = going_on(item);
+                let picture = if shown.back.is_empty() { shown.other } else { shown.back };
+                player::Going { kind: item.r#type.clone(), id: item.id.clone(), name: item.name.clone(), sub: shown.sub, picture, at: item.state.time_offset, len: item.state.duration }
+            };
+            tv.going_on.items.iter().take(10).map(|item| of(&item.library_item)).collect()
+        })
+        .unwrap_or_default();
+        if all != self.told_going {
+            self.told_going.clone_from(&all);
+            player::tell(Order::Going { all });
+        }
+    }
+
+    /// Chosen on the home screen: it goes on at once.
+    fn open_wanted(&mut self, kind: String, id: String) {
+        let item = core::read(|tv| tv.ctx.library.items.get(&id).map(going_on)).flatten().unwrap_or_else(|| Item { kind, id: id.clone(), back: hub(&id, "background"), logo: hub(&id, "logo"), ..Item::default() });
+        if self.page == Page::Playing {
+            self.stop();
+        }
+        self.side = None;
+        self.open(&item, self.set.best);
     }
 
     pub fn say(&mut self, words: &str) {
@@ -480,6 +515,9 @@ impl Tv {
                 self.say("You're signed in");
             }
             self.was_signed_in = signed_in;
+        }
+        if self.page != Page::Playing && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {
+            self.tell_going();
         }
         if fields.contains(&Field::Link) && self.page == Page::SignIn {
             self.link();
@@ -1465,6 +1503,14 @@ impl Tv {
         if let Said::Key { name } = &said {
             return self.media_key(name);
         }
+        if let Said::Open { kind, id } = said {
+            if core::started() && !self.addons.is_empty() {
+                self.open_wanted(kind, id);
+            } else {
+                self.wanted = Some((kind, id));
+            }
+            return;
+        }
         if self.page != Page::Playing {
             return;
         }
@@ -1533,7 +1579,7 @@ impl Tv {
                     self.pause(true);
                 }
             }
-            Said::Key { .. } => {}
+            Said::Key { .. } | Said::Open { .. } => {}
         }
     }
 
