@@ -32,5 +32,5 @@ for s in STEPS.strip().splitlines():
         print('>', s, flush=True)
         try: do(s.strip())
         except Exception as e: print('!!', e)
-print('=== log'); print(sh('logcat -d -v time -s StremioTV:* AndroidRuntime:* DEBUG:* libc:F ExoPlayerImpl:* MediaCodec:E | tail -150'))
+print('=== log'); print(sh('logcat -d -v time -s StremioTV:* AndroidRuntime:E DEBUG:* libc:F ExoPlayerImpl:* MediaCodec:E | tail -150'))
 print('=== frames'); print(sh(f'dumpsys gfxinfo {APP} | head -20; dumpsys meminfo {APP} | grep -E "TOTAL|Graphics|Native Heap" | head -5; top -b -n 1 | head -12'))
