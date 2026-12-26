@@ -32,6 +32,10 @@ pub struct AppConfig {
     pub active_shader_preset: u8,
     /// Light beside the film where the screen is black: 0 off, 1 soft, 2 bright.
     pub ambient_light: u8,
+    /// New versions are looked for, fetched and put in without asking.
+    pub auto_update: bool,
+    /// The window's buttons are at the top left.
+    pub buttons_left: bool,
     #[serde(alias = "thumbfast_enabled")]
     pub thumbnail_previews_enabled: bool,
     pub hover_trailer_previews_enabled: bool,
@@ -167,6 +171,8 @@ impl Default for AppConfig {
             shaders_enabled: true,
             active_shader_preset: 0,
             ambient_light: 1,
+            auto_update: true,
+            buttons_left: false,
             thumbnail_previews_enabled: true,
             hover_trailer_previews_enabled: true,
             hover_trailer_preview_delay_ms: DEFAULT_HOVER_PREVIEW_DELAY_MS,

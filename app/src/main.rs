@@ -131,6 +131,9 @@ async fn run_application() -> anyhow::Result<()> {
 
     let profile = performance::ProfileConfig::from_args(std::env::args());
 
+    if updater::being_replaced() {
+        return Ok(());
+    }
     let primary_instance = match single_instance::acquire(std::env::args_os()).await? {
         single_instance::InstanceStartup::Primary(instance) => instance,
         single_instance::InstanceStartup::Forwarded => return Ok(()),
@@ -254,6 +257,7 @@ async fn run_app(
                 None
             }
         };
+        updater::setup_unseen(&startup_ui, &installer_request);
         let updater = updater::setup(&startup_ui, tray.as_ref(), installer_request);
         let failure_ui = startup_ui.as_weak();
         let result = finish_startup(

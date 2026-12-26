@@ -205,7 +205,6 @@ export component MainWindow inherits Window {
     callback hotkey-reset();
     in-out property <bool> shortcuts-modal-open: false;
     in-out property <bool> gamepad-modal-open: false;
-    in-out property <bool> updater-banner-dismissed: false;
     in-out property <bool> event-modal-open: false;
     in-out property <string> event-modal-id: "";
     in-out property <string> event-modal-title: "";
@@ -910,8 +909,13 @@ export component MainWindow inherits Window {
     in-out property <string> settings-shell-version: "";
     in-out property <int> settings-update-state: 0;
     in-out property <string> settings-update-version: "";
-    in-out property <int> settings-update-action-kind: 0;
-    in-out property <bool> settings-update-action-enabled: true;
+    // How much of a new version is here, 0 to 1.
+    in-out property <float> update-part;
+    in-out property <bool> settings-auto-update: true;
+    callback settings-change-auto-update(bool);
+    callback update-install-unseen();
+    in-out property <bool> settings-buttons-left <=> Tv.lights-left;
+    callback settings-change-buttons-left(bool);
     in-out property <bool> update-dialog-open: false;
     in-out property <bool> onboarding-dialog-open: false;
     in-out property <styled-text> onboarding-changelog-text;
@@ -1412,45 +1416,6 @@ export component MainWindow inherits Window {
             spacing: 0;
             padding: 0;
 
-            if (root.settings-update-state == 2 && !root.updater-banner-dismissed) : Rectangle {
-                height: 4 * root.ui-unit;
-                background: Theme.accent;
-                z: 90;
-
-                HorizontalLayout {
-                    padding-left: root.ui-unit;
-                    padding-right: root.ui-unit;
-                    spacing: root.ui-unit;
-                    alignment: center;
-
-                    Rectangle { horizontal-stretch: 1; background: transparent; }
-                    Text {
-                        text: @tr("UPDATER_TITLE" => "A New Version of Stremio TV Is Available");
-                        color: Theme.background;
-                        font-size: root.ui-unit;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    PillButton {
-                        height: 2.5 * root.ui-unit;
-                        unit: root.ui-unit;
-                        label: @tr("UPDATER_INSTALL_BUTTON" => "Install");
-                        surface-color: Theme.text-primary;
-                        accent-color: Theme.background;
-                        clicked => { root.update-install(); }
-                    }
-                    Rectangle { horizontal-stretch: 1; background: transparent; }
-                    IconAction {
-                        width: 3 * root.ui-unit;
-                        height: 3 * root.ui-unit;
-                        unit: root.ui-unit;
-                        icon-source: @image-url("assets/images/icons/close.svg");
-                        accessible-name: @tr("BUTTON_CLOSE" => "Close");
-                        clicked => { root.updater-banner-dismissed = true; }
-                    }
-                }
-            }
-
             // Lower Content Area (Sidebar on left, main content page on right)
             HorizontalLayout {
                 spacing: 0;
@@ -1467,6 +1432,11 @@ export component MainWindow inherits Window {
                     initial: avatar-letter;
                     query <=> root.search-query;
                     find: root.finds;
+                    update-state: root.settings-update-state;
+                    update-version: root.settings-update-version;
+                    update-part: root.update-part;
+                    update-shown => { root.settings-update-action(); }
+                    update-now => { root.update-install(); }
                     change-tab(tab) => {
                         if (tab == 4) {
                             root.settings-active-category = 0;
@@ -1846,8 +1816,11 @@ export component MainWindow inherits Window {
                         shell-version: settings-shell-version;
                         update-state: settings-update-state;
                         update-version: settings-update-version;
-                        update-action-kind: settings-update-action-kind;
-                        update-action-enabled: settings-update-action-enabled;
+                        update-part: root.update-part;
+                        auto-update: root.settings-auto-update;
+                        change-auto-update(on) => { root.settings-change-auto-update(on); }
+                        buttons-left: root.settings-buttons-left;
+                        change-buttons-left(left) => { root.settings-change-buttons-left(left); }
 
                         streaming-seeding: settings-streaming-seeding;
                         streaming-dht: settings-streaming-dht;
@@ -2557,10 +2530,10 @@ export component MainWindow inherits Window {
             double-clicked => { root.window-zoom(); }
         }
 
-        // Pages with the sidebar have the window's buttons on their own, at the top right.
+        // Pages with the sidebar have the window's buttons on their own, at the top.
         if (root.title-strip == 0px && !root.is-fullscreen && !root.player-pip-active
             && !root.effective-show-player) : Lights {
-            x: parent.width - self.width - 22 * self.u;
+            x: Tv.lights-left ? 22 * self.u : parent.width - self.width - 22 * self.u;
             y: 24 * self.u;
             z: 2000;
             u: root.ui-unit / 14;
@@ -2886,9 +2859,9 @@ export component MainWindow inherits Window {
             z: 2000;
             unit: root.ui-unit;
             open: root.update-dialog-open;
-            title: @tr("UPDATER_TITLE" => "A New Version of Stremio TV Is Available");
+            title: @tr("What's new in Stremio TV {}", root.update-dialog-version);
             dialog-width: 42 * root.ui-unit;
-            dialog-height: 34 * root.ui-unit;
+            dialog-height: 26 * root.ui-unit;
             actions: [
                 {
                     id: "later",
@@ -2903,7 +2876,7 @@ export component MainWindow inherits Window {
                     label: root.update-installing
                         ? @tr("Updating…")
                         : (root.update-dialog-can-install
-                            ? @tr("UPDATER_INSTALL_BUTTON" => "Install Now")
+                            ? (root.settings-update-state == 6 ? @tr("Restart to Update") : @tr("Update Now"))
                             : @tr("View on GitHub")),
                     icon: @image-url("assets/images/icons/download.svg"),
                     has-icon: true,
@@ -2929,39 +2902,29 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 spacing: root.ui-unit;
 
-                Text {
-                    text: @tr("Stremio TV {} is ready to install", root.update-dialog-version);
-                    color: Theme.text-primary;
-                    font-size: 1.15 * root.ui-unit;
-                    font-weight: 700;
-                    wrap: word-wrap;
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.overlay;
-                }
-
                 ScrollView {
                     vertical-stretch: 1;
                     viewport-width: self.width;
+                    viewport-height: max(news.preferred-height, self.visible-height);
                     horizontal-scrollbar-policy: always-off;
                     mouse-drag-pan-enabled: true;
 
-                    StyledText {
+                    news := StyledText {
+                        y: 0;
                         width: parent.width;
+                        height: self.preferred-height;
                         text: root.update-dialog-notes;
                         default-color: Theme.text-primary;
-                        default-font-size: 0.9 * root.ui-unit;
+                        default-font-size: 0.95 * root.ui-unit;
                     }
                 }
 
                 if (root.update-dialog-status-state != 0) : Text {
                     text: root.update-dialog-status-state == 1
-                        ? @tr("Downloading Stremio TV {}…", root.update-dialog-version)
+                        ? @tr("Downloading… {} %. It restarts by itself when it's done.", floor(root.update-part * 100))
                         : (root.update-dialog-status-state == 2
                             ? @tr("Could not open the GitHub release page.")
-                            : @tr("The update could not be downloaded or launched."));
+                            : @tr("The update couldn't be downloaded. Try again in a while."));
                     color: root.update-installing ? Theme.accent : Theme.danger;
                     font-size: 0.85 * root.ui-unit;
                     font-weight: 600;

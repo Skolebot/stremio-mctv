@@ -223,8 +223,12 @@ export component SettingsPage inherits Page {
     in property <string> shell-version: "";
     in property <int> update-state: 0;
     in property <string> update-version: "";
-    in property <int> update-action-kind: 0;
-    in property <bool> update-action-enabled: true;
+    in property <float> update-part;
+    in property <bool> auto-update: true;
+    callback change-auto-update(bool);
+    in property <bool> buttons-left;
+    callback change-buttons-left(bool);
+    private property <bool> buttons-open;
     in-out property <bool> streaming-seeding: false;
     in-out property <bool> streaming-dht: true;
     in-out property <bool> streaming-pex: true;
@@ -573,27 +577,30 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Application updates") + " · v" + root.application-version;
-                        description: root.update-state == 1
-                            ? @tr("Looking for updates…")
-                            : (root.update-state == 2
-                                ? @tr("Version {} is available.", root.update-version)
-                                : (root.update-state == 3
-                                    ? @tr("You are up to date (v{}).", root.update-version)
-                                    : (root.update-state == 4
-                                        ? @tr("Update check failed. Try again.")
-                                        : @tr("Current version: v{}", root.update-version))));
+                        description: root.update-state == 1 ? @tr("Looking for updates…")
+                            : root.update-state == 2 ? @tr("Version {} is available.", root.update-version)
+                            : root.update-state == 3 ? @tr("You have the newest version.")
+                            : root.update-state == 4 ? @tr("GitHub couldn't be reached. Try again.")
+                            : root.update-state == 5 ? @tr("Downloading version {}: {} %", root.update-version, floor(root.update-part * 100))
+                            : root.update-state == 6 ? @tr("Version {} is ready. It goes in when you close the app.", root.update-version)
+                            : "";
                         PillButton {
                             width: 16 * root.unit;
                             unit: root.unit;
-                            label: root.update-action-kind == 1
-                                ? @tr("Checking…")
-                                : (root.update-action-kind == 2
-                                    ? @tr("View Update")
-                                    : (root.update-action-kind == 3 ? @tr("Check Again") : @tr("Check Now")));
+                            label: root.update-state == 1 ? @tr("Checking…")
+                                : root.update-state == 2 || root.update-state >= 5 ? @tr("What's New")
+                                : @tr("Check Now");
                             outlined: true;
-                            enabled: root.update-action-enabled;
+                            enabled: root.update-state != 1;
                             clicked => { root.update-action(); }
                         }
+                    }
+
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Update automatically");
+                        description: @tr("Asks GitHub for a new version when the app starts and every six hours.");
+                        ToggleSwitch { unit: root.unit; checked: root.auto-update; toggled => { root.change-auto-update(self.on); } }
                     }
 
                     SettingsOption {
@@ -746,6 +753,23 @@ export component SettingsPage inherits Page {
                                 root.interface-language-open = false;
                                 root.interface-language = value;
                                 root.change-interface-language(value);
+                            }
+                        }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Window buttons");
+                        SelectField {
+                            width: 16 * root.unit;
+                            unit: root.unit;
+                            field-width: 16 * root.unit;
+                            value: root.buttons-left ? @tr("Left") : @tr("Right");
+                            options: [@tr("Left"), @tr("Right")];
+                            open: root.buttons-open;
+                            toggle => { root.buttons-open = !root.buttons-open; }
+                            selected(value) => {
+                                root.buttons-open = false;
+                                root.change-buttons-left(value == @tr("Left"));
                             }
                         }
                     }

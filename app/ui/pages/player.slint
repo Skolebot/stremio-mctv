@@ -909,7 +909,7 @@ export component PlayerPage inherits Rectangle {
         }
 
         RoundButton {
-            x: (22 * Tv.p);
+            x: (root.fullscreen ? 22 : Tv.free-left) * Tv.p;
             y: (15 * Tv.p);
             width: (32 * Tv.p);
             height: (32 * Tv.p);
@@ -920,7 +920,7 @@ export component PlayerPage inherits Rectangle {
         }
 
         Capsule {
-            x: (64 * Tv.p);
+            x: (root.fullscreen ? 64 : Tv.free-left + 42) * Tv.p;
             y: (15 * Tv.p);
             width: (102 * Tv.p);
             height: (32 * Tv.p);
@@ -951,7 +951,7 @@ export component PlayerPage inherits Rectangle {
 
         // Sound, at the top right, beside the window's buttons.
         Capsule {
-            x: parent.width - self.width - (root.fullscreen ? 22 * Tv.p : 104 * Tv.p);
+            x: parent.width - self.width - (root.fullscreen || Tv.lights-left ? 22 : 104) * Tv.p;
             y: (15 * Tv.p);
             width: (150 * Tv.p);
             height: (32 * Tv.p);

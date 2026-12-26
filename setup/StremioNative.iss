@@ -27,6 +27,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ; Older clients launch Setup before their shutdown has completed. Restart Manager
 ; still requests a graceful close first; force is the fallback for a stuck client.
 CloseApplications=force
+; While it is at work, the app that is opened waits for it (updater.rs).
+SetupMutex=StremioTVSetup
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -67,4 +69,15 @@ Name: "{userstartup}\Stremio TV"; Filename: "{app}\{#AppExeName}"; Parameters: "
 
 ; Links (stremio://, magnet:) stay with the Stremio that has them.
 [Run]
-Filename: "{app}\{#AppExeName}"; Description: "Launch Stremio TV"; WorkingDir: "{app}"; Flags: nowait postinstall
+Filename: "{app}\{#AppExeName}"; Parameters: "--after-setup {param:startargs|}"; Description: "Launch Stremio TV"; WorkingDir: "{app}"; Flags: nowait postinstall; Check: OpenAfterwards
+
+[Code]
+// The app was closed before it was updated: then it stays closed, unless somebody opened it meanwhile.
+function OpenAfterwards: Boolean;
+var
+  Wish: String;
+begin
+  Wish := ExpandConstant('{param:reopenfile|}');
+  Result := (Wish = '') or FileExists(Wish);
+  if Wish <> '' then DeleteFile(Wish);
+end;

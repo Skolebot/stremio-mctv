@@ -24,6 +24,10 @@ export struct FeaturedItem {
 export global Tv {
     // One of a Mac's points: a pixel, or more on a big screen (`ui-unit` in app.slint).
     in-out property <length> p: 1px;
+    // The window's buttons are at the top left, not right. Pages keep this much free beside them.
+    in-out property <bool> lights-left;
+    out property <float> free-left: root.lights-left ? 104 : 22;
+    out property <float> free-right: root.lights-left ? 26 : 104;
     in-out property <string> font: "SF Pro Display";
     in-out property <string> text-font: "SF Pro Text";
     // Liquid Glass, the dock's own. The renderer knows it by the angle; the
@@ -110,7 +114,7 @@ export component Lights inherits Rectangle {
     height: 14 * u;
     around := TouchArea { x: -4 * u; y: -4 * u; width: parent.width + 8 * u; height: parent.height + 8 * u; }
     green := Light {
-        x: 0; u: root.u; lit: root.lit; name: @tr("Zoom");
+        x: Tv.lights-left ? 46 * u : 0; u: root.u; lit: root.lit; name: @tr("Zoom");
         tone: #62cd31; below: #93dc7d; rim: #0b4604;
         filled: "M 4.1 5.9 L 4.1 9.9 L 8.1 9.9 Z M 5.9 4.1 L 9.9 4.1 L 9.9 8.1 Z";
         clicked => { root.zoom(); }
@@ -122,7 +126,8 @@ export component Lights inherits Rectangle {
         clicked => { root.minimize(); }
     }
     red := Light {
-        x: 46 * u; u: root.u; lit: root.lit; name: @tr("Close");
+        // (Red is the outermost on either side.)
+        x: Tv.lights-left ? 0 : 46 * u; u: root.u; lit: root.lit; name: @tr("Close");
         tone: #ff6962; below: #f98a84; rim: #811815;
         sign: "M 4.7 4.7 L 9.3 9.3 M 9.3 4.7 L 4.7 9.3";
         clicked => { root.close(); }
@@ -142,7 +147,7 @@ export component TvTitleBar inherits Rectangle {
         double-clicked => { root.zoom-window(); }
     }
     Lights {
-        x: parent.width - self.width - 22 * self.u;
+        x: Tv.lights-left ? 22 * self.u : parent.width - self.width - 22 * self.u;
         y: 24 * self.u;
         u: root.unit / 14;
         zoom => { root.zoom-window(); }
@@ -246,6 +251,14 @@ export component TvSidebar inherits Rectangle {
     in property <bool> addons-locked;
     in-out property <string> query;
     private property <length> u: root.unit / 14;
+    // The window's buttons have the first line to themselves when they're on this side.
+    private property <length> down: Tv.lights-left ? 34 * u : 0px;
+    // A new version (updater.rs): 2 there is one, 5 it's being fetched, 6 it's ready.
+    in property <int> update-state;
+    in property <string> update-version;
+    in property <float> update-part;
+    callback update-shown;
+    callback update-now;
     // Counts up: the search field is wanted (Ctrl + F).
     in property <int> find;
     changed find => { field.focus(); field.select-all(); }
@@ -281,7 +294,7 @@ export component TvSidebar inherits Rectangle {
     // A Mac's search field.
     Rectangle {
         x: 10 * u;
-        y: 16 * u;
+        y: 16 * u + root.down;
         width: parent.width - 20 * u;
         height: 30 * u;
         border-radius: 15 * u;
@@ -354,7 +367,7 @@ export component TvSidebar inherits Rectangle {
         private property <int> tab: root.active-tab;
         private property <bool> any: tab == 0 || tab == 1 || tab == 5 || tab == 2 || tab == 7 || tab == 3;
         x: 10 * u;
-        y: 58 * u + (tab == 1 ? 30 : tab == 5 ? 60 : tab == 2 ? 129 : tab == 7 ? 159 : tab == 3 ? 228 : 0) * u;
+        y: 58 * u + root.down + (tab == 1 ? 30 : tab == 5 ? 60 : tab == 2 ? 129 : tab == 7 ? 159 : tab == 3 ? 228 : 0) * u;
         width: parent.width - 20 * u;
         height: 30 * u;
         border-radius: 8 * u;
@@ -366,7 +379,7 @@ export component TvSidebar inherits Rectangle {
 
     VerticalLayout {
         x: 10 * u;
-        y: 58 * u;
+        y: 58 * u + root.down;
         width: parent.width - 20 * u;
         alignment: start;
         spacing: 0px;
@@ -378,6 +391,71 @@ export component TvSidebar inherits Rectangle {
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/download.svg"); label: @tr("DOWNLOADS_TITLE" => "Downloads"); chosen: root.active-tab == 7; clicked => { root.change-tab(7); } double-clicked => { root.tab-double-clicked(7); } }
         if (!root.addons-locked) : HorizontalLayout { padding-left: 9 * u; padding-bottom: 5 * u; SideTitle { u: root.u; text: @tr("ADDONS" => "Addons"); } }
         if (!root.addons-locked) : SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("Browse"); chosen: root.active-tab == 3; clicked => { root.change-tab(3); } double-clicked => { root.tab-double-clicked(3); } }
+    }
+
+    // A new version, over the account: how far it is, and a button when it's here.
+    if (root.update-state == 2 || root.update-state >= 5) : Rectangle {
+        x: 12 * u;
+        y: parent.height - 106 * u;
+        width: parent.width - 24 * u;
+        height: 46 * u;
+        border-radius: 12 * u;
+        background: news.has-hover ? #ffffff1f : #ffffff14;
+        animate background { duration: 140ms; }
+        accessible-role: button;
+        accessible-label: title.text + " " + root.update-version;
+        accessible-action-default => { root.update-shown(); }
+        news := TouchArea { clicked => { root.update-shown(); } }
+        Rectangle {
+            x: 9 * u;
+            width: 26 * u;
+            height: 26 * u;
+            border-radius: 13 * u;
+            background: root.update-state == 5 ? transparent : Tv.accent;
+            if (root.update-state == 5) : Path {
+                viewbox-width: 26; viewbox-height: 26; width: 100%; height: 100%;
+                stroke: #ffffff2e; stroke-width: 2.5 * u;
+                MoveTo { x: 13; y: 2; } ArcTo { x: 13; y: 24; radius-x: 11; radius-y: 11; sweep: true; } ArcTo { x: 13; y: 2; radius-x: 11; radius-y: 11; sweep: true; }
+            }
+            if (root.update-state == 5 && root.update-part > 0.005) : ring := Path {
+                private property <float> to: min(root.update-part, 0.999);
+                viewbox-width: 26; viewbox-height: 26; width: 100%; height: 100%;
+                stroke: Tv.accent; stroke-width: 2.5 * u; stroke-line-cap: round;
+                MoveTo { x: 13; y: 2; }
+                ArcTo { x: 13 + 11 * sin(ring.to * 360deg); y: 13 - 11 * cos(ring.to * 360deg); radius-x: 11; radius-y: 11; sweep: true; large-arc: ring.to > 0.5; }
+            }
+            Image {
+                width: (root.update-state == 5 ? 11 : 14) * u;
+                height: self.width;
+                source: @image-url("../assets/images/icons/tv/download.svg");
+                colorize: white;
+            }
+        }
+        VerticalLayout {
+            x: 43 * u;
+            width: parent.width - self.x - (root.update-state == 5 ? 8 * u : 74 * u);
+            alignment: center;
+            title := Text {
+                text: root.update-state == 5 ? @tr("Updating…") : @tr("Update");
+                color: Tv.label; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; overflow: elide;
+            }
+            Text {
+                text: root.update-version + (root.update-state == 5 ? "  ·  " + floor(root.update-part * 100) + " %" : "");
+                color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; overflow: elide;
+            }
+        }
+        if (root.update-state != 5) : Rectangle {
+            x: parent.width - self.width - 9 * u;
+            width: 62 * u;
+            height: 24 * u;
+            border-radius: 12 * u;
+            background: go.pressed ? Tv.accent.darker(20%) : (go.has-hover ? Tv.accent.brighter(12%) : Tv.accent);
+            accessible-role: button;
+            accessible-label: words.text;
+            accessible-action-default => { root.update-now(); }
+            words := Text { text: root.update-state == 6 ? @tr("Restart") : @tr("Install"); color: white; font-family: Tv.text-font; font-size: 12 * u; font-weight: 600; }
+            go := TouchArea { clicked => { root.update-now(); } }
+        }
     }
 
     // The account, at the bottom left as in Apple's own apps.

@@ -775,14 +775,14 @@ export component DetailsPage inherits Rectangle {
 
     // ---- buttons over the picture
     RoundButton {
-        x: 18 * u; y: 13 * u; z: 40; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
+        x: (Tv.lights-left ? 104 : 18) * u; y: 13 * u; z: 40; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
         accessible-name: @tr("BACK" => "Back");
         clicked => { if (root.sources-open) { root.sources-open = false; } else { root.close(); } }
     }
     HorizontalLayout {
         visible: !root.panel-out;
-        x: parent.width - self.width - 104 * u; y: 13 * u; z: 40;
+        x: parent.width - self.width - (Tv.lights-left ? 18 : 104) * u; y: 13 * u; z: 40;
         width: self.preferred-width; height: 36 * u;
         spacing: 10 * u;
         if (!root.is-series) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: root.is-watched ? @tr("Mark as Unwatched") : @tr("Mark as Watched"); clicked => { root.toggle-watched(); } }
@@ -983,7 +983,7 @@ export component DetailsPage inherits Rectangle {
         z: 61;
         u: root.u;
         width: 196 * u;
-        x: parent.width - self.width - 104 * u;
+        x: parent.width - self.width - (Tv.lights-left ? 18 : 104) * u;
         y: 56 * u;
         from-x: self.width - 18 * u;
         MenuRow {

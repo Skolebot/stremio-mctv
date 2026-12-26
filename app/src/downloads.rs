@@ -186,6 +186,29 @@ pub struct DownloadManager {
     bandwidth_gate: Arc<Mutex<std::time::Instant>>,
 }
 
+/// How many are on their way or wait for their turn.
+static GOING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(crate) fn going_on() -> bool {
+    GOING.load(Ordering::Relaxed) > 0
+}
+
+/// Counts for as long as it lives, however the task ends.
+struct Going;
+
+impl Going {
+    fn new() -> Self {
+        GOING.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        GOING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 pub async fn list_jobs(profile_id: &str) -> Result<Vec<DownloadJob>, DownloadError> {
     let conn = crate::db::get_conn()
         .await
@@ -771,7 +794,9 @@ impl DownloadManager {
         let task_cancellation = cancellation.clone();
         let manager = self.clone();
         let job_id = job.id.clone();
+        let going = Going::new();
         let task = tokio::spawn(async move {
+            let _going = going;
             let result = manager.run_job(&job, task_cancellation.clone()).await;
             if task_cancellation.is_cancelled() {
                 return;

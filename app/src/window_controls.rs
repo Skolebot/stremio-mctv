@@ -18,6 +18,18 @@ use std::sync::{
 use crate::MainWindow;
 
 pub fn setup(ui: &MainWindow) {
+    ui.set_settings_buttons_left(crate::config::load_config().buttons_left);
+    ui.on_settings_change_buttons_left({
+        let ui = ui.as_weak();
+        move |left| {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_settings_buttons_left(left);
+            }
+            let mut config = crate::config::load_config();
+            config.buttons_left = left;
+            crate::config::save_config(&config);
+        }
+    });
     ui.on_window_close({
         let ui = ui.as_weak();
         move || {
