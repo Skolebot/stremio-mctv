@@ -197,6 +197,7 @@ public class Tv extends GameActivity implements Player.Listener {
                 row.put("title", one.getString("name"));
                 row.put("short_description", one.getString("sub"));
                 row.put("poster_art_uri", one.getString("picture"));
+                row.put("thumbnail_uri", one.getString("other"));
                 row.put("intent_uri", open.toUri(Intent.URI_INTENT_SCHEME));
                 row.put("last_playback_position_millis", one.getInt("at"));
                 row.put("duration_millis", one.getInt("len"));

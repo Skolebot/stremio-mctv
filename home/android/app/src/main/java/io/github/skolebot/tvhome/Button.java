@@ -79,6 +79,7 @@ public class Button extends AccessibilityService {
     }
 
     private void home(String how) {
+        android.util.Log.i("TvHome", "home: " + how);
         String from = front;
         if (Build.VERSION.SDK_INT >= 30 && !from.isEmpty() && !from.equals(getPackageName()) && !OTHERS.contains(from) && !how.equals("start")) {
             takeScreenshot(Display.DEFAULT_DISPLAY, Executors.newSingleThreadExecutor(), new TakeScreenshotCallback() {

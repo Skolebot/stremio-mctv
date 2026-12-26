@@ -32,6 +32,7 @@ pub struct Going {
     pub name: String,
     pub sub: String,
     pub picture: String,
+    pub other: String,
     pub at: u64,
     pub len: u64,
 }

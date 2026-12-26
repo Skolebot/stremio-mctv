@@ -288,7 +288,9 @@ public class Home extends GameActivity {
         try (Cursor rows = getContentResolver().query(Uri.parse(from), null, null, null, null)) {
             while (rows != null && rows.moveToNext() && all.length() < 400) {
                 String app = text(rows, "package_name"), picture = text(rows, "poster_art_uri"), link = text(rows, "intent_uri"), title = text(rows, "title");
-                if (picture.isEmpty()) picture = text(rows, "thumbnail_uri");
+                // (Two links: the second is for when the first has no picture.)
+                String second = text(rows, "thumbnail_uri");
+                picture = picture.isEmpty() ? second : second.isEmpty() ? picture : picture + "\n" + second;
                 if (app.isEmpty() || picture.isEmpty() || link.isEmpty()) continue;
                 double at = number(rows, "last_playback_position_millis"), len = number(rows, "duration_millis");
                 all.put(new JSONObject().put("app", app).put("title", title).put("sub", text(rows, "short_description")).put("picture", picture)
@@ -313,13 +315,15 @@ public class Home extends GameActivity {
     // ---------------------------------------------------------------- pictures
 
     private void draw(String key, String from) {
+        int two = from.indexOf('\n');
         try {
-            Bitmap made = key.startsWith("app:") ? app(from) : key.startsWith("screen:") ? SCREENS.get(from.substring(7)) : fetch(from);
+            Bitmap made = key.startsWith("app:") ? app(from) : key.startsWith("screen:") ? SCREENS.get(from.substring(7)) : fetch(two < 0 ? from : from.substring(0, two));
             if (made != null) {
                 send(key, made);
                 return;
             }
         } catch (Exception | OutOfMemoryError e) {
+            if (two >= 0) { draw(key, from.substring(two + 1)); return; }
             Log.w(TAG, "no picture: " + e.getClass().getSimpleName());
         }
         say("nopicture", "key", key);

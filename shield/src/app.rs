@@ -436,8 +436,8 @@ impl Tv {
         let all: Vec<player::Going> = core::read(|tv| {
             let of = |item: &LibraryItem| {
                 let shown = going_on(item);
-                let picture = if shown.back.is_empty() { shown.other } else { shown.back };
-                player::Going { kind: item.r#type.clone(), id: item.id.clone(), name: item.name.clone(), sub: shown.sub, picture, at: item.state.time_offset, len: item.state.duration }
+                let picture = if shown.back.is_empty() { shown.other.clone() } else { shown.back };
+                player::Going { kind: item.r#type.clone(), id: item.id.clone(), name: item.name.clone(), sub: shown.sub, picture, other: shown.other, at: item.state.time_offset, len: item.state.duration }
             };
             tv.going_on.items.iter().take(10).map(|item| of(&item.library_item)).collect()
         })
