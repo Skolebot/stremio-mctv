@@ -10,7 +10,7 @@ export component Glass inherits Rectangle {
 }
 
 // Glass over a film. The film is on a layer of its own that can't be read, so a small, quick copy of
-// it lies exactly under the glass and nowhere else.
+// it lies exactly under the glass and nowhere else. (What holds the glass must fill the screen.)
 export component FilmGlass inherits Rectangle {
     in property <image> film;
     in property <length> film-width;
@@ -21,7 +21,7 @@ export component FilmGlass inherits Rectangle {
     if film.width > 0: Rectangle {
         clip: true;
         border-radius: corner;
-        Image { source: film; x: -root.absolute-position.x; y: -root.absolute-position.y; width: film-width; height: film-height; image-fit: fill; }
+        Image { source: film; x: -root.x; y: -root.y; width: film-width; height: film-height; image-fit: fill; }
     }
     Glass { cover: root.cover; menu: root.menu; border-radius: corner; }
     @children

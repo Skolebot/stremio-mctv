@@ -216,10 +216,11 @@ export component TvWindow inherits Window {
         property <length> low: parts.length > 0 || seasons.length > 0 ? 0px : 86px;
         Rectangle {
             y: low - film-page.up;
-            if hero.has-logo: Image { x: 46px; y: 84px; width: 330px; height: 110px; source: hero.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
-            if !hero.has-logo: Words { x: 46px; y: 104px; width: 640px; height: 90px; text: hero.title; font-size: 50px; font-weight: 800; vertical-alignment: bottom; letter-spacing: -0.8px; }
-            Words { x: 46px; y: 206px; width: 640px; text: hero.line; font-size: 14.500px; font-weight: 600; color: #ffffffcc; }
-            Words { x: 46px; y: 229px; width: 500px; height: 58px; text: hero.words; font-size: 14px; wrap: word-wrap; color: #ffffffd8; }
+            property <float> there: max(0, 1 - film-page.up / 90px);
+            if hero.has-logo: Image { opacity: there; x: 46px; y: 84px; width: 330px; height: 110px; source: hero.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+            if !hero.has-logo: Words { opacity: there; x: 46px; y: 104px; width: 640px; height: 90px; text: hero.title; font-size: 50px; font-weight: 800; vertical-alignment: bottom; letter-spacing: -0.8px; }
+            Words { opacity: there; x: 46px; y: 206px; width: 640px; text: hero.line; font-size: 14.500px; font-weight: 600; color: #ffffffcc; }
+            Words { opacity: there; x: 46px; y: 229px; width: 500px; height: 58px; text: hero.words; font-size: 14px; wrap: word-wrap; color: #ffffffd8; }
             for name[i] in root.buttons: Glass {
                 property <bool> on: root.button == i;
                 property <length> own: i == 0 ? 170px : i == 1 ? 124px : 42px;
@@ -294,14 +295,14 @@ export component TvWindow inherits Window {
                         border-radius: 16px; background: on ? #fffffff0 : transparent;
                         Words { x: 14px; y: 0px; height: 60px; width: 62px; vertical-alignment: center; text: s.res; font-size: 18px; font-weight: 800; color: ink; }
                         HorizontalLayout {
-                            x: 80px; y: 9px; height: 18px; spacing: 5px; alignment: start; width: 320px;
+                            x: 86px; y: 9px; height: 18px; spacing: 5px; alignment: start; width: 316px;
                             Words { text: s.title; font-size: 13.500px; font-weight: 700; color: ink; vertical-alignment: center; max-width: 150px; }
                             for b in s.badges: Rectangle {
                                 width: tag.preferred-width + 10px; border-radius: 4.500px; border-width: 1px; border-color: ink.with-alpha(0.35);
                                 tag := Text { text: b; font-size: 9.500px; font-weight: 700; color: ink.with-alpha(0.85); }
                             }
                         }
-                        Words { x: 80px; y: 31px; width: 286px; text: s.facts; font-size: 12px; color: ink.with-alpha(0.65); }
+                        Words { x: 86px; y: 31px; width: 286px; text: s.facts; font-size: 12px; color: ink.with-alpha(0.65); }
                         if s.ready > 0: Sign { x: 384px; y: 21px; size: 18px; name: s.ready == 1 ? "bolt" : "wait"; ink: ink.with-alpha(s.ready == 1 ? 0.95 : 0.5); }
                     }
                 }

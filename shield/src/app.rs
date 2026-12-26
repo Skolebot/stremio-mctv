@@ -718,7 +718,7 @@ impl App {
                 let film = &self.film;
                 let parts = self.zone == Zone::Parts;
                 ui.set_part_at(if parts { ui.get_part_at().max(0) } else { -1 });
-                ui.set_film_scroll(if matches!(self.zone, Zone::Parts | Zone::Seasons) { 178. } else { 0. });
+                ui.set_film_scroll(if matches!(self.zone, Zone::Parts | Zone::Seasons) { 160. } else { 0. });
                 ui.set_season(film.season as i32);
             }
             _ => {}
@@ -832,6 +832,7 @@ impl App {
                     self.tab = to;
                     self.row = 0;
                     self.button = 0;
+                    self.lines.clear();
                     self.fill();
                 }
             }
@@ -849,6 +850,7 @@ impl App {
                     player::tell(Order::Leave);
                 } else {
                     self.tab = 0;
+                    self.lines.clear();
                     self.fill();
                 }
             }
