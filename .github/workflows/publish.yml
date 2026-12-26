@@ -1,0 +1,20 @@
+name: Publish
+on: { push: { branches: [publish] } }
+permissions: { contents: write, actions: read }
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          gh run download 51823970241 -n Stremio-TV-setup -D win
+          gh run download 51949637496 -n StremioTV-Shield -D tv
+          find win tv -type f | xargs ls -la
+          mkdir out
+          [ "$(find win -name '*.exe' | wc -l)" = 1 ] && mv "$(find win -name '*.exe')" out/Stremio-TV-1.2.17-Windows.exe
+          mv tv/StremioTV.apk out/Stremio-TV-0.2.0-Android-TV.apk
+          file out/*
+          $(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt dump badging out/*.apk | grep -E "^package|sdkVersion|debuggable|native-code"
+          (cd out && sha256sum * | tee SHA256SUMS.txt)
+          gh release create v1.2.17 out/* --target 986788e1bb5388f6d3699a0bb062ef593e00397b --title "Stremio TV 1.2.17" --notes-file notes.md --latest
