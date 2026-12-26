@@ -17,7 +17,7 @@ def do(step):
     if what == 'shot': return shot(rest)
     if what == 'wait': return time.sleep(float(rest))
     if what == 'sh': return print('$', rest, '\n' + sh(rest), flush=True)
-    if what == 'twice': return sh('input keyevent 3; input keyevent 3')
+    if what == 'twice': return sh('input keyevent 3 3')
     if what == 'hold': return sh(f'input keyevent --longpress {KEYS[rest]}')
     if what == 'text': return sh(f'input text {rest}')
     if what == 'homestart': return print(sh('am start -W -n io.github.skolebot.tvhome/.Home'))
@@ -25,9 +25,11 @@ def do(step):
     for k in step.split(): sh(f'input keyevent {KEYS[k]}'); time.sleep(.25)
 print(sh('getprop ro.build.version.release; wm size; wm density; dumpsys SurfaceFlinger | grep -i "GLES"'))
 [print(a, (lambda r: r.stdout.decode() + r.stderr.decode())(adb('install', '-r', a))) for a in sys.argv[1:]]
-adb('root'); time.sleep(3); adb('wait-for-device')
-adb('push', 'home/core', '/data/local/tmp/core')
-print(sh(f'D=/data/data/{APP}/files; mkdir -p $D; cp -r /data/local/tmp/core $D/; O=$(stat -c %u /data/data/{APP}); chown -R $O:$O $D; restorecon -R $D; ls -laR $D'))
+import glob, os
+sh(f'run-as {APP} mkdir -p files/core')
+for f in glob.glob('home/core/*'):
+    r = subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/core/{os.path.basename(f)}'"], stdin=open(f, 'rb'), capture_output=True); print(f, r.returncode, r.stderr.decode()[:200])
+print(sh(f'run-as {APP} ls -la files/core'))
 adb('logcat', '-c')
 for s in STEPS.strip().splitlines():
     if s.strip() and not s.startswith('#'):
