@@ -176,9 +176,9 @@ export component TvWindow inherits Window {
                 for card[c] in line.cards: Rectangle {
                     property <bool> on: root.row-at == r && root.col-at == c;
                     property <length> at: 46px + c * (cw + 18px) - slide;
-                    x: at; y: 32px; width: cw; height: ch;
+                    x: at; y: 34px; width: cw; height: ch;
                     if at > -cw - 20px && at < 980px: Rectangle {
-                        property <float> lift: on ? 1.12 : 1;
+                        property <float> lift: on ? (line.wide ? 1.12 : 1.09) : 1;
                         animate lift { duration: 260ms; easing: cubic-bezier(0.25, 1.25, 0.45, 1); }
                         Rectangle {
                             width: cw * lift; height: ch * lift;

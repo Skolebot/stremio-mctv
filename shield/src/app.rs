@@ -164,6 +164,7 @@ pub struct App {
     behind_second: bool,
     settle: Timer,
     asked_rows: usize,
+    asking_again: bool,
     addons: Vec<String>,
     words: String,
     letter: usize,
@@ -246,6 +247,7 @@ pub fn begin(ui: &TvWindow) {
         behind_second: false,
         settle: Timer::default(),
         asked_rows: 0,
+        asking_again: false,
         addons: vec![],
         words: String::new(),
         letter: 0,
@@ -410,8 +412,11 @@ impl App {
         self.page = Page::SignIn;
         core::ask_code();
         self.linking.start(TimerMode::Repeated, Duration::from_secs(3), || {
-            with(|_| ());
-            core::ask_if_linked();
+            // (No code yet, for want of internet: ask again.)
+            match core::read(|tv| matches!(tv.link.code, Some(Loadable::Err(_)))) {
+                Some(true) => core::ask_code(),
+                _ => core::ask_if_linked(),
+            }
         });
         self.show();
     }
@@ -562,13 +567,22 @@ impl App {
             4 => self.words.chars().count() > 1 && self.lines.is_empty() && searching(),
             _ => false,
         };
+        let cut_off = waiting && self.tab < 3 && no_answers();
+        if cut_off && !self.asking_again {
+            self.asking_again = true;
+            Timer::single_shot(Duration::from_secs(6), || {
+                with(|app| app.asking_again = false);
+                core::load_home();
+            });
+        }
         let empty = match self.tab {
+            0..=2 if cut_off && self.lines.is_empty() => "Nothing answers. Is the TV on the internet? It keeps trying.",
             3 if self.lines.is_empty() => "Your library is empty. Films and series you add with + come here.",
             4 if self.words.chars().count() > 1 && self.lines.is_empty() && !waiting => "Nothing was found.",
             _ => "",
         };
         let ui = self.ui();
-        ui.set_busy(waiting && self.page == Page::Rows || self.page == Page::Film && !self.film.answered);
+        ui.set_busy(waiting && !cut_off && self.page == Page::Rows || self.page == Page::Film && !self.film.answered);
         ui.set_empty(empty.into());
         self.ask_pictures();
         // The rest of the rows, once the first ones are there.
@@ -1960,6 +1974,15 @@ impl<'a, 'b: 'a, I: Iterator<Item = &'a &'b Video>> LastSeen for I {
 
 fn came(link: &str) {
     with(|app| app.picture_came(link));
+}
+
+/// Every row was asked for, and all that came back were errors.
+fn no_answers() -> bool {
+    core::read(|tv| {
+        let mut asked = tv.board.catalogs.iter().flatten().filter_map(|page| page.content.as_ref()).peekable();
+        asked.peek().is_some() && asked.all(|content| matches!(content, Loadable::Err(_)))
+    })
+    .unwrap_or(false)
 }
 
 fn searching() -> bool {
