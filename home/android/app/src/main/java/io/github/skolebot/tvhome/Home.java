@@ -1,6 +1,5 @@
 package io.github.skolebot.tvhome;
 
-import android.Manifest;
 import android.accessibilityservice.AccessibilityService;
 import android.app.ActivityManager;
 import android.content.BroadcastReceiver;
@@ -230,7 +229,7 @@ public class Home extends GameActivity {
             case "remotes" -> page("com.google.android.intent.action.CONNECT_INPUT", Settings.ACTION_BLUETOOTH_SETTINGS, Settings.ACTION_SETTINGS);
             case "display" -> page("com.android.tv.settings.DISPLAY_SOUND", Settings.ACTION_DISPLAY_SETTINGS, Settings.ACTION_SOUND_SETTINGS, Settings.ACTION_SETTINGS);
             case "access" -> page(Settings.ACTION_ACCESSIBILITY_SETTINGS, Settings.ACTION_SETTINGS);
-            case "listings" -> requestPermissions(new String[]{Manifest.permission.READ_TV_LISTINGS}, 1);
+            case "listings" -> requestPermissions(new String[]{"android.permission.READ_TV_LISTINGS"}, 1);
             default -> page(Settings.ACTION_SETTINGS);
         }
     }
@@ -277,7 +276,7 @@ public class Home extends GameActivity {
     /** What apps recommend, and what was begun in them: Android's own lists, which the apps fill. */
     private void shelf() {
         JSONArray all = new JSONArray();
-        boolean allowed = checkSelfPermission(Manifest.permission.READ_TV_LISTINGS) == PackageManager.PERMISSION_GRANTED;
+        boolean allowed = checkSelfPermission("android.permission.READ_TV_LISTINGS") == PackageManager.PERMISSION_GRANTED;
         if (allowed) {
             read(all, "content://android.media.tv/watch_next_program", true);
             read(all, "content://android.media.tv/preview_program", false);
