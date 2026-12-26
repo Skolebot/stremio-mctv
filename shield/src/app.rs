@@ -1145,6 +1145,7 @@ impl App {
         }
         let ui = self.ui();
         ui.set_busy(false);
+        ui.set_first_wide(if label.len() > 8 { 170. } else { 134. });
         ui.set_buttons(model(vec![label.as_str().into(), "Sources".into(), if self.film.kept { "tick" } else { "plus" }.into()]));
         let line = about(preview, state.filter(|_| !series).filter(|state| state.time_offset > 0).map(|state| left(state.time_offset, state.duration)));
         let (name, logo, back) = (self.film.name.clone(), self.film.logo.clone(), self.film.back.clone());
@@ -1660,6 +1661,14 @@ impl App {
                 self.audio = audio;
                 self.text = text;
                 self.words_by_themselves();
+            }
+            // It was to go on from beyond this source's end: another cut of the film. From the start, then.
+            Said::Ended if self.film.at > 0 && self.playing.is_some() && (self.len == 0 || self.film.at + 1000 >= self.len) => {
+                tracing::info!("this source is shorter than where it was left");
+                self.film.at = 0;
+                if let Some(place) = self.playing {
+                    self.start(place);
+                }
             }
             Said::Ended => {
                 core::player(ActionPlayer::Ended);

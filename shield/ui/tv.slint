@@ -33,6 +33,7 @@ export component TvWindow inherits Window {
     in property <float> hero-shown: 1;
     in property <[string]> buttons;
     in property <int> button: -1;
+    in property <length> first-wide: 170px;
     in property <[Row]> rows;
     in property <int> row-at: -1;
     in property <int> row-near;
@@ -188,7 +189,7 @@ export component TvWindow inherits Window {
                             if !card.here || line.wide: Rectangle {
                                 border-radius: 12px * lift;
                                 background: card.here ? @linear-gradient(180deg, #00000000 45%, #000000b0 100%) : transparent;
-                                Words { x: 12px * lift; y: parent.height - self.height - (card.progress > 0 ? 17px : 10px) * lift; width: parent.width - 24px * lift; text: card.title; font-size: 14px * lift; font-weight: 700; wrap: word-wrap; max-height: 60px; }
+                                Words { x: 12px * lift; y: parent.height - self.height - (card.progress > 0 ? 17px : 10px) * lift; width: parent.width - 24px * lift; text: card.title; font-size: 14px * lift; font-weight: 700; wrap: word-wrap; max-height: 35px * lift; }
                             }
                             // light on the upper edge, and falling on it
                             if on: Rectangle { border-radius: 12px * lift; border-width: 1px; border-color: #ffffff50; background: @linear-gradient(165deg, #ffffff38 0%, #ffffff00 42%); }
@@ -223,9 +224,9 @@ export component TvWindow inherits Window {
             Words { opacity: there; x: 46px; y: 229px; width: 500px; height: 58px; text: hero.words; font-size: 14px; wrap: word-wrap; color: #ffffffd8; }
             for name[i] in root.buttons: Glass {
                 property <bool> on: root.button == i;
-                property <length> own: i == 0 ? 170px : i == 1 ? 124px : 42px;
+                property <length> own: i == 0 ? first-wide : i == 1 ? 124px : 42px;
                 width: own + (on ? 7px : 0px); height: on ? 45px : 42px;
-                x: 46px + (i == 0 ? 0px : i == 1 ? 182px : 318px + (i - 2) * 54px) - (on ? 3.500px : 0px); y: 300px - (on ? 1.500px : 0px);
+                x: 46px + (i == 0 ? 0px : i == 1 ? first-wide + 12px : first-wide + 148px + (i - 2) * 54px) - (on ? 3.500px : 0px); y: 300px - (on ? 1.500px : 0px);
                 animate width, height, x, y { duration: 200ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
                 cover: on ? #ffffffd6 : #ffffff00;
                 if i < 2: Sign { x: 20px; name: i == 0 ? "play" : "list"; size: 18px; ink: on ? #101012 : white; }
