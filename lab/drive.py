@@ -13,18 +13,25 @@ def shot(name):
     size = im.size; im.thumbnail((1280, 720)); b = io.BytesIO(); im.save(b, 'JPEG', quality=80); t = base64.b64encode(b.getvalue()).decode()
     print(f'PIC {name} {size}'); [print('P|' + t[i:i + 3000]) for i in range(0, len(t), 3000)]; print('END', flush=True)
 DEV = []
-def tap(code, down):
-    r = adb('emu', 'event', 'send', f'EV_KEY:{code}:{down}', 'EV_SYN:0:0'); return (r.stdout + r.stderr).decode().strip()
 def press(*waits):
     """The Home button from the television's own keyboard: pretended key events never reach the service."""
+    def go(dev, code, waits):
+        c = []
+        for w in waits: c += [f'sendevent {dev} 1 {code} 1; sendevent {dev} 0 0 0', f'sleep {w}', f'sendevent {dev} 1 {code} 0; sendevent {dev} 0 0 0', 'sleep 0.05']
+        return sh('; '.join(c))
     if not DEV:
-        for code in ('KEY_HOMEPAGE', 'KEY_HOME', '172', '102'):
-            sh('logcat -c -b main'); print(code, tap(code, 1)); time.sleep(.05); print(tap(code, 0)); time.sleep(2)
-            if 'home: ' in sh('logcat -d -s TvHome:I'): DEV.append(code); break
-        print('home button', DEV)
-        if not DEV: DEV.append('KEY_HOMEPAGE')
+        dev = None; found = []
+        for l in sh('getevent -p').splitlines():
+            if l.startswith('add device'): dev = l.split(': ')[1]
+            for hexa, code in (('0066', 102), ('00ac', 172)):
+                if dev and hexa in l.split(): found.append((dev, code))
+        for f in found:
+            sh('logcat -c'); print(f, go(*f, [.05])); time.sleep(2)
+            if 'home: ' in sh('logcat -d -s TvHome:I'): DEV.append(f); break
+        print('home button', found, DEV)
+        if not DEV: DEV.append(found[0])
         if len(waits) == 1: return
-    for w in waits: tap(DEV[0], 1); time.sleep(w); tap(DEV[0], 0); time.sleep(.05)
+    print(go(*DEV[0], waits))
 def do(step):
     what, *rest = step.split(' ', 1); rest = rest[0] if rest else ''
     if what == 'shot': return shot(rest)
@@ -45,6 +52,7 @@ sh(f'run-as {APP} mkdir -p files/core')
 for f in glob.glob('home/core/*'):
     r = subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/core/{os.path.basename(f)}'"], stdin=open(f, 'rb'), capture_output=True); print(f, r.returncode, r.stderr.decode()[:200])
 print(sh(f'run-as {APP} ls -la files/core'))
+adb('root'); time.sleep(3); adb('wait-for-device'); sh('setenforce 0')
 adb('logcat', '-c')
 for s in STEPS.strip().splitlines():
     if s.strip() and not s.startswith('#'):

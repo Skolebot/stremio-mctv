@@ -17,7 +17,7 @@ once
 wait 4
 right
 sh am start -a android.settings.SETTINGS
-wait 4
+wait 5
 once
 wait 4
 shot H2
