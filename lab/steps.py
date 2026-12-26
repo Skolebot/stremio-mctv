@@ -3,46 +3,42 @@ start
 wait 10
 back
 wait 3
-down right ok
-wait 8
+ok
+wait 14
 shot playing
+hold ok
+wait 1
 up
 wait 2
 shot buttons
+playpause
+wait 6
+shot paused
+playpause
+wait 6
 down ok
-wait 2
+wait 1
+down down down ok
+wait 3
 shot words
-down down ok
-wait 5
-shot danish
-sh dumpsys media.audio_flinger | grep -ci "standby: no"
+ok
+wait 2
+shot stopped
 back
-wait 1
-left
-wait 1
-shot seek
-back back
+wait 6
+back
 wait 3
 shot film
-down down
-wait 2
-shot parts
-up up right ok
+right ok
 wait 3
 shot sources
-down down down ok
-wait 9
-shot lower
-back back back
+back back
 wait 2
-right right right right down
-text wint
+down down down down down down
 wait 3
-shot search
-home
-wait 3
+shot deep
+sh dumpsys SurfaceFlinger --latency-clear; logcat -d -s ActivityManager:E | grep -i anr | head
+back back
+wait 2
 sh dumpsys activity activities | grep -i "mResumedActivity"
-start
-wait 3
-shot again
 """
