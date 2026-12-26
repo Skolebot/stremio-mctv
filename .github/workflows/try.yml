@@ -15,10 +15,12 @@ jobs:
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v7
-      - name: The public file
-        shell: bash
-        run: |
-          mkdir setup; curl -sSfL https://github.com/Skolebot/stremio-mctv/releases/latest/download/Stremio-TV-1.2.17-Windows.exe -o setup/a.exe; sha256sum setup/a.exe
+      - uses: actions/download-artifact@v8
+        with:
+          name: Stremio-TV-setup
+          path: setup
+          run-id: 51966269614
+          github-token: ${{ github.token }}
       - name: A software graphics card
         shell: bash
         env:
