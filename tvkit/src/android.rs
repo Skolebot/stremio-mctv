@@ -1,5 +1,9 @@
 //! The way in on Android: the window, the remote, and a thin line to the Java side.
 
+// Android only gives an app the graphics library that it names.
+#[link(name = "EGL")]
+unsafe extern "C" {}
+
 use crate::{App, Gfx, Press, idle, run::on_wake, work};
 use android_activity::{
     AndroidApp, InputStatus, MainEvent, PollEvent,

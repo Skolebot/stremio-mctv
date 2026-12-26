@@ -45,6 +45,7 @@ jobs:
           for app in shield home; do
             [ -d $app ] || continue
             (cd $app && cargo ndk -t ${{ matrix.abi }} -o ../out/$app build --release --lib --locked)
+            readelf -d out/$app/*/*.so | grep -q libEGL.so || { echo "error: $app doesn't name Android's graphics library"; exit 1; }
           done
           ls -laR out
       - uses: actions/upload-artifact@v7
