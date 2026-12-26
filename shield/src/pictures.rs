@@ -41,6 +41,7 @@ const KEPT: usize = 170;
 thread_local! {
     static HERE: RefCell<HashMap<Key, (Image, u64)>> = RefCell::default();
     static ASKED: RefCell<HashSet<Key>> = RefCell::default();
+    static MISSING: RefCell<HashSet<String>> = RefCell::default();
     static NOW: RefCell<u64> = const { RefCell::new(0) };
 }
 
@@ -70,7 +71,9 @@ pub fn get(link: &str, size: Size, came: fn(&str)) -> Option<Image> {
         let picture = fetch(&key.0, size).await;
         let _ = slint::invoke_from_event_loop(move || {
             let Some(picture) = picture else {
-                return; // (Not asked again this time: a card without a picture shows its name.)
+                // (Not asked again this time.)
+                MISSING.with_borrow_mut(|missing| missing.insert(key.0.clone()));
+                return came(&key.0);
             };
             ASKED.with_borrow_mut(|asked| asked.remove(&key));
             HERE.with_borrow_mut(|here| {
@@ -86,6 +89,11 @@ pub fn get(link: &str, size: Size, came: fn(&str)) -> Option<Image> {
         });
     });
     None
+}
+
+/// It was asked for, and there is none.
+pub fn missing(link: &str) -> bool {
+    MISSING.with_borrow(|missing| missing.contains(link))
 }
 
 async fn fetch(link: &str, size: Size) -> Option<SharedPixelBuffer<Rgba8Pixel>> {

@@ -4,8 +4,9 @@ export component Glass inherits Rectangle {
     in property <color> cover: #ffffff00;
     in property <bool> menu: false;
     border-radius: min(self.width, self.height) / 2;
-    background: menu ? @linear-gradient(1234deg, cover 0%, #040000 100%) : @linear-gradient(1234deg, cover 0%, #010000 100%);
-    animate cover { duration: 160ms; easing: ease-out; }
+    property <color> over: cover;
+    animate over { duration: 160ms; easing: ease-out; }
+    background: menu ? @linear-gradient(1234deg, over 0%, #040000 100%) : @linear-gradient(1234deg, over 0%, #010000 100%);
 }
 
 // Glass over a film. The film is on a layer of its own that can't be read, so a small, quick copy of
@@ -33,11 +34,12 @@ export component Sign inherits Path {
     width: size; height: size;
     viewbox-width: 24; viewbox-height: 24;
     property <bool> full: name == "play" || name == "pause" || name == "next";
-    fill: full ? ink : transparent;
-    stroke: full ? transparent : ink;
+    property <color> now: ink;
+    animate now { duration: 160ms; }
+    fill: full ? now : transparent;
+    stroke: full ? transparent : now;
     stroke-width: full ? 0 : size / 11.5;
     stroke-line-cap: round;
-    animate ink { duration: 160ms; }
     commands: name == "play" ? "M8 5.2v13.6c0 .9 1 1.4 1.7 .9l10-6.8c.7-.4 .7-1.4 0-1.8l-10-6.8C9 3.8 8 4.300 8 5.200z"
         : name == "pause" ? "M7 4h3.200v16H7z M13.800 4H17v16h-3.200z"
         : name == "next" ? "M5 5.500v13c0 .8 .9 1.300 1.600 .8l9.400-6.500c.6-.4 .6-1.200 0-1.600L6.600 4.700C5.900 4.200 5 4.700 5 5.500z M17.500 4.500h2.500v15h-2.500z"

@@ -34,9 +34,9 @@ export component TvWindow inherits Window {
     in property <[string]> buttons;
     in property <int> button: -1;
     in property <[Row]> rows;
-    in property <int> row: -1;
+    in property <int> row-at: -1;
     in property <int> row-near;
-    in property <int> col;
+    in property <int> col-at;
     in property <[length]> slides;
     in property <length> scroll;
     in property <bool> busy;
@@ -126,13 +126,13 @@ export component TvWindow inherits Window {
             Words { x: 46px; y: 276px; width: 470px; height: 38px; text: hero.words; font-size: 14px; color: #ffffffd8; wrap: word-wrap; }
             for name[i] in root.buttons: Glass {
                 property <bool> on: root.button == i;
-                property <length> own: i == 0 ? 118px : 42px;
+                property <length> own: i == 0 ? 134px : 42px;
                 width: own + (on ? 7px : 0px); height: on ? 45px : 42px;
-                x: 46px + (i == 0 ? 0px : 130px + (i - 1) * 54px) - (on ? 3.500px : 0px); y: 324px - (on ? 1.500px : 0px);
+                x: 46px + (i == 0 ? 0px : 146px + (i - 1) * 54px) - (on ? 3.500px : 0px); y: 324px - (on ? 1.500px : 0px);
                 animate width, height, x, y { duration: 200ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
                 cover: on ? #ffffffd6 : #ffffff00;
-                if i == 0: Sign { x: 24px; name: "play"; size: 18px; ink: on ? #101012 : white; }
-                if i == 0: Words { x: 50px; text: name; font-size: 17px; font-weight: 700; color: on ? #101012 : white; animate color { duration: 160ms; } }
+                if i == 0: Sign { x: 26px; name: "play"; size: 18px; ink: on ? #101012 : white; }
+                if i == 0: Words { x: 52px; text: name; font-size: 17px; font-weight: 700; color: on ? #101012 : white; animate color { duration: 160ms; } }
                 if i > 0: Sign { name: name; size: 20px; ink: on ? #101012 : white; }
             }
         }
@@ -173,7 +173,7 @@ export component TvWindow inherits Window {
                 animate slide { duration: 380ms; easing: cubic-bezier(0.22, 0.9, 0.26, 1); }
                 Words { x: 46px; y: 0px; width: 800px; text: line.title; font-size: 18px; font-weight: 700; }
                 for card[c] in line.cards: Rectangle {
-                    property <bool> on: root.row == r && root.col == c;
+                    property <bool> on: root.row-at == r && root.col-at == c;
                     property <length> at: 46px + c * (cw + 18px) - slide;
                     x: at; y: 32px; width: cw; height: ch;
                     if at > -cw - 20px && at < 980px: Rectangle {

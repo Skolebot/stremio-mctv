@@ -79,9 +79,9 @@ pub async fn start(changed: impl Fn(Vec<TvField>) + Send + 'static) -> Result<()
         .await
         .unwrap_or_else(|| DismissedEventsBucket::new(uid.clone()));
 
-    let (going_on, mut effects) = ContinueWatchingPreview::new(&library, &news);
+    let (going_on, effects) = ContinueWatchingPreview::new(&library, &news);
     let (shelf, more) = LibraryWithFilters::<NotRemovedFilter>::new(&library, &news);
-    effects.extend(more);
+    let effects = effects.into_iter().chain(more).collect();
     let model = Tv {
         ctx: Ctx::new(profile, library, streams, servers, news, searches, dismissed),
         link: Default::default(),
@@ -92,7 +92,7 @@ pub async fn start(changed: impl Fn(Vec<TvField>) + Send + 'static) -> Result<()
         film: Default::default(),
         player: Default::default(),
     };
-    let (runtime, mut events) = Runtime::new(model, effects.into_iter().collect(), 1000);
+    let (runtime, mut events) = Runtime::new(model, effects, 1000);
     let _ = CORE.set(runtime);
     env::spawn(async move {
         while let Some(event) = events.next().await {
@@ -110,7 +110,7 @@ pub async fn start(changed: impl Fn(Vec<TvField>) + Send + 'static) -> Result<()
                     }
                     RuntimeEvent::CoreEvent(event) => said(&event),
                 }
-                more = events.try_next().ok().flatten();
+                more = events.try_recv().ok();
             }
             if !fields.is_empty() {
                 changed(fields);

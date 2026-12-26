@@ -63,6 +63,8 @@ struct Item {
     id: String,
     name: String,
     card: String,
+    /// When there is no such picture.
+    other: String,
     back: String,
     logo: String,
     line: String,
@@ -588,7 +590,9 @@ impl App {
                     continue;
                 }
                 let size = if line.wide { Size::Wide } else { Size::Poster };
-                if let Some(picture) = pictures::get(&line.items[place].card, size, came) {
+                let item = &line.items[place];
+                let link = if pictures::missing(&item.card) { &item.other } else { &item.card };
+                if let Some(picture) = pictures::get(link, size, came) {
                     card.picture = picture;
                     card.here = true;
                     line.cards.set_row_data(place, card);
@@ -628,6 +632,9 @@ impl App {
     }
 
     fn show_behind(&mut self) {
+        if pictures::missing(&self.behind_wanted) && self.behind_wanted == self.hero.back {
+            self.behind_wanted = self.hero.other.clone();
+        }
         if self.behind == self.behind_wanted {
             return;
         }
@@ -681,13 +688,13 @@ impl App {
                     if let Some(item) = line.items.get(line.col) {
                         self.hero = item.clone();
                     }
-                    ui.set_col(line.col as i32);
+                    ui.set_col_at(line.col as i32);
                     ui.set_scroll((line.y - if self.tab == 4 { 208. } else if self.tab == 3 { 92. } else { ROW_AT }).max(0.));
                     self.slides.set_row_data(self.row, slide(line));
                 } else {
                     ui.set_scroll(0.);
                 }
-                ui.set_row(row);
+                ui.set_row_at(row);
                 ui.set_row_near(if row < 0 { 0 } else { row });
                 ui.set_hero_shown(if hero && self.tab < 3 { 1. } else { 0. });
                 let back = self.hero.back.clone();
@@ -1159,7 +1166,7 @@ impl App {
                 self.auto = None;
                 self.auto_timer.stop();
                 self.page = Page::Rows;
-                self.zone = if self.lines.is_empty() || self.ui().get_row() < 0 && self.tab < 3 { Zone::Buttons } else { Zone::Rows };
+                self.zone = if self.lines.is_empty() || self.ui().get_row_at() < 0 && self.tab < 3 { Zone::Buttons } else { Zone::Rows };
                 self.button = 0;
                 self.fill();
             }
@@ -2008,6 +2015,7 @@ fn from_library(item: &LibraryItem) -> Item {
         id: item.id.clone(),
         name: item.name.clone(),
         card: poster.clone(),
+        other: poster.clone(),
         back: or(hub(&item.id, "background"), poster),
         logo: hub(&item.id, "logo"),
         line: kind_name(&item.r#type),
@@ -2054,6 +2062,7 @@ fn from_preview(preview: &MetaItemPreview) -> Item {
         name: preview.name.clone(),
         back: or(or(link(&preview.background), hub(&preview.id, "background")), poster.clone()),
         logo: or(link(&preview.logo), hub(&preview.id, "logo")),
+        other: poster.clone(),
         card: poster,
         line: about(preview, None),
         words: stream_badges::clean(preview.description.as_deref().unwrap_or_default()),
