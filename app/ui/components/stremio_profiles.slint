@@ -12,6 +12,9 @@ export struct StremioProfile {
     name: string,
     letter: string,
     picture: image,
+    // The same as a card, and the light it throws (profile_card.rs).
+    card: image,
+    glow: image,
     // Which of Stremio's pictures it is; -1: another one.
     avatar: int,
     has-pin: bool,
@@ -21,121 +24,140 @@ export struct StremioProfile {
     manages-addons: bool,
 }
 
-component Person inherits Rectangle {
+// One of the cards: the chosen one in front, its neighbours smaller and half behind it.
+component Card inherits Rectangle {
     in property <length> u;
+    in property <length> side;
     in property <image> picture;
+    in property <image> glow;
     in property <string> letter;
     in property <string> name;
     in property <string> note;
-    in property <image> badge;
-    in property <bool> has-badge;
-    in property <bool> chosen;
-    in property <bool> faint;
+    in property <bool> locks;
     in property <bool> adds;
+    // How far from the middle: 0 is the chosen one.
+    in property <int> from;
+    in property <bool> faint;
+    // Which of the three layers this is: what is nearer the middle lies above.
+    in property <int> layer;
     callback clicked;
-    width: 168 * u;
-    height: 196 * u;
-    opacity: root.faint ? 0.45 : 1;
-    animate opacity { duration: 220ms; }
+    private property <int> far: abs(root.from);
+    private property <float> size: far == 0 ? 1 : (far == 1 ? 0.68 : 0.46);
+    private property <float> aside: far == 0 ? 0 : (far == 1 ? 0.66 : 1.08);
+    private property <length> middle: (root.from < 0 ? -1 : 1) * root.aside * root.side;
+    private property <float> dim: far == 0 ? 0 : (root.faint ? 0.75 : (far == 1 ? 0.28 : 0.5));
+    private property <length> now: root.side * root.size;
+    animate middle { duration: 460ms; easing: cubic-bezier(0.25, 1.12, 0.4, 1); }
+    animate now { duration: 460ms; easing: cubic-bezier(0.25, 1.18, 0.4, 1); }
+    animate dim { duration: 260ms; }
+    in property <length> room-x;
+    in property <length> room-y;
+    x: (root.room-x - self.width) / 2 + root.middle;
+    y: (root.room-y - self.height) / 2;
+    width: root.now;
+    height: root.now;
+    visible: min(root.far, 2) == root.layer && root.far < 3;
+    opacity: root.far < 3 ? 1 : 0;
     accessible-role: button;
     accessible-label: root.name;
     accessible-action-default => { root.clicked(); }
-    Rectangle {
-        y: 8 * u;
-        width: 128 * u;
-        height: 128 * u;
-        border-radius: 64 * u;
-        transform-scale: hit.pressed ? 0.96 : (hit.has-hover || root.chosen ? 1.08 : 1);
-        animate transform-scale { duration: 340ms; easing: Motion.spring; }
-        drop-shadow-blur: 24 * u;
-        drop-shadow-offset-y: 8 * u;
-        drop-shadow-color: #00000066;
-        background: root.adds ? #ffffff1f : #6d717c;
-        if (!root.adds) : Portrait { width: 100%; picture: root.picture; letter: root.letter; }
-        if (root.adds) : Image { width: 40 * u; height: 40 * u; source: @image-url("../assets/images/icons/tv/plus.svg"); colorize: white; }
-        Rectangle { border-radius: self.height / 2; border-width: root.chosen ? 3 * u : 0px; border-color: white; }
-        if (root.has-badge) : Rectangle {
-            x: parent.width - self.width - 2 * u;
-            y: parent.height - self.height - 2 * u;
-            width: 34 * u;
-            height: 34 * u;
-            border-radius: 17 * u;
-            background: #3a3a3cf2;
+
+    // Its colours on what it floats over.
+    Image {
+        x: -0.12 * parent.width;
+        y: 0.34 * parent.height;
+        width: 1.24 * parent.width;
+        height: 0.98 * parent.height;
+        source: root.glow;
+        opacity: root.far == 0 ? 0.62 : 0.18;
+        animate opacity { duration: 400ms; }
+        image-fit: fill;
+    }
+    body := Rectangle {
+        transform-scale: hit.pressed ? 0.975 : (hit.has-hover ? 1.015 : 1);
+        animate transform-scale { duration: 300ms; easing: Motion.spring; }
+        if (root.picture.width > 0) : Image { width: 100%; height: 100%; source: root.picture; image-rendering: smooth; colorize: transparent; }
+        if (root.picture.width == 0) : Rectangle {
+            border-radius: 0.23 * self.width;
+            background: root.adds ? #ffffff1a : @linear-gradient(180deg, #8b909c 0%, #565a64 100%);
             border-width: 1px;
             border-color: #ffffff2e;
-            Image { width: 16 * u; height: 16 * u; source: root.badge; colorize: white; }
+            if (!root.adds) : Text { y: 0.16 * parent.height; text: root.letter; color: white; font-family: Tv.font; font-size: 0.38 * root.now; font-weight: 600; }
+            if (root.adds) : Image { y: 0.28 * parent.height; width: 0.24 * root.now; height: self.width; source: @image-url("../assets/images/icons/tv/plus.svg"); colorize: white; }
         }
-    }
-    Text {
-        y: 148 * u;
-        width: parent.width;
-        text: root.name;
-        color: hit.has-hover || root.chosen ? white : Tv.second;
-        font-family: Tv.text-font;
-        font-size: 15 * u;
-        font-weight: 600;
-        horizontal-alignment: center;
-        overflow: elide;
-    }
-    if (root.note != "") : Text {
-        y: 170 * u;
-        width: parent.width;
-        text: root.note;
-        color: Tv.third;
-        font-family: Tv.text-font;
-        font-size: 12 * u;
-        horizontal-alignment: center;
-        overflow: elide;
+        Rectangle { border-radius: 0.24 * self.width; background: black; opacity: root.dim; }
+        VerticalLayout {
+            y: 0.745 * parent.height;
+            height: 0.2 * parent.height;
+            width: parent.width;
+            alignment: start;
+            padding-left: 0.08 * root.now;
+            padding-right: 0.08 * root.now;
+            spacing: 0.005 * root.now;
+            opacity: 1 - root.dim * 0.7;
+            Text {
+                text: root.name;
+                color: white;
+                font-family: Tv.font;
+                font-size: 0.088 * root.now;
+                font-weight: 600;
+                letter-spacing: -0.2 * u;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 0.016 * root.now;
+                if (root.locks) : VerticalLayout { alignment: center; Image { width: 0.05 * root.now; height: self.width; source: @image-url("../assets/images/icons/tv/lock.svg"); colorize: #ffffffd9; } }
+                Text { text: root.note; color: #ffffffd9; font-family: Tv.text-font; font-size: 0.054 * root.now; font-weight: 500; }
+            }
+        }
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-// Four numbers, as a row of dots that fills while they are typed.
+component Arrow inherits ButtonSurface {
+    in property <length> u;
+    in property <image> icon;
+    in property <bool> there;
+    width: 44 * u;
+    height: 44 * u;
+    border-radius: 22 * u;
+    background: self.has-hover ? Tv.glass-lit : Tv.glass;
+    opacity: root.there ? 1 : 0;
+    animate opacity { duration: 200ms; }
+    Image { width: 18 * u; height: 18 * u; source: root.icon; colorize: white; }
+}
+
+// Four numbers, as a row of dots that fills while they are typed. A wrong one shakes its head, as at a Mac's login.
 component PinDots inherits Rectangle {
     in property <length> u;
+    in property <int> typed;
     in property <bool> wrong;
-    in property <bool> busy;
-    callback typed(string);
-    callback begun;
-    callback escaped;
-    public function clear() { field.text = ""; }
-    public function focus-input() { field.focus(); }
-    height: 44 * u;
-    width: 200 * u;
+    private property <int> step: 0;
+    changed wrong => { if (root.wrong) { root.step = 1; } }
+    shaking := Timer { interval: 60ms; running: root.step > 0; triggered => { root.step = root.step >= 6 ? 0 : root.step + 1; } }
+    height: 40 * u;
+    width: 168 * u;
+    // The field, as a Mac asks for a password: a capsule of glass.
+    Rectangle { border-radius: self.height / 2; background: Tv.glass-dark; border-width: 1px; border-color: root.wrong ? #ff69618c : #ffffff26; animate border-color { duration: 160ms; } }
     HorizontalLayout {
+        x: (root.step == 0 || root.step == 6 ? 0 : (mod(root.step, 2) == 1 ? -1 : 1) * (7 - root.step) * 2.4) * u;
+        animate x { duration: 60ms; easing: ease-in-out; }
+        width: 100%;
         alignment: center;
-        spacing: 20 * u;
+        spacing: 16 * u;
         for i in 4 : VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 16 * u;
-                height: 16 * u;
-                border-radius: 8 * u;
-                border-width: 1.5 * u;
-                border-color: root.wrong ? #ff6961 : #ffffffb3;
-                background: field.text.character-count > i ? (root.wrong ? #ff6961 : white) : transparent;
+                width: 10 * u;
+                height: 10 * u;
+                border-radius: 5 * u;
+                background: root.typed > i ? white : (root.wrong ? #ff6961b3 : #ffffff40);
                 animate background { duration: 120ms; }
             }
         }
     }
-    field := TextInput {
-        width: 100%;
-        height: 100%;
-        opacity: 0;
-        input-type: InputType.number;
-        single-line: true;
-        accessible-label: @tr("PIN");
-        key-pressed(e) => {
-            if (e.text == Key.Escape) { root.escaped(); return accept; }
-            return reject;
-        }
-        edited => {
-            root.begun();
-            if (self.text.character-count > 4) { self.text = ""; }
-            if (self.text.character-count == 4 && !root.busy) { root.typed(self.text); }
-        }
-    }
-    TouchArea { clicked => { field.focus(); } }
 }
 
 component Choice inherits HorizontalLayout {
@@ -152,7 +174,7 @@ component Choice inherits HorizontalLayout {
 export component StremioProfiles inherits Rectangle {
     in property <[StremioProfile]> profiles: [];
     in property <[image]> pictures: [];
-    in property <string> error-message: "";
+    in-out property <string> error-message: "";
     in property <bool> busy;
     // Somebody has to be chosen first: there is nothing to go back to.
     in property <bool> gate;
@@ -161,7 +183,7 @@ export component StremioProfiles inherits Rectangle {
     in-out property <bool> editing: false;
     // It is there; each time it comes it begins anew, without a PIN left in it.
     in property <bool> shown;
-    changed shown => { root.asks = ""; root.wrong = false; root.form-open = false; root.form-pin = ""; dots.clear(); if (root.shown) { keys.focus(); } }
+    changed shown => { root.asks = ""; root.wrong = false; root.form-open = false; root.form-pin = ""; root.empty(); if (root.shown) { root.at = root.own; keys.focus(); } }
     changed form-open => { if (!root.form-open) { root.form-pin = ""; keys.focus(); } }
     in property <length> unit: Theme.root-font-size;
     callback chosen(string, string);
@@ -171,13 +193,50 @@ export component StremioProfiles inherits Rectangle {
     callback close;
 
     private property <length> u: root.unit / 14;
-    private property <length> cell: 176 * u;
     private property <bool> adds: root.editing && root.room;
     private property <int> count: root.profiles.length + (root.adds ? 1 : 0);
-    private property <int> across: max(1, min(root.count, floor((root.width - 80 * u) / root.cell)));
-    private property <int> lines: ceil(root.count / root.across);
+    // Which card is in front.
+    private property <int> at: 0;
+    private property <length> side: min(410 * u, min(0.46 * root.height, 0.40 * root.width));
+    private property <duration> rolled: 0ms;
+    // The arrows are for the pointer: without it they stay away.
+    private property <bool> near: wheel.has-hover && wheel.mouse-y > 0.2 * root.height && wheel.mouse-y < 0.75 * root.height;
+    // Whoever is open now is in front at first.
+    in property <int> own;
+    changed own => { if (root.asks == "" && !root.editing) { root.at = root.own; } }
+    function go(by: int) {
+        if (root.busy || root.form-open) { return; }
+        root.asks = "";
+        root.error-message = "";
+        root.empty();
+        root.at = clamp(root.at + by, 0, max(0, root.count - 1));
+    }
+    function open-at(i: int) {
+        if (root.busy) { return; }
+        if (i != root.at) { root.go(i - root.at); return; }
+        if (i >= root.profiles.length) { root.edit({ id: "", name: "", letter: "+", avatar: -1 }); return; }
+        if (root.editing) { root.edit(root.profiles[i]); return; }
+        if (root.profiles[i].locked) { return; }
+        if (root.profiles[i].has-pin) { root.asks = root.profiles[i].id; } else { root.asks = ""; root.chosen(root.profiles[i].id, ""); }
+    }
+    // (Whose PIN it is and what was typed go together, in one step: nothing in between can empty it.)
+    function number(text: string) {
+        if (root.typed-for != root.profiles[root.at].id || root.pin.character-count >= 4) {
+            root.typed-for = root.profiles[root.at].id;
+            root.pin = text;
+        } else {
+            root.pin = root.pin + text;
+        }
+        root.wrong = false;
+        root.asks = root.typed-for;
+        if (root.pin.character-count == 4) { root.chosen(root.asks, root.pin); }
+    }
+    function empty() { root.pin = ""; root.typed-for = ""; }
+    changed count => { root.at = clamp(root.at, 0, max(0, root.count - 1)); }
     private property <string> asks: "";
     private property <bool> wrong: false;
+    private property <string> pin: "";
+    private property <string> typed-for: "";
 
     // The sheet.
     private property <bool> form-open: false;
@@ -194,7 +253,7 @@ export component StremioProfiles inherits Rectangle {
     // Escape: one step back. False: there is none.
     public function back() -> bool {
         if (root.form-open) { root.form-open = false; return true; }
-        if (root.asks != "") { root.asks = ""; return true; }
+        if (root.asks != "") { root.asks = ""; root.empty(); root.error-message = ""; return true; }
         if (root.editing) { root.editing = false; return true; }
         if (root.gate) { return false; }
         root.close();
@@ -213,9 +272,9 @@ export component StremioProfiles inherits Rectangle {
     }
     changed error-message => {
         root.wrong = root.error-message != "" && root.asks != "";
-        if (root.wrong) { dots.clear(); }
+        if (root.wrong) { root.empty(); }
     }
-    changed asks => { if (root.asks != "") { dots.clear(); root.wrong = false; dots.focus-input(); } else { keys.focus(); } }
+    changed asks => { if (root.asks != root.typed-for) { root.empty(); } }
 
     background: Tv.page;
     accessible-role: list;
@@ -226,14 +285,48 @@ export component StremioProfiles inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(e) => {
-            if (e.text == Key.Escape && root.back()) { return accept; }
+            // (Never in one condition with the key: Slint calls it whatever the key was.)
+            if (e.text == Key.Escape) { root.back(); return accept; }
+            if (e.text == Key.LeftArrow) { root.go(-1); return accept; }
+            if (e.text == Key.RightArrow) { root.go(1); return accept; }
+            if (e.text == Key.Return || e.text == Key.Space) { root.open-at(root.at); return accept; }
+            // A number: whoever is in front types their PIN already.
+            if (!root.editing && !root.busy && e.text.is-float() && root.at < root.profiles.length
+                && root.profiles[root.at].has-pin && !root.profiles[root.at].locked) {
+                root.number(e.text);
+                return accept;
+            }
+            if (e.text == Key.Backspace) { root.empty(); return accept; }
             return reject;
+        }
+    }
+
+    // The light of whoever is in front, on the whole room.
+    for person[i] in root.profiles : Image {
+        x: -0.25 * root.width;
+        y: -0.35 * root.height;
+        width: 1.5 * root.width;
+        height: 1.7 * root.height;
+        source: person.glow;
+        image-fit: fill;
+        opacity: root.at == i ? 0.30 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 700ms; easing: ease-in-out; }
+    }
+    wheel := TouchArea {
+        scroll-event(e) => {
+            // (One card for each push, however far a touchpad says it was.)
+            if (animation-tick() - root.rolled > 260ms) {
+                root.rolled = animation-tick();
+                root.go((e.delta-y + e.delta-x) < 0 ? 1 : -1);
+            }
+            return accept;
         }
     }
 
     VerticalLayout {
         alignment: center;
-        spacing: 34 * u;
+        spacing: 26 * u;
 
         Text {
             text: root.editing ? @tr("Edit Profiles") : @tr("Who’s Watching?");
@@ -245,35 +338,39 @@ export component StremioProfiles inherits Rectangle {
         }
 
         Rectangle {
-            height: root.lines * 200 * u;
-            for person[i] in root.profiles : Person {
-                x: (parent.width - min(root.count - floor(i / root.across) * root.across, root.across) * root.cell) / 2 + mod(i, root.across) * root.cell + 4 * u;
-                y: floor(i / root.across) * 200 * u;
-                u: root.u;
-                picture: person.picture;
-                letter: person.letter;
-                name: person.name;
-                note: person.main ? @tr("Main profile") : (person.locked ? @tr("Not available") : "");
-                has-badge: root.editing || person.has-pin;
-                badge: root.editing ? @image-url("../assets/images/icons/tv/pencil.svg") : @image-url("../assets/images/icons/tv/lock.svg");
-                chosen: root.asks == person.id || (root.asks == "" && !root.editing && person.current);
-                faint: (root.asks != "" && root.asks != person.id) || (person.locked && !root.editing);
-                clicked => {
-                    if (root.busy) { return; }
-                    if (root.editing) { root.edit(person); return; }
-                    if (person.locked) { return; }
-                    if (person.has-pin) { root.asks = person.id; } else { root.asks = ""; root.chosen(person.id, ""); }
+            height: root.side * 1.12;
+            // (Three times over, one layer each: a card further away must lie below, on both sides.)
+            for layer in [2, 1, 0] : Rectangle {
+                for person[i] in root.profiles : Card {
+                    u: root.u;
+                    side: root.side;
+                    room-x: parent.width;
+                    room-y: parent.height;
+                    layer: layer;
+                    from: i - root.at;
+                    picture: person.card;
+                    glow: person.glow;
+                    letter: person.letter;
+                    name: person.name;
+                    locks: person.has-pin && !root.editing;
+                    note: root.editing ? @tr("Edit") : (person.locked ? @tr("Not available") : (person.main ? @tr("Main Profile") : (person.has-pin ? @tr("PIN") : (person.current ? @tr("Active Profile") : ""))));
+                    faint: root.asks != "";
+                    clicked => { root.open-at(i); }
+                }
+                if (root.adds) : Card {
+                    u: root.u;
+                    side: root.side;
+                    room-x: parent.width;
+                    room-y: parent.height;
+                    layer: layer;
+                    from: root.count - 1 - root.at;
+                    adds: true;
+                    name: @tr("Add Profile");
+                    clicked => { root.open-at(root.count - 1); }
                 }
             }
-            if (root.adds) : Person {
-                private property <int> i: root.count - 1;
-                x: (parent.width - min(root.count - floor(self.i / root.across) * root.across, root.across) * root.cell) / 2 + mod(self.i, root.across) * root.cell + 4 * u;
-                y: floor(self.i / root.across) * 200 * u;
-                u: root.u;
-                adds: true;
-                name: @tr("Add Profile");
-                clicked => { root.edit({ id: "", name: "", letter: "+", avatar: -1 }); }
-            }
+            Arrow { u: root.u; x: parent.width / 2 - 1.42 * root.side - 60 * u; y: (parent.height - self.height) / 2; there: root.at > 0 && root.near; icon: @image-url("../assets/images/icons/tv/chevron-left.svg"); accessible-name: @tr("Previous"); clicked => { root.go(-1); } }
+            Arrow { u: root.u; x: parent.width / 2 + 1.42 * root.side + 16 * u; y: (parent.height - self.height) / 2; there: root.at < root.count - 1 && root.near; icon: @image-url("../assets/images/icons/tv/chevron-right.svg"); accessible-name: @tr("Next"); clicked => { root.go(1); } }
         }
 
         // Always as high, so that nothing jumps when it's asked for.
@@ -286,14 +383,7 @@ export component StremioProfiles inherits Rectangle {
                 Text { text: @tr("Enter PIN"); color: Tv.second; font-family: Tv.text-font; font-size: 14 * u; horizontal-alignment: center; }
                 HorizontalLayout {
                     alignment: center;
-                    dots := PinDots {
-                        u: root.u;
-                        wrong: root.wrong;
-                        busy: root.busy;
-                        escaped => { root.back(); }
-                        begun => { root.wrong = false; }
-                        typed(pin) => { root.chosen(root.asks, pin); }
-                    }
+                    PinDots { u: root.u; wrong: root.wrong; typed: root.pin.character-count; }
                 }
             }
             if (root.asks == "" && !root.busy) : HorizontalLayout {

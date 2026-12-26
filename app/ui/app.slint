@@ -1006,6 +1006,7 @@ export component MainWindow inherits Window {
     // The Stremio account's own profiles (stremio_profiles.rs).
     in property <[StremioProfile]> stremio-profiles: [];
     in property <[image]> stremio-pictures: [];
+    in property <int> stremio-profile-own;
     in property <string> stremio-profile-name;
     in property <image> stremio-profile-picture;
     in property <bool> stremio-addons-locked;
@@ -2625,7 +2626,8 @@ export component MainWindow inherits Window {
             height: 100%;
             z: 2050;
             unit: root.ui-unit;
-            open: root.event-modal-open;
+            // (After who is watching, not on top of it.)
+            open: root.event-modal-open && !root.show-stremio-picker;
             event-id: root.event-modal-id;
             title: root.event-modal-title;
             message: root.event-modal-message;
@@ -2656,8 +2658,9 @@ export component MainWindow inherits Window {
             z: 1950;
             unit: root.ui-unit;
             profiles: root.show-stremio-picker ? root.stremio-profiles : [];
+            own: root.stremio-profile-own;
             pictures: root.show-stremio-picker ? root.stremio-pictures : [];
-            error-message: root.stremio-picker-error;
+            error-message <=> root.stremio-picker-error;
             busy: root.stremio-picker-busy;
             gate: root.stremio-picker-gate;
             editable: root.stremio-profiles-editable;

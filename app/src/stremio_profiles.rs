@@ -4,14 +4,14 @@
 use crate::{
     AppModel, MainWindow, StremioProfile,
     navigation::{NavigationController, NavigationIntent, Tab},
-    profiles,
+    profile_card, profiles,
 };
 use core_env::DesktopEnv;
 use credential_store::{CredentialError, CredentialRef, CredentialStore, SecretKind, SecretValue};
 use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use slint::ComponentHandle;
+use slint::{ComponentHandle, Rgba8Pixel, SharedPixelBuffer};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{Arc, Mutex, MutexGuard, OnceLock},
@@ -48,11 +48,29 @@ struct State {
     /// The main account's key, while another profile is open.
     main_key: Option<String>,
     account: Option<Account>,
-    /// Files with the pictures, by their links.
-    pictures: BTreeMap<String, std::path::PathBuf>,
+    /// The pictures, by their links.
+    pictures: BTreeMap<String, Looks>,
     opening: Option<(String, oneshot::Sender<Result<(), String>>)>,
     /// Nobody has said yet who is watching.
     gate: bool,
+}
+
+type Pixels = SharedPixelBuffer<Rgba8Pixel>;
+
+/// A picture, as a card, and the light it throws.
+#[derive(Clone)]
+struct Looks {
+    plain: Pixels,
+    card: Pixels,
+    glow: Pixels,
+}
+
+impl Looks {
+    fn of(plain: Pixels) -> Self {
+        let made = profile_card::make(plain.as_bytes(), plain.width() as usize, plain.height() as usize);
+        let pixels = |bytes: &[u8], side: usize| Pixels::clone_from_slice(bytes, side as u32, side as u32);
+        Self { card: pixels(&made.card, profile_card::SIDE), glow: pixels(&made.glow, profile_card::GLOW), plain }
+    }
 }
 
 /// What is known of the account, kept for the next start.
@@ -241,7 +259,7 @@ impl Account {
 
 fn picture_link(person: &Person) -> Option<String> {
     let own = person.gravatar.as_deref().and_then(gravatar_hash);
-    own.map(|hash| format!("https://gravatar.com/avatar/{hash}?s=256&r=g&d=404")).or_else(|| stremio_picture(person.avatar?))
+    own.map(|hash| format!("https://gravatar.com/avatar/{hash}?s=512&r=g&d=404")).or_else(|| stremio_picture(person.avatar?))
 }
 
 fn stremio_picture(number: i32) -> Option<String> {
@@ -295,9 +313,8 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
     };
     let signed_in = !current.is_empty();
     on_screen(ui, move |ui| {
-        let load = |link: Option<String>| {
-            link.and_then(|link| files.get(&link).cloned()).and_then(|file| slint::Image::load_from_path(&file).ok()).unwrap_or_default()
-        };
+        let looks = |link: Option<String>| link.and_then(|link| files.get(&link));
+        let image = |pixels: Option<&Pixels>| pixels.cloned().map(slint::Image::from_rgba8).unwrap_or_default();
         let people: Vec<StremioProfile> = account
             .profiles
             .iter()
@@ -305,7 +322,9 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
                 id: person.id.as_str().into(),
                 name: person.name.as_str().into(),
                 letter: person.name.chars().take(1).flat_map(char::to_uppercase).collect::<String>().into(),
-                picture: load(picture_link(person)),
+                picture: image(looks(picture_link(person)).map(|looks| &looks.plain)),
+                card: image(looks(picture_link(person)).map(|looks| &looks.card)),
+                glow: image(looks(picture_link(person)).map(|looks| &looks.glow)),
                 avatar: person.avatar.filter(|_| person.gravatar.is_none()).unwrap_or(-1),
                 has_pin: person.has_pin,
                 main: person.id == account.main,
@@ -315,6 +334,8 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
             })
             .collect();
         let own = people.iter().find(|person| person.current).cloned().unwrap_or_default();
+        let place = people.iter().position(|person| person.current).unwrap_or(0);
+        ui.set_stremio_profile_own(i32::try_from(place).unwrap_or(0));
         let is_main = signed_in && current == account.main;
         ui.set_stremio_profile_name(if account.several() { own.name.clone() } else { "".into() });
         ui.set_stremio_profile_picture(own.picture.clone());
@@ -323,7 +344,7 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
         ui.set_stremio_profiles_room(is_main && account.profiles.len().max(1) < account.room);
         ui.set_stremio_profiles_switchable(signed_in && account.several() && (is_main || main_known));
         ui.set_stremio_profiles(slint::ModelRc::new(slint::VecModel::from(people)));
-        let pictures: Vec<slint::Image> = (0..PICTURES as i32).map(|number| load(stremio_picture(number))).collect();
+        let pictures: Vec<slint::Image> = (0..PICTURES as i32).map(|number| image(looks(stremio_picture(number)).map(|looks| &looks.plain))).collect();
         ui.set_stremio_pictures(slint::ModelRc::new(slint::VecModel::from(pictures)));
     });
 }
@@ -342,7 +363,8 @@ fn fetch_pictures(ui: slint::Weak<MainWindow>, runtime: App, all: bool) {
             return;
         }
         let files = futures::future::join_all(links.into_iter().map(|link| async move {
-            crate::image_cache::cover_art_file(link.clone()).await.map(|file| (link, file))
+            let plain = crate::image_cache::picture(&link).await?;
+            tokio::task::spawn_blocking(move || (link, Looks::of(plain))).await.ok()
         }))
         .await;
         state().pictures.extend(files.into_iter().flatten());

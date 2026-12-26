@@ -80,6 +80,7 @@ mod shrink;
 mod single_instance;
 mod taskbar_media;
 mod thumbnail_preview;
+mod profile_card;
 mod stremio_profiles;
 mod stream_badges;
 mod trailer_links;

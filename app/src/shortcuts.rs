@@ -879,6 +879,17 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                 // itself is asked too.)
                 let typing = dispatcher.ime_editing || ui.get_typing();
                 let chord = dispatcher.chord(&event.logical_key);
+                // Who's watching isn't said yet: the pages behind get no keys. A PIN's numbers used to open them.
+                if ui.get_show_stremio_picker() || ui.get_show_profile_picker() {
+                    if ui.get_show_stremio_picker()
+                        && event.state == winit::event::ElementState::Pressed
+                        && chord.as_ref().and_then(page_key) == Some(PageKey::Escape)
+                    {
+                        ui.invoke_escape();
+                        return EventResult::PreventDefault;
+                    }
+                    return EventResult::Propagate;
+                }
                 if typing && !ui.get_show_player() {
                     // (A sheet closes also while something is typed in it.)
                     if ui.get_sheet_open()
