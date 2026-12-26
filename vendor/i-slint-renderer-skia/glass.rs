@@ -201,7 +201,7 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
             let argb = stop.color.to_argb_u8();
             *said = [argb.red, argb.green, argb.blue].map(f32::from);
         }
-        return drops(canvas, shape, said, alpha);
+        return drops(canvas, shape, said, scale, alpha);
     }
     let cover = cover.color.to_argb_u8();
     let cover = [cover.red, cover.green, cover.blue, cover.alpha].map(|part| f32::from(part) / 255.);
@@ -355,7 +355,13 @@ uniform shader behind;
 uniform float4 box;     // left, top, width, pixels to a point (it's 300 x 336 points)
 uniform float4 a;       // how far open, a gulp, how wrong, pressed
 uniform float4 b;       // where the pointer is, how much it's felt, -
-uniform float4 c;       // a drop on its way: from which number, how far, to which dot, -
+uniform float4 c;       // a drop on its way: from which number, how far, to which dot; the screen's scale
+// The very glass the play button has (TILE).
+uniform float3 tone;
+uniform float2 bend;
+uniform float4 rim;
+float bright(float3 x) { return dot(x, float3(0.2126, 0.7152, 0.0722)); }
+float part(float x, float wide) { return x < wide ? x - x * x / (2.0 * wide) : 0.5 * wide; }
 
 float melt(float x, float y, float k) {
     float h = max(k - abs(x - y), 0.0) / k;
@@ -398,28 +404,30 @@ half4 main(float2 pixel) {
     float2 p = (pixel - box.xy) / s;
     float d = liquid(p);
     float covered = clamp(0.5 - d * s, 0.0, 1.0);
-    // Its shadow, right below it.
-    float shadow = 0.20 * (1.0 - smoothstep(-2.0, 13.0, liquid(p - float2(0.0, 4.0))));
-    if (covered <= 0.0) { return half4(0.0, 0.0, 0.0, half(shadow)); }
     float2 way = float2(liquid(p + float2(0.6, 0.0)) - liquid(p - float2(0.6, 0.0)), liquid(p + float2(0.0, 0.6)) - liquid(p - float2(0.0, 0.6)));
     way /= max(length(way), 0.001);
-    float deep = max(-d, 0.0);
-    float edge = clamp(1.0 - deep / 17.0, 0.0, 1.0);
-    float in_ = 38.0 * s * (1.0 - sqrt(max(1.0 - edge * edge, 0.0)));
-    float3 seen = float3(behind.eval(pixel - way * in_ * 0.92).r, behind.eval(pixel - way * in_).g, behind.eval(pixel - way * in_ * 1.08).b);
-    float3 col = seen * 0.93 + 0.055;
-    // Lighter where the pointer is felt, and in a gulp.
-    float near = smoothstep(46.0, 62.0, p.y) * feels(p);
-    col += near * (0.10 + 0.24 * a.w) + 0.07 * a.y * (1.0 - smoothstep(40.0, 60.0, p.y));
-    col = mix(col, float3(1.0, 0.36, 0.33), 0.30 * a.z * (1.0 - smoothstep(40.0, 60.0, p.y)));
-    // Light from the upper left on the rim, and what comes out again across from it.
-    float faces = dot(way, float2(-0.50, -0.866));
-    float lit = pow(max(faces, 0.0), 1.6) + 0.55 * pow(max(-faces, 0.0), 2.4);
-    float line = smoothstep(0.0, 0.5, deep) * (1.0 - smoothstep(0.9, 2.2, deep));
-    col += (0.26 + 0.44 * lit) * line + 0.13 * lit * exp(-deep / 3.6);
-    col -= 0.05 * edge * (1.0 - lit);
+    float dark = 0.5 * abs(way.x) * clamp(min(d * s + 0.5, 0.5 * c.w) - max(d * s - 0.5, 0.0), 0.0, 1.0);
+    if (covered <= 0.0) { return half4(0.0, 0.0, 0.0, half(dark)); }
+    float key = smoothstep(44.0, 56.0, p.y);
+    float deep = max(-d, 0.0) * s / c.w;
+    float up = abs(way.y);
+    float edge = clamp(1.0 - deep / bend.x, 0.0, 1.0);
+    float far = min(bend.y * c.w, 0.8 * mix(20.0, 28.0, key) * s);
+    float3 seen = float3(behind.eval(pixel - way * far * (1.0 - sqrt(max(1.0 - edge * edge, 0.0)))).rgb);
+    float light = bright(seen);
+    float3 col = float3(tone.x * light + tone.y) + (seen - light) * tone.z;
+    // As dark as the play button's, and as light as that is under the pointer.
+    float near = key * feels(p);
+    col = mix(col, float3(0.0), 0.05 * (1.0 - near));
+    col = mix(col, float3(1.0), near * (0.15 + 0.12 * a.w) + 0.10 * a.y * (1.0 - key));
+    col = mix(col, float3(1.0, 0.36, 0.33), 0.30 * a.z * (1.0 - key));
+    float level = smoothstep(0.95, 0.998, up) * (1.0 - key);
+    float half_px = 0.5 / c.w;
+    float line = (part(deep + half_px, rim.z) - part(max(deep - half_px, 0.0), rim.z)) / (2.0 * half_px);
+    float around = 1.0 - (1.0 - up) * (1.0 - up) * (1.0 - up);
+    col += mix(rim.y * around * (1.0 + 1.4 * key), rim.x, level) * line + mix(0.27 * up, 1.0, level) * rim.w * exp(-deep / 2.0);
     col = clamp(col, 0.0, 1.0);
-    return half4(half3(col * covered), half(covered + shadow * (1.0 - covered)));
+    return half4(half3(col * covered), half(covered + dark * (1.0 - covered)));
 }
 "#;
 
@@ -430,7 +438,7 @@ thread_local! {
 }
 
 /// Returns whether it was painted.
-fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], alpha: f32) -> bool {
+fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], screen: f32, alpha: f32) -> bool {
     let bounds = *shape.rect();
     let scale = bounds.width() / 300.;
     let filter = DROPS_EFFECT.with(|effect| {
@@ -442,8 +450,11 @@ fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], alpha: f32) -> boo
         set("box", &[bounds.left, bounds.top, bounds.width(), scale]);
         set("a", &[open, part(said[0][2]), part(said[1][1]), part(said[1][2])]);
         set("b", &[part(said[2][0]) * 300., part(said[2][1]) * 336., part(said[2][2]), 0.]);
-        set("c", &[said[3][0], part(said[3][1]), said[3][2], 0.]);
-        let blur = 2.2 * scale;
+        set("c", &[said[3][0], part(said[3][1]), said[3][2], screen]);
+        set("tone", &TILE.tone);
+        set("bend", &TILE.bend);
+        set("rim", &TILE.rim);
+        let blur = TILE.frost * screen;
         let blurred = image_filters::blur((blur, blur), TileMode::Mirror, None, None)?;
         if fits { image_filters::runtime_shader(&shader, "behind", blurred) } else { None }
     });
