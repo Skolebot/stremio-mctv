@@ -1,0 +1,73 @@
+name: Shield
+on:
+  push:
+    branches: ["shield"]
+permissions:
+  contents: read
+concurrency:
+  group: shield
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_NDK_PLATFORM: "28"
+jobs:
+  build:
+    name: Build (${{ matrix.abi }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: x86_64, target: x86_64-linux-android }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: |
+          rustup toolchain install nightly-2026-07-31 --profile minimal --target ${{ matrix.target }}
+          rustup default nightly-2026-07-31
+          cargo install cargo-ndk --locked --version 4.1.2
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: shield
+          key: ${{ matrix.abi }}
+      - name: The Rust side
+        working-directory: shield
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          export JAVA_HOME="$JAVA_HOME_17_X64" ANDROID_PLATFORM=android-35
+          cargo ndk -t ${{ matrix.abi }} -o out build --release --lib --locked
+          ls -la out/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rust-${{ matrix.abi }}
+          path: shield/out
+          retention-days: 3
+  apk:
+    name: App
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rust-*
+          merge-multiple: true
+          path: shield/android/app/src/main/jniLibs
+      - name: The app
+        working-directory: shield/android
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          ls -laR app/src/main/jniLibs
+          curl -sSfL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o /tmp/g.zip && unzip -q /tmp/g.zip -d /tmp
+          /tmp/gradle-8.10.2/bin/gradle --no-daemon -q assembleRelease
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/out/StremioTV.apk"
+          ls -la "$GITHUB_WORKSPACE/out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: StremioTV-Shield
+          path: out/StremioTV.apk

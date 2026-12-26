@@ -1,0 +1,416 @@
+import "./fonts/Inter-Medium.otf";
+import "./fonts/Inter-SemiBold.otf";
+import "./fonts/Inter-Bold.otf";
+import "./fonts/Inter-ExtraBold.otf";
+import { Glass, FilmGlass, Sign, Busy, Words } from "glass.slint";
+
+export struct Card { title: string, sub: string, picture: image, here: bool, progress: float, seen: bool }
+export struct Row { title: string, y: length, wide: bool, cards: [Card] }
+export struct Source { res: string, title: string, facts: string, from: string, badges: [string], ready: int }
+export struct Hero { title: string, logo: image, has-logo: bool, line: string, words: string }
+
+// One screen of a television is 960 × 540 here, whatever it really has.
+export component TvWindow inherits Window {
+    title: "Stremio TV";
+    default-font-family: "Inter";
+    default-font-weight: 500;
+    width: 960px; height: 540px;
+    background: page == 3 ? transparent : black;
+    no-frame: true;
+
+    // 0 sign in, 1 rows, 2 a film, 3 playing
+    in property <int> page: 1;
+    in property <int> tab;
+    in property <bool> bar-chosen;
+    in property <bool> bar-shown: true;
+    in property <image> behind-a;
+    in property <image> behind-b;
+    in property <bool> behind-second;
+    in property <string> note;
+
+    // rows
+    in property <Hero> hero;
+    in property <float> hero-shown: 1;
+    in property <[string]> buttons;
+    in property <int> button: -1;
+    in property <[Row]> rows;
+    in property <int> row: -1;
+    in property <int> row-near;
+    in property <int> col;
+    in property <[length]> slides;
+    in property <length> scroll;
+    in property <bool> busy;
+    in property <string> empty;
+    // looking for something
+    in property <string> looked-for;
+    in property <[string]> letters;
+    in property <int> letter: -1;
+    // settings
+    in property <[string]> set-names;
+    in property <[string]> set-values;
+    in property <int> set-at: -1;
+    in property <string> set-foot;
+    // sign in
+    in property <string> code;
+    in property <image> square;
+    in property <bool> has-square;
+    // a film
+    in property <[string]> seasons;
+    in property <int> season;
+    in property <int> season-at: -1;
+    in property <[Card]> parts;
+    in property <int> part-at: -1;
+    in property <length> part-slide;
+    in property <length> film-scroll;
+    // sources
+    in property <bool> sources-out;
+    in property <[Source]> sources;
+    in property <int> source-at;
+    in property <length> source-slide;
+    in property <string> sources-say;
+    // playing
+    in property <image> film;
+    in property <bool> fake-film;
+    in property <bool> buttons-out;
+    in property <bool> playing: true;
+    in property <int> play-at: 1; // 0–2 the middle, 3 the line, 4 words, 5 sound, 6 next
+    in property <bool> has-next;
+    in property <float> done;
+    in property <float> loaded;
+    in property <string> time-now;
+    in property <string> time-left;
+    in property <string> play-title;
+    in property <string> play-line;
+    in property <string> words-now;
+    in property <bool> waiting;
+    in property <bool> fast;
+    in property <string> pick-title;
+    in property <[string]> pick;
+    in property <int> pick-at;
+    in property <int> pick-is;
+    in property <length> pick-slide;
+
+    callback key(string, bool) -> bool;
+    callback key-up(string);
+    forward-focus: keys;
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(e) => { root.key(e.text, e.repeat) ? accept : reject }
+        key-released(e) => { root.key-up(e.text); accept }
+    }
+
+    // ---------------------------------------------------------------- behind everything
+    if page == 1 || page == 2 || (page == 3 && fake-film): Rectangle {
+        Image { width: 100%; height: 100%; source: behind-a; image-fit: cover; opacity: behind-second ? 0 : 1; animate opacity { duration: 420ms; easing: ease-in-out; } }
+        Image { width: 100%; height: 100%; source: behind-b; image-fit: cover; opacity: behind-second ? 1 : 0; animate opacity { duration: 420ms; easing: ease-in-out; } }
+    }
+    if page == 1 || page == 2: Rectangle {
+        Rectangle { background: @linear-gradient(90deg, #000000c0 0%, #00000070 38%, #00000000 72%); }
+        Rectangle { background: @linear-gradient(180deg, #00000038 0%, #00000000 22%, #00000030 48%, #000000d8 88%, #000000e8 100%); }
+        // Rows and lists are easier to look at over something calm.
+        Rectangle { background: #000000; opacity: page == 2 ? 0 : 0.55 * (1 - hero-shown); animate opacity { duration: 420ms; } }
+    }
+    if page == 0: Rectangle { background: @radial-gradient(circle, #1d2740 0%, #0a0d18 60%, #05060b 100%); }
+
+    // ---------------------------------------------------------------- rows
+    if page == 1: rows-page := Rectangle {
+        property <length> up: root.scroll;
+        animate up { duration: 420ms; easing: cubic-bezier(0.22, 0.9, 0.26, 1); }
+
+        if tab < 3 && root.hero-shown > 0.5: Rectangle {
+            y: -rows-page.up;
+            if hero.has-logo: Image { x: 46px; y: 150px; width: 300px; height: 92px; source: hero.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+            if !hero.has-logo: Words { x: 46px; y: 176px; width: 560px; text: hero.title; font-size: 50px; font-weight: 800; vertical-alignment: bottom; height: 66px; letter-spacing: -0.8px; }
+            Words { x: 46px; y: 254px; width: 560px; text: hero.line; font-size: 14.500px; font-weight: 600; color: #ffffffcc; }
+            Words { x: 46px; y: 276px; width: 470px; height: 38px; text: hero.words; font-size: 14px; color: #ffffffd8; wrap: word-wrap; }
+            for name[i] in root.buttons: Glass {
+                property <bool> on: root.button == i;
+                property <length> own: i == 0 ? 118px : 42px;
+                width: own + (on ? 7px : 0px); height: on ? 45px : 42px;
+                x: 46px + (i == 0 ? 0px : 130px + (i - 1) * 54px) - (on ? 3.500px : 0px); y: 324px - (on ? 1.500px : 0px);
+                animate width, height, x, y { duration: 200ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
+                cover: on ? #ffffffd6 : #ffffff00;
+                if i == 0: Sign { x: 24px; name: "play"; size: 18px; ink: on ? #101012 : white; }
+                if i == 0: Words { x: 50px; text: name; font-size: 17px; font-weight: 700; color: on ? #101012 : white; animate color { duration: 160ms; } }
+                if i > 0: Sign { name: name; size: 20px; ink: on ? #101012 : white; }
+            }
+        }
+
+        if tab == 4: Rectangle {
+            y: -rows-page.up;
+            Words { x: 46px; y: 84px; width: 868px; height: 48px; vertical-alignment: center; text: looked-for == "" ? "Films, series and people" : looked-for; color: looked-for == "" ? #ffffff66 : white; font-size: 34px; font-weight: 700; }
+            Rectangle { x: 46px; y: 134px; width: 868px; height: 1px; background: #ffffff30; }
+            for name[i] in root.letters: Rectangle {
+                property <bool> on: root.letter == i;
+                property <length> wide: i < 29 ? 24.500px : 52px;
+                x: 44px + (i < 29 ? i * 24.500px : 29 * 24.500px + (i - 29) * 55px); y: 144px; width: wide; height: 32px;
+                Rectangle { width: on ? parent.width + (i < 29 ? 10px : 4px) : 0px; height: on ? 38px : 0px; border-radius: 11px; background: white; animate width, height { duration: 130ms; easing: ease-out; } }
+                Words { text: name; font-size: i < 29 ? (on ? 21px : 18px) : 13px; font-weight: 600; color: on ? #101012 : #ffffffcc; overflow: clip; }
+            }
+        }
+
+        if tab == 5: Rectangle {
+            Words { x: 46px; y: 92px; text: "Settings"; font-size: 34px; font-weight: 700; }
+            for name[i] in root.set-names: Rectangle {
+                property <bool> on: root.set-at == i;
+                x: 46px - (on ? 6px : 0px); y: 152px + i * 50px - (on ? 2px : 0px); width: on ? 632px : 620px; height: on ? 48px : 44px; border-radius: 15px;
+                background: on ? white : #ffffff16;
+                animate x, y, width, height { duration: 170ms; easing: ease-out; }
+                Words { x: 20px; text: name; font-size: 16px; font-weight: 600; color: on ? #101012 : white; }
+                Words { x: parent.width - self.width - 20px; text: root.set-values[i]; font-size: 16px; color: on ? #55555a : #ffffff99; }
+            }
+            Words { x: 46px; y: 152px + root.set-names.length * 50px + 14px; width: 620px; text: set-foot; font-size: 13px; color: #ffffff80; wrap: word-wrap; }
+        }
+
+        for line[r] in root.rows: Rectangle {
+            x: 0px; y: line.y - rows-page.up; width: 960px; height: 10px;
+            if r >= root.row-near - 1 && r <= root.row-near + 2: Rectangle {
+                x: 0px; y: 0px;
+                property <length> cw: line.wide ? 200px : 128px;
+                property <length> ch: line.wide ? 112.500px : 192px;
+                property <length> slide: root.slides[r];
+                animate slide { duration: 380ms; easing: cubic-bezier(0.22, 0.9, 0.26, 1); }
+                Words { x: 46px; y: 0px; width: 800px; text: line.title; font-size: 18px; font-weight: 700; }
+                for card[c] in line.cards: Rectangle {
+                    property <bool> on: root.row == r && root.col == c;
+                    property <length> at: 46px + c * (cw + 18px) - slide;
+                    x: at; y: 32px; width: cw; height: ch;
+                    if at > -cw - 20px && at < 980px: Rectangle {
+                        property <float> lift: on ? 1.12 : 1;
+                        animate lift { duration: 260ms; easing: cubic-bezier(0.25, 1.25, 0.45, 1); }
+                        Rectangle {
+                            width: cw * lift; height: ch * lift;
+                            border-radius: 12px * lift;
+                            background: card.here ? #00000001 : #2a2a2e;
+                            drop-shadow-color: #000000a0; drop-shadow-blur: on ? 26px : 0px; drop-shadow-offset-y: on ? 14px : 0px;
+                            if card.here: Image { width: 100%; height: 100%; source: card.picture; image-fit: fill; }
+                            if !card.here || line.wide: Rectangle {
+                                border-radius: 12px * lift;
+                                background: card.here ? @linear-gradient(180deg, #00000000 45%, #000000b0 100%) : transparent;
+                                Words { x: 12px * lift; y: parent.height - self.height - (card.progress > 0 ? 17px : 10px) * lift; width: parent.width - 24px * lift; text: card.title; font-size: 14px * lift; font-weight: 700; wrap: word-wrap; max-height: 60px; }
+                            }
+                            // light on the upper edge, and falling on it
+                            if on: Rectangle { border-radius: 12px * lift; border-width: 1px; border-color: #ffffff50; background: @linear-gradient(165deg, #ffffff38 0%, #ffffff00 42%); }
+                            if card.progress > 0: Rectangle {
+                                x: 11px * lift; y: parent.height - 10px * lift; width: parent.width - 22px * lift; height: 3.500px * lift; border-radius: 1.750px * lift; background: #ffffff50;
+                                Rectangle { x: 0px; width: parent.width * card.progress; height: 100%; border-radius: parent.border-radius; background: white; }
+                            }
+                        }
+                    }
+                    if card.sub != "" && at > -cw && at < 960px: Words {
+                        x: 0px; y: ch + (on ? 15px : 8px); width: cw; text: card.sub; font-size: 12px; color: on ? white : #ffffff90; horizontal-alignment: line.wide ? left : center;
+                        animate y, color { duration: 200ms; }
+                    }
+                }
+            }
+        }
+        if root.busy: Busy { x: 463px; y: tab == 4 ? 300px : 440px; }
+        if root.empty != "": Words { x: 180px; y: 300px; width: 600px; text: root.empty; horizontal-alignment: center; wrap: word-wrap; font-size: 17px; color: #ffffffb0; }
+    }
+
+    // ---------------------------------------------------------------- a film
+    if page == 2: film-page := Rectangle {
+        property <length> up: film-scroll;
+        animate up { duration: 420ms; easing: cubic-bezier(0.22, 0.9, 0.26, 1); }
+        property <length> low: parts.length > 0 || seasons.length > 0 ? 0px : 86px;
+        Rectangle {
+            y: low - film-page.up;
+            if hero.has-logo: Image { x: 46px; y: 84px; width: 330px; height: 110px; source: hero.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+            if !hero.has-logo: Words { x: 46px; y: 104px; width: 640px; height: 90px; text: hero.title; font-size: 50px; font-weight: 800; vertical-alignment: bottom; letter-spacing: -0.8px; }
+            Words { x: 46px; y: 206px; width: 640px; text: hero.line; font-size: 14.500px; font-weight: 600; color: #ffffffcc; }
+            Words { x: 46px; y: 229px; width: 500px; height: 58px; text: hero.words; font-size: 14px; wrap: word-wrap; color: #ffffffd8; }
+            for name[i] in root.buttons: Glass {
+                property <bool> on: root.button == i;
+                property <length> own: i == 0 ? 170px : i == 1 ? 124px : 42px;
+                width: own + (on ? 7px : 0px); height: on ? 45px : 42px;
+                x: 46px + (i == 0 ? 0px : i == 1 ? 182px : 318px + (i - 2) * 54px) - (on ? 3.500px : 0px); y: 300px - (on ? 1.500px : 0px);
+                animate width, height, x, y { duration: 200ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
+                cover: on ? #ffffffd6 : #ffffff00;
+                if i < 2: Sign { x: 20px; name: i == 0 ? "play" : "list"; size: 18px; ink: on ? #101012 : white; }
+                if i < 2: Words { x: 46px; width: parent.width - 58px; text: name; font-size: 16px; font-weight: 700; color: on ? #101012 : white; animate color { duration: 160ms; } }
+                if i >= 2: Sign { name: name; size: 20px; ink: on ? #101012 : white; }
+            }
+        }
+        if seasons.length > 1: Rectangle {
+            y: 360px - film-page.up; height: 36px;
+            property <length> slide: max(0px, (season-at >= 0 ? season-at : season) * 104px - 520px);
+            animate slide { duration: 300ms; easing: ease-out; }
+            for name[i] in root.seasons: Rectangle {
+                property <bool> on: root.season-at == i;
+                x: 46px + i * 104px - slide; y: 0px; width: 98px; height: 34px; border-radius: 17px;
+                background: on ? white : (root.season == i ? #ffffff38 : transparent);
+                animate background { duration: 160ms; }
+                Words { text: name; font-size: 15px; font-weight: 600; color: on ? #101012 : root.season == i ? white : #ffffffa0; }
+            }
+        }
+        Rectangle {
+            y: (seasons.length > 1 ? 408px : 372px) - film-page.up; height: 10px;
+            property <length> slide: part-slide;
+            animate slide { duration: 380ms; easing: cubic-bezier(0.22, 0.9, 0.26, 1); }
+            for card[c] in root.parts: Rectangle {
+                property <bool> on: root.part-at == c;
+                property <length> at: 46px + c * 222px - slide;
+                x: at; y: 0px; width: 204px; height: 115px;
+                if at > -230px && at < 980px: Rectangle {
+                    property <float> lift: on ? 1.1 : 1;
+                    animate lift { duration: 260ms; easing: cubic-bezier(0.25, 1.25, 0.45, 1); }
+                    Rectangle {
+                        width: 204px * lift; height: 115px * lift; border-radius: 12px * lift; background: card.here ? #00000001 : #2a2a2e;
+                        drop-shadow-color: #000000a0; drop-shadow-blur: on ? 26px : 0px; drop-shadow-offset-y: on ? 14px : 0px;
+                        if card.here: Image { width: 100%; height: 100%; source: card.picture; image-fit: fill; opacity: card.seen && !on ? 0.55 : 1; }
+                        if on: Rectangle { border-radius: 12px * lift; border-width: 1px; border-color: #ffffff50; background: @linear-gradient(165deg, #ffffff38 0%, #ffffff00 42%); }
+                        if card.seen: Rectangle { x: parent.width - 28px; y: 8px; width: 20px; height: 20px; border-radius: 10px; background: #ffffffe0; Sign { name: "tick"; size: 13px; ink: #101012; } }
+                        if card.progress > 0: Rectangle {
+                            x: 11px; y: parent.height - 10px; width: parent.width - 22px; height: 3.500px; border-radius: 1.750px; background: #ffffff50;
+                            Rectangle { x: 0px; width: parent.width * card.progress; height: 100%; border-radius: 1.750px; background: white; }
+                        }
+                    }
+                }
+                Words { x: 0px; y: on ? 131px : 124px; width: 204px; text: card.title; font-size: 14px; font-weight: 700; animate y { duration: 200ms; } }
+                Words { x: 0px; y: on ? 149px : 142px; width: 204px; height: 48px; text: card.sub; font-size: 12px; color: #ffffff99; wrap: word-wrap; animate y { duration: 200ms; } }
+            }
+        }
+        if root.busy: Busy { x: 463px; y: 440px; }
+    }
+
+    // ---------------------------------------------------------------- where it comes from
+    if sources-out: Rectangle {
+        Rectangle { background: #00000060; }
+        Glass {
+            x: 500px; y: 20px; width: 440px; height: 500px; border-radius: 26px; menu: true;
+            Words { x: 24px; y: 18px; text: "Sources"; font-size: 20px; font-weight: 700; }
+            Words { x: parent.width - self.width - 24px; y: 23px; text: sources-say; font-size: 13px; color: #ffffffa0; }
+            Rectangle {
+                x: 0px; y: 52px; width: 440px; height: 440px; clip: true;
+                property <length> slide: source-slide;
+                animate slide { duration: 260ms; easing: ease-out; }
+                for s[i] in root.sources: Rectangle {
+                    property <bool> on: root.source-at == i;
+                    property <length> at: i * 66px - slide;
+                    property <color> ink: on ? #101012 : white;
+                    x: 12px; y: at + 3px; width: 416px; height: 60px;
+                    if at > -70px && at < 450px: Rectangle {
+                        border-radius: 16px; background: on ? #fffffff0 : transparent;
+                        Words { x: 14px; y: 0px; height: 60px; width: 62px; vertical-alignment: center; text: s.res; font-size: 18px; font-weight: 800; color: ink; }
+                        HorizontalLayout {
+                            x: 80px; y: 9px; height: 18px; spacing: 5px; alignment: start; width: 320px;
+                            Words { text: s.title; font-size: 13.500px; font-weight: 700; color: ink; vertical-alignment: center; max-width: 150px; }
+                            for b in s.badges: Rectangle {
+                                width: tag.preferred-width + 10px; border-radius: 4.500px; border-width: 1px; border-color: ink.with-alpha(0.35);
+                                tag := Text { text: b; font-size: 9.500px; font-weight: 700; color: ink.with-alpha(0.85); }
+                            }
+                        }
+                        Words { x: 80px; y: 31px; width: 286px; text: s.facts; font-size: 12px; color: ink.with-alpha(0.65); }
+                        if s.ready > 0: Sign { x: 384px; y: 21px; size: 18px; name: s.ready == 1 ? "bolt" : "wait"; ink: ink.with-alpha(s.ready == 1 ? 0.95 : 0.5); }
+                    }
+                }
+            }
+            if root.sources.length == 0: Busy { }
+        }
+    }
+
+    // ---------------------------------------------------------------- playing
+    if page == 3: playing-page := Rectangle {
+        property <float> out: buttons-out ? 1 : 0;
+        animate out { duration: 260ms; easing: ease-out; }
+        if out > 0.01: Rectangle { background: @linear-gradient(180deg, #00000060 0%, #00000000 22%, #00000000 55%, #000000b8 100%); opacity: out; }
+        if words-now != "": Rectangle {
+            y: 470px - self.height - 90px * out; height: said.preferred-height; width: 860px; x: 50px;
+            Words { x: 1.200px; y: 1.500px; width: 100%; text: words-now; color: #000000d0; font-size: 25px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
+            said := Words { x: 0px; y: 0px; width: 100%; text: words-now; font-size: 25px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; stroke: black; stroke-width: 1.500px; stroke-style: outside; }
+        }
+        if out > 0.02: Rectangle {
+            property <float> k: 0.9 + 0.1 * out;
+            for name[i] in [ "back", playing ? "pause" : "play", "ahead" ]: FilmGlass {
+                property <bool> on: play-at == i && pick.length == 0;
+                property <length> own: (i == 1 ? 78px : 58px) * k * (on ? 1.08 : 1);
+                animate own { duration: 200ms; easing: cubic-bezier(0.3, 1.3, 0.5, 1); }
+                visible: out > 0.3;
+                width: own; height: own; x: 480px + (i - 1) * 114px - own / 2; y: 262px - own / 2;
+                film: root.film; film-width: root.width; film-height: root.height;
+                cover: on ? #ffffffd6 : #ffffff00;
+                Sign { name: name; size: i == 1 ? 36px : 28px; ink: on ? #101012 : white; }
+                if i != 1: Words { text: "10"; font-size: 9px; font-weight: 700; color: on ? #101012 : white; }
+            }
+            Rectangle {
+                y: 24px * (1 - out); opacity: out;
+                Words { x: 46px; y: 428px; width: 620px; text: play-line; font-size: 13.500px; color: #ffffffc0; }
+                Words { x: 46px; y: 446px; width: 620px; text: play-title; font-size: 24px; font-weight: 700; }
+                Rectangle {
+                    property <length> thick: play-at == 3 ? 9px : 5px;
+                    animate thick { duration: 180ms; }
+                    x: 46px; y: 494px - thick / 2; width: 868px; height: thick; border-radius: thick / 2; background: #ffffff38; clip: true;
+                    Rectangle { x: 0px; width: parent.width * loaded; background: #ffffff38; }
+                    Rectangle { x: 0px; width: parent.width * done; background: white; }
+                }
+                Words { x: 46px; y: 505px; text: time-now; font-size: 12.500px; color: #ffffffc0; }
+                Words { x: 914px - self.width; y: 505px; text: time-left; font-size: 12.500px; color: #ffffffc0; }
+            }
+            FilmGlass {
+                visible: out > 0.3;
+                width: has-next ? 142px : 98px; height: 42px; x: 914px - self.width; y: 436px + 24px * (1 - out);
+                film: root.film; film-width: root.width; film-height: root.height;
+                for name[i] in has-next ? [ "words", "sound", "next" ] : [ "words", "sound" ]: Rectangle {
+                    property <bool> on: play-at == 4 + i && pick.length == 0;
+                    x: 5px + i * 44px; width: 44px; height: 34px; border-radius: 17px; background: on ? #fffffff0 : transparent;
+                    animate background { duration: 160ms; }
+                    Sign { name: name; size: 20px; ink: on ? #101012 : white; }
+                }
+            }
+        }
+        if pick.length > 0 && buttons-out: FilmGlass {
+            property <length> tall: min(pick.length, 6) * 38px + 50px;
+            width: 260px; height: tall; x: 654px; y: 426px - tall; corner: 22px; menu: true;
+            film: root.film; film-width: root.width; film-height: root.height;
+            Words { x: 20px; y: 14px; text: pick-title; font-size: 13px; font-weight: 600; color: #ffffffa0; }
+            Rectangle {
+                x: 0px; y: 40px; width: 260px; height: parent.height - 46px; clip: true;
+                property <length> slide: pick-slide;
+                animate slide { duration: 220ms; easing: ease-out; }
+                for name[i] in root.pick: Rectangle {
+                    property <bool> on: root.pick-at == i;
+                    x: 7px; y: i * 38px - slide; width: 246px; height: 36px; border-radius: 14px; background: on ? #fffffff0 : transparent;
+                    if root.pick-is == i: Sign { x: 11px; name: "tick"; size: 15px; ink: on ? #101012 : white; }
+                    Words { x: 34px; width: 204px; text: name; font-size: 16px; font-weight: 600; color: on ? #101012 : white; }
+                }
+            }
+        }
+        if waiting: Busy { x: 463px; y: buttons-out ? 330px : 253px; }
+        if fast: FilmGlass { y: 26px; width: 92px; height: 32px; film: root.film; film-width: root.width; film-height: root.height; Words { text: "1.5 ×"; font-size: 15px; font-weight: 700; } }
+    }
+
+    // ---------------------------------------------------------------- signing in
+    if page == 0: Rectangle {
+        Words { x: 90px; y: 128px; text: "Sign in to Stremio"; font-size: 38px; font-weight: 800; letter-spacing: -0.5px; }
+        Words { x: 90px; y: 184px; width: 430px; wrap: word-wrap; text: "Point your phone's camera at the square, or go to link.stremio.com and type this code."; font-size: 17px; color: #ffffffc8; }
+        if code != "": Words { x: 90px; y: 262px; text: code; font-size: 62px; font-weight: 800; letter-spacing: 9px; }
+        if code == "": Busy { x: 96px; y: 278px; }
+        Glass { x: 90px; y: 372px; width: 190px; height: 44px; cover: #ffffffd6; Words { text: "Not now"; font-size: 17px; font-weight: 700; color: #101012; } }
+        Rectangle { x: 610px; y: 130px; width: 250px; height: 250px; border-radius: 24px; background: white; if has-square: Image { width: 214px; height: 214px; source: square; image-rendering: pixelated; } }
+    }
+
+    // ---------------------------------------------------------------- the bar
+    if page == 1: Glass {
+        property <[length]> wide: [ 76px, 73px, 78px, 85px, 46px, 46px ];
+        property <[length]> from: [ 0px, 76px, 149px, 227px, 312px, 358px ];
+        width: 414px; height: 44px; y: bar-shown ? 17px : -60px;
+        animate y { duration: 380ms; easing: cubic-bezier(0.22, 0.9, 0.26, 1); }
+        Rectangle {
+            x: 5px + from[tab]; width: wide[tab]; height: 34px; border-radius: 17px;
+            background: bar-chosen ? #fffffff2 : #ffffff33;
+            animate x, width { duration: 260ms; easing: cubic-bezier(0.25, 1.15, 0.45, 1); }
+            animate background { duration: 180ms; }
+        }
+        for name[i] in [ "Home", "Films", "Series", "Library", "find", "gear" ]: Rectangle {
+            x: 5px + from[i]; width: wide[i];
+            property <color> ink: bar-chosen && tab == i ? #101012 : white;
+            if i < 4: Words { text: name; font-size: 15.500px; font-weight: 600; color: ink; animate color { duration: 180ms; } }
+            if i >= 4: Sign { name: name; size: 18px; ink: ink; }
+        }
+    }
+    if note != "": Rectangle {
+        y: 474px; width: min(told.preferred-width + 44px, 700px); height: 40px; border-radius: 20px; background: #1c1c1ef0;
+        told := Words { text: note; font-size: 15px; font-weight: 600; }
+    }
+}

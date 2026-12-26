@@ -1,0 +1,34 @@
+plugins { id "com.android.application" }
+
+android {
+    namespace "io.github.skolebot.stremiotv"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.skolebot.stremiotv"
+        minSdk 28
+        targetSdk 34
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName "0.1.0"
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    signingConfigs {
+        // One key for every build, or a new version couldn't go over the old one. It protects
+        // nothing: it is public, like Android's own debug key.
+        home { storeFile file("home.jks"); storePassword "stremiotv"; keyAlias "tv"; keyPassword "stremiotv" }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.home } }
+    packagingOptions { jniLibs { useLegacyPackaging true } }
+    lint { checkReleaseBuilds false }
+}
+
+dependencies {
+    implementation "androidx.appcompat:appcompat:1.7.0"
+    implementation "androidx.games:games-activity:4.4.0"
+    def media3 = "1.8.0"
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-exoplayer-hls:$media3"
+    implementation "androidx.media3:media3-exoplayer-dash:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    // Sound the Shield can't read by itself (DTS, TrueHD, AC-3) when the television doesn't take it.
+    implementation "org.jellyfin.media3:media3-ffmpeg-decoder:$media3+1"
+}
