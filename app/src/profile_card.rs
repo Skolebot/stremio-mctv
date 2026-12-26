@@ -190,7 +190,9 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
     let step = 1. / SIDE as f32;
     for row in 0..SIDE {
         for column in 0..SIDE {
-            let (x, y) = ((column as f32 + 0.5) * step, (row as f32 + 0.5) * step);
+            // (Two points free all round: turned a little, a straight edge at the very end of an image would be ragged.)
+            let place = |i: usize| ((i as f32 + 0.5) * step - 0.5) * SIDE as f32 / (SIDE as f32 - 4.) + 0.5;
+            let (x, y) = (place(column), place(row));
             let far = outside(x, y);
             let there = (0.5 - far / step).clamp(0., 1.);
             if there <= 0. {
