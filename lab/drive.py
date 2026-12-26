@@ -5,7 +5,7 @@ from steps import STEPS
 APP = 'io.github.skolebot.stremiotv'
 def adb(*a, **k): return subprocess.run(['adb', *a], capture_output=True, timeout=120, **k)
 def sh(c): r = adb('shell', c); return (r.stdout + r.stderr).decode(errors='replace').strip()
-KEYS = dict(up=19, down=20, left=21, right=22, ok=23, back=4, playpause=85, home=3)
+KEYS = dict(up=19, down=20, left=21, right=22, ok=23, back=4, playpause=85, home=3, menu=82)
 def shot(name):
     raw = adb('exec-out', 'screencap', '-p').stdout
     try: im = Image.open(io.BytesIO(raw)).convert('RGB')
@@ -17,12 +17,14 @@ def do(step):
     if what == 'shot': return shot(rest)
     if what == 'wait': return time.sleep(float(rest))
     if what == 'sh': return print('$', rest, '\n' + sh(rest), flush=True)
+    if what == 'twice': return sh('input keyevent 3; input keyevent 3')
     if what == 'hold': return sh(f'input keyevent --longpress {KEYS[rest]}')
     if what == 'text': return sh(f'input text {rest}')
+    if what == 'homestart': return print(sh('am start -W -n io.github.skolebot.tvhome/.Home'))
     if what == 'start': return print(sh(f'am start -W -n {APP}/.Tv'))
     for k in step.split(): sh(f'input keyevent {KEYS[k]}'); time.sleep(.25)
 print(sh('getprop ro.build.version.release; wm size; wm density; dumpsys SurfaceFlinger | grep -i "GLES"'))
-print((adb('install', '-r', sys.argv[1])).stdout.decode())
+[print(a, (lambda r: r.stdout.decode() + r.stderr.decode())(adb('install', '-r', a))) for a in sys.argv[1:]]
 adb('root'); time.sleep(3); adb('wait-for-device')
 adb('push', 'home/core', '/data/local/tmp/core')
 print(sh(f'D=/data/data/{APP}/files; mkdir -p $D; cp -r /data/local/tmp/core $D/; O=$(stat -c %u /data/data/{APP}); chown -R $O:$O $D; restorecon -R $D; ls -laR $D'))
@@ -32,5 +34,5 @@ for s in STEPS.strip().splitlines():
         print('>', s, flush=True)
         try: do(s.strip())
         except Exception as e: print('!!', e)
-print('=== log'); print(sh('logcat -d -v time -s StremioTV:* AndroidRuntime:E DEBUG:* libc:F ExoPlayerImpl:* MediaCodec:E | tail -150'))
+print('=== log'); print(sh('logcat -d -v time -s StremioTV:* TvHome:* AndroidRuntime:E DEBUG:* libc:F ExoPlayerImpl:* MediaCodec:E | tail -150'))
 print('=== frames'); print(sh(f'dumpsys gfxinfo {APP} | head -20; dumpsys meminfo {APP} | grep -E "TOTAL|Graphics|Native Heap" | head -5; top -b -n 1 | head -12'))
