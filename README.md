@@ -27,6 +27,12 @@ It installs beside the normal Stremio and keeps its own data, so you can try it 
 </tr>
 </table>
 
+### Your Stremio profiles
+
+<img src=".github/pictures/profiles.webp" width="900" alt="Who's Watching? with a card for each profile">
+
+The profiles of your Stremio account (a part of Stremio Supporter), the same as in Stremio's own apps, each with its own add-ons, library and history. With PINs, and you can add and change them here. Without Supporter you can make profiles that stay on your PC.
+
 ### The player
 
 <img src=".github/pictures/player.webp" width="900" alt="The player, with the movie's colours glowing in the black bars">
@@ -38,11 +44,11 @@ It installs beside the normal Stremio and keeps its own data, so you can try it 
 - **Skip Intro** and **Up Next**, with the next episode ready before this one ends.
 - **Discord** can show what you're watching. You can turn it off.
 
-<sub>The movies and shows in these pictures are made up. The pictures are drawn from the app's own interface.</sub>
+<sub>The movies, shows and names in these pictures are made up. The pictures are drawn from the app's own interface.</sub>
 
 ## Download
 
-1. Open the [newest release](https://github.com/Skolebot/stremio-mctv/releases/latest) and download the file that ends in **Windows.exe**.
+1. **[Download Stremio TV for Windows](https://github.com/Skolebot/stremio-mctv/releases/latest/download/Stremio-TV-Windows.exe)**, or see [what's new](https://github.com/Skolebot/stremio-mctv/releases/latest).
 2. Run it. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
 **You need** Windows 11, a processor with AVX2 (most from 2013 or later) and a graphics card with OpenGL 3.3.
