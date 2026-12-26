@@ -56,7 +56,7 @@ const TILE: Look = Look {
 const LENS: Look = Look {
     tone: [1.0, 0.0, 1.0],
     frost: 0.0,
-    bend: [16.0, 25.0],
+    bend: [14.0, 11.0],
     rim: [0.0; 4],
     hair: [0.0, 0.0],
     menu: false,
@@ -126,11 +126,11 @@ half4 main(float2 p) {
         float faces = dot(shape.yz, light / far_off);
         float lit = pow(max(faces, 0.0), 2.0) + 0.55 * pow(max(-faces, 0.0), 3.0);
         float line = smoothstep(0.0, 0.5, deep) * (1.0 - smoothstep(1.0, 2.6, deep));
-        c *= 1.0 - 0.16 * edge * edge * (1.0 - lit);
-        c += (1.0 - c * 0.5) * ((0.13 + 0.80 * lit * cover.b) * line + 0.30 * lit * cover.b * exp(-deep / 4.5));
+        c *= 1.0 - 0.08 * edge * edge * (1.0 - lit);
+        c += (1.0 - c * 0.5) * ((0.07 + 0.42 * lit * cover.b) * line + 0.16 * lit * cover.b * exp(-deep / 5.0));
         // A soft sheen on the face, under the light.
         float2 at = off / box.zw - light * 0.75;
-        c += (1.0 - c) * 0.16 * cover.b * exp(-dot(at, at) * 1.6);
+        c += (1.0 - c) * 0.09 * cover.b * exp(-dot(at, at) * 1.6);
     } else if (form.z > 0.5) {
         // A menu: a near picture, bent at the edge, and light spilling in from
         // all round it. Brightness is held in, so white text can be read.

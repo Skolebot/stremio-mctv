@@ -183,23 +183,26 @@ export component StremioProfiles inherits Rectangle {
 
     // The row: everybody is `small`, and rises towards `large` as the pointer comes near, as in a Mac's Dock.
     private property <length> gap: 26 * u;
-    private property <length> small: clamp((0.84 * root.width - 130 * u) / max(1, root.count) - root.gap, 104 * u, 150 * u);
-    private property <length> large: min(1.72 * root.small, 0.36 * root.height);
+    private property <length> small: clamp((root.width - 80 * u - (root.count - 1) * root.gap) / (root.count + 1.92), 104 * u, 170 * u);
+    private property <length> large: min(1.8 * root.small, 0.36 * root.height);
     private property <length> step: root.small + root.gap;
     private property <length> long: root.count * root.step - root.gap;
+    // (With somebody in the middle large: the others are moved aside by this much, `place`.)
+    private property <length> widest: root.long + 2.4 * (root.large - root.small);
     // More than fit: the row moves along, but only for the keys and the wheel. Under the pointer it stays where it is.
-    private property <length> over: max(0px, root.long + 150 * u - root.width);
+    private property <length> over: max(0px, root.widest + 48 * u - root.width);
     private property <length> along: clamp((root.lead - (root.count - 1) / 2) * root.step, -root.over / 2, root.over / 2);
     animate along { duration: 420ms; easing: Motion.glide; }
     private property <length> first: (root.width - root.long + root.small) / 2 - root.along;
     private property <length> floor-y: 0.60 * root.height;
     private property <bool> over-row: wheel.has-hover && root.count > 0
-        && wheel.mouse-y > root.floor-y - root.large - 10 * u && wheel.mouse-y < root.floor-y + 48 * u
+        && wheel.mouse-y > root.floor-y - root.large - 10 * u && wheel.mouse-y < root.floor-y + 16 * u
         && wheel.mouse-x > root.place(0) + root.even - root.size(0) / 2 - 14 * u
         && wheel.mouse-x < root.place(root.count - 1) + root.even + root.size(root.count - 1) / 2 + 14 * u;
     // The wave is under the pointer. `held`: how far the row is moved along meanwhile.
     private property <bool> follows;
     private property <length> held;
+    private property <length> spare: max(0px, (root.width - root.widest) / 2 - 24 * u);
     private property <length> wave: root.follows ? clamp(wheel.mouse-x - root.held, root.first, root.first + root.long - root.small) : root.first + root.at * root.step;
     animate wave { duration: root.follows ? 80ms : 340ms; easing: ease-out; }
     private property <float> reach: 2.4;
@@ -229,7 +232,8 @@ export component StremioProfiles inherits Rectangle {
         if (!root.shown || !root.here || root.alone || root.form-open || root.jump > 0) { return; }
         if (!root.over-row) { root.follows = false; return; }
         if (!root.follows) {
-            root.held = wheel.mouse-x - root.under(wheel.mouse-x - root.even);
+            // (Never so far that the first or the last one would grow out of the window.)
+            root.held = clamp(wheel.mouse-x - root.under(wheel.mouse-x - root.even), -root.spare, root.spare);
             root.follows = true;
         }
         root.at = clamp(round((wheel.mouse-x - root.held - root.first) / root.step), 0, max(0, root.count - 1));
@@ -460,32 +464,36 @@ export component StremioProfiles inherits Rectangle {
             accessible-label: person.name;
             accessible-action-default => { root.open-at(i); }
         }
+        // The name, on the glass at the picture's lower end.
         VerticalLayout {
-            width: parent.chosen ? 420 * u : root.step - 8 * u;
-            x: parent.mid-x - self.width / 2 + (parent.chosen ? root.aside : 0px);
-            y: root.floor-y + 16 * u;
-            opacity: root.shown ? parent.seen * (parent.chosen ? 1 : 0.62) : 0;
-            spacing: 3 * u;
+            private property <length> tile: face.width;
+            private property <bool> second: person.has-pin || person.main || person.locked || person.current || root.editing;
+            x: face.x + 0.06 * self.tile;
+            y: face.y + (self.second ? 0.93 : 0.89) * self.tile - self.preferred-height;
+            width: 0.88 * self.tile;
+            opacity: root.shown ? parent.seen * (parent.chosen ? 1 : 0.86) : 0;
+            spacing: 0.006 * self.tile;
             alignment: start;
             Text {
                 text: person.name;
                 color: white;
-                font-family: Tv.text-font;
-                font-size: (chosen ? 20 : 15) * u;
-                animate font-size { duration: 200ms; easing: ease-out; }
-                font-weight: chosen ? 600 : 500;
+                font-family: Tv.font;
+                font-size: max(0.092 * parent.tile, 12.5 * u);
+                font-weight: 600;
+                letter-spacing: -0.2 * u;
                 horizontal-alignment: center;
                 overflow: elide;
             }
-            if (chosen && !root.alone) : HorizontalLayout {
+            HorizontalLayout {
                 alignment: center;
-                spacing: 5 * u;
-                if (person.has-pin && !root.editing) : VerticalLayout { alignment: center; Image { width: 12 * u; height: self.width; source: @image-url("../assets/images/icons/tv/lock.svg"); colorize: Tv.second; } }
+                spacing: 0.018 * parent.tile;
+                if (person.has-pin && !root.editing) : VerticalLayout { alignment: center; Image { width: max(0.052 * face.width, 8.5 * u); height: self.width; source: @image-url("../assets/images/icons/tv/lock.svg"); colorize: #ffffffd9; } }
                 Text {
                     text: root.editing ? @tr("Edit") : (person.locked ? @tr("Not available") : (person.main ? @tr("Main Profile") : (person.has-pin ? @tr("PIN") : (person.current ? @tr("Active Profile") : ""))));
-                    color: Tv.second;
+                    color: #ffffffd9;
                     font-family: Tv.text-font;
-                    font-size: 13 * u;
+                    font-size: max(0.056 * face.width, 9.5 * u);
+                    font-weight: 500;
                 }
             }
         }
@@ -495,7 +503,7 @@ export component StremioProfiles inherits Rectangle {
         private property <bool> in;
         init => { self.in = true; }
         x: (parent.width - self.width) / 2 + root.aside;
-        y: root.floor-y + 62 * u;
+        y: root.floor-y + 34 * u;
         opacity: self.in ? 1 : 0;
         animate opacity { duration: 240ms; }
         u: root.u;
@@ -503,7 +511,7 @@ export component StremioProfiles inherits Rectangle {
         typed: root.pin.character-count;
     }
     if (root.shown) : Text {
-        y: root.floor-y + 118 * u;
+        y: root.floor-y + 90 * u;
         width: parent.width;
         text: root.busy ? @tr("One moment…") : (root.form-open ? "" : root.error-message);
         color: root.busy ? Tv.second : #ff6961;

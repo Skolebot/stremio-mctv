@@ -1,4 +1,4 @@
-//! A profile's picture, cut out in Apple's rounded square, and the four colours it fills the room with.
+//! A profile's picture, cut out in Apple's rounded square, its lower end melting like glass under the name, and the four colours it fills the room with.
 
 /// Points across. (It's shown at half of it on most screens.)
 pub const SIDE: usize = 600;
@@ -51,6 +51,39 @@ impl Sheet {
         }
         Self { side, points }
     }
+
+    /// Out of focus: the middle of the points around, three times over, first along and then down.
+    fn soft(mut self, reach: usize) -> Self {
+        for _ in 0..3 {
+            for down in [false, true] {
+                let mut next = self.points.clone();
+                for line in 0..self.side {
+                    let place = |i: usize| if down { i * self.side + line } else { line * self.side + i };
+                    for i in 0..self.side {
+                        let mut sum = [0f32; 4];
+                        for j in 0..=2 * reach {
+                            let at = (i + j).saturating_sub(reach).min(self.side - 1);
+                            for (sum, value) in sum.iter_mut().zip(self.points[place(at)]) {
+                                *sum += value;
+                            }
+                        }
+                        next[place(i)] = sum.map(|value| value / (2 * reach + 1) as f32);
+                    }
+                }
+                self.points = next;
+            }
+        }
+        self
+    }
+}
+
+fn ease(from: f32, to: f32, at: f32) -> f32 {
+    let t = ((at - from) / (to - from)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+fn mix(a: Point, b: Point, t: f32) -> Point {
+    std::array::from_fn(|i| a[i] * (1. - t) + b[i] * t)
 }
 
 /// How far a place is outside Apple's rounded square (below 0: inside), in parts of its side.
@@ -150,6 +183,8 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
         }
     }
     let sharp = Sheet { side, points };
+    let some = sharp.smaller(side.min(280)).soft(2);
+    let much = sharp.smaller(side.min(120)).soft(3);
 
     let mut card = Vec::with_capacity(SIDE * SIDE * 4);
     let step = 1. / SIDE as f32;
@@ -162,8 +197,30 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
                 card.extend([0; 4]);
                 continue;
             }
-            let point = sharp.at(x, y);
-            card.extend(point[..3].iter().map(|value| (value * 255.) as u8));
+            // Glass from here down. Its rim bends what is behind it: the nearer the edge, the further in it looks.
+            let glass = ease(0.60, 0.86, y);
+            let depth = -far;
+            let rim = (1. - depth / 0.17).clamp(0., 1.);
+            let bend = (1. - (1. - rim * rim).max(0.).sqrt()) * 0.42 * glass;
+            let e = 0.004;
+            let (nx, ny) = (outside(x + e, y) - outside(x - e, y), outside(x, y + e) - outside(x, y - e));
+            let long = (nx * nx + ny * ny).sqrt().max(1e-6);
+            // A slow wave besides, so that it looks poured and not cut.
+            let wave = ((x * 9.).sin() * 0.012 + (x * 17. + 1.3).sin() * 0.007) * glass;
+            let (sx, sy) = (x - nx / long * bend, y - ny / long * bend - 0.05 * glass * glass + wave);
+            let mut point = sharp.at(sx, sy);
+            if glass > 0. {
+                let blur = ease(0.66, 1.0, y);
+                point = mix(point, some.at(sx, sy), (blur * 1.3).min(0.9));
+                point = mix(point, much.at(sx, sy), (blur * 2. - 1.).max(0.) * 0.22);
+            }
+            // Darker under the words, and a line of light along the rim.
+            let shade = 1. - 0.34 * ease(0.52, 0.80, y) * (1. - 0.35 * ease(0.90, 1.0, y));
+            let light = (1. - depth / 0.007).clamp(0., 1.) * (0.10 + 0.32 * ease(0.55, 1., y));
+            for value in &point[..3] {
+                let value = value * shade;
+                card.push(((value + (1. - value) * light) * 255.) as u8);
+            }
             card.push((there * 255.) as u8);
         }
     }
