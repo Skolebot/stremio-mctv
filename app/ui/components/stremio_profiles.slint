@@ -59,6 +59,37 @@ component Face inherits Rectangle {
     animate shade { duration: 260ms; }
     height: self.width;
 
+    // Whoever the pointer is on (or the keys) shines: a wide glow in the picture's own colours, and a bright one close
+    // to its edge. It breathes very slowly.
+    in property <color> glow-a;
+    in property <color> glow-b;
+    // 0: none; 0.6: chosen; 1: the pointer is on it.
+    in property <float> glows;
+    in property <float> breath;
+    private property <float> glowing: root.glows;
+    animate glowing { duration: 260ms; easing: ease-out; }
+    if (root.glowing > 0.01) : Rectangle {
+        x: 0.03 * parent.width;
+        y: 0.03 * parent.height;
+        width: 0.94 * parent.width;
+        height: self.width;
+        border-radius: 0.3 * self.width;
+        background: root.glow-b;
+        drop-shadow-blur: 0.30 * root.side;
+        drop-shadow-color: root.glow-b;
+        opacity: root.glowing * (0.62 + 0.12 * root.breath);
+    }
+    if (root.glowing > 0.01) : Rectangle {
+        x: 0.012 * parent.width;
+        y: 0.012 * parent.height;
+        width: 0.976 * parent.width;
+        height: self.width;
+        border-radius: 0.29 * self.width;
+        background: root.glow-a;
+        drop-shadow-blur: 0.075 * root.side;
+        drop-shadow-color: root.glow-a.mix(white, 0.62);
+        opacity: root.glowing * (0.86 + 0.10 * root.breath);
+    }
     // (Under the picture and smaller than it: only its soft edge is ever seen.)
     Rectangle {
         x: 0.12 * parent.width;
@@ -93,33 +124,155 @@ component Face inherits Rectangle {
     }
 }
 
-// Four numbers, as a row of dots that fills while they are typed. A wrong one shakes its head, as at a Mac's login.
-component PinDots inherits Rectangle {
-    // (Glass sees nothing behind it while it is faded, and would be grey.)
-    in property <bool> still: true;
+// Where a PIN is typed: a capsule of glass with four dots. Clicked, or pulled down, it runs out into ten drops with
+// the numbers on them, all of it one liquid (glass.rs, DROPS; 560 x 150 points there).
+component PinField inherits Rectangle {
     in property <length> u;
     in property <int> typed;
     in property <bool> wrong;
-    height: 40 * u;
-    width: 168 * u;
-    // The field, as a Mac asks for a password: a capsule of glass.
-    Rectangle { border-radius: self.height / 2; background: root.still ? Tv.glass-lit : #ffffff30; border-width: root.wrong ? 1px : 0px; border-color: #ff69618c; }
-    HorizontalLayout {
-        width: 100%;
-        alignment: center;
-        spacing: 16 * u;
-        for i in 4 : VerticalLayout {
-            alignment: center;
-            width: 10 * u;
-            Rectangle {
-                height: 10 * u;
-                border-radius: 5 * u;
-                transform-scale: root.typed > i ? 1.3 : 1;
-                animate transform-scale { duration: 260ms; easing: cubic-bezier(0.3, 2.2, 0.5, 1); }
-                background: root.typed > i ? white : (root.wrong ? #ff6961b3 : #ffffff66);
-                animate background { duration: 120ms; }
+    in property <bool> asked;
+    in property <bool> busy;
+    callback number(string);
+    // The drops are out.
+    out property <bool> open;
+    width: 560 * u;
+    height: 150 * u;
+
+    changed asked => { if (!root.asked) { root.open = false; root.flies = 1; } }
+    // How far they are out; a little further than 1 for a moment, as a liquid does.
+    private property <bool> pulled: field.pressed && abs(field.mouse-y - field.pressed-y) > 3 * u;
+    // (Where it was when the button went down. Not `open` itself: that changes just before the pull has ended.)
+    private property <float> from-out;
+    private property <float> pull: clamp(root.from-out + (field.mouse-y - field.pressed-y) / (92 * u), 0, 1.12);
+    property <float> out: root.pulled ? root.pull : (root.open ? 1 : 0);
+    animate out { duration: root.pulled ? 0ms : (root.open ? 620ms : 380ms); easing: root.open ? cubic-bezier(0.32, 1.42, 0.42, 1) : cubic-bezier(0.5, 0, 0.2, 1); }
+
+    // Each number is swallowed: the capsule swells and settles.
+    private property <bool> swallows;
+    private property <float> gulp: root.swallows ? 1 : 0;
+    animate gulp { duration: root.swallows ? 90ms : 420ms; easing: root.swallows ? ease-out : cubic-bezier(0.3, 1.5, 0.5, 1); }
+    Timer { interval: 100ms; running: root.swallows; triggered => { root.swallows = false; } }
+    changed typed => { if (root.typed > 0) { root.swallows = true; } }
+
+    // The pointer over the drops: they rise towards it.
+    private property <bool> over: root.open && row.has-hover && !root.busy;
+    private property <float> felt: root.over ? 1 : 0;
+    animate felt { duration: 200ms; easing: ease-out; }
+    private property <float> felt-x: clamp(row.mouse-x / root.width, 0, 1);
+    private property <float> give: row.pressed ? 1 : 0;
+    animate give { duration: row.pressed ? 60ms : 260ms; easing: ease-out; }
+    pure function key-x(i: int) -> length { return 280 * u + (i - 4.5) * 50 * u; }
+    // Where a drop is while they run apart (the same sums as in glass.rs): its number rides along.
+    private property <float> run: clamp((root.out - 0.12) / 0.83, 0, 1);
+    private property <float> apart: root.run * root.run * (3 - 2 * root.run) * max(root.out, 1);
+    pure function fall(i: int) -> float {
+        return clamp(root.out * 1.18 - 0.036 * abs(i - 4.5) * (1 - min(root.out, 1)) - 0.18 * min(root.out, 1), 0, 1.4);
+    }
+    // It lies still, open or not.
+    out property <bool> rests: root.out < 0.04 || (root.out > 0.97 && root.out < 1.02);
+    pure function near(i: int) -> float { return root.felt * exp(-pow((root.key-x(i) - root.felt-x * root.width) / (40 * u), 2)); }
+    pure function exp(x: float) -> float { return pow(2.718282, x); }
+
+    // The small drop on its way up, from the number to its dot.
+    private property <int> from-key;
+    private property <int> to-dot;
+    private property <bool> sends;
+    private property <float> flies: 1;
+    private property <string> brings;
+    function send(i: int) {
+        if (root.busy || root.typed >= 4) { return; }
+        root.land();
+        root.from-key = i;
+        root.to-dot = root.typed;
+        root.brings = i == 9 ? "0" : i + 1;
+        root.flies = 0;
+        root.sends = true;
+    }
+    function land() {
+        if (root.brings != "") {
+            root.number(root.brings);
+            root.brings = "";
+        }
+        root.sends = false;
+        root.flies = 1;
+    }
+    Timer { interval: 16ms; running: root.sends; triggered => { root.flies += 0.095; if (root.flies >= 1) { root.land(); } } }
+
+    private property <int> far: clamp((root.out + 0.25) / 1.5, 0, 1) * 65535;
+    private property <float> red: root.wrong ? 1 : 0;
+    animate red { duration: 200ms; }
+    // First how far they are out (two bytes) and the gulp; then the kind, how wrong; the pointer, how much it is
+    // felt, pressed; the flying drop's number, how far it is, its dot.
+    Rectangle {
+        border-radius: 0.01px;
+        background: @linear-gradient(1234deg, rgb(floor(root.far / 256), mod(root.far, 256), clamp(root.gulp, 0, 1) * 255) 0%, rgb(7, root.red * 255, 0) 30%,
+            rgb(root.felt-x * 255, root.felt * 255, root.give * 255) 60%, rgb(root.from-key, clamp(root.flies, 0, 1) * 255, root.to-dot) 100%);
+    }
+
+    for i in 4 : Rectangle {
+        private property <bool> full: root.typed > i;
+        x: 280 * u + (i - 1.5) * 26 * u - self.width / 2;
+        y: 20 * u - self.height / 2 - 2.5 * u * (1 - clamp(root.out, 0, 1));
+        width: (self.full ? 12 : 8.5) * u;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: self.full ? white : (root.wrong ? #ff8a83 : #ffffff66);
+        animate width { duration: 320ms; easing: cubic-bezier(0.3, 2.4, 0.45, 1); }
+        animate background { duration: 120ms; }
+    }
+    // It can be pulled: the little line every sheet has.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 31.5 * u;
+        width: (field.has-hover ? 26 : 20) * u;
+        height: 2.5 * u;
+        border-radius: self.height / 2;
+        background: white;
+        opacity: (field.has-hover ? 0.75 : 0.42) * clamp(1 - root.out * 3, 0, 1);
+        animate width { duration: 220ms; easing: Motion.spring; }
+    }
+    for i in 10 : Text {
+        private property <float> there: clamp((root.out - 0.55) * 3, 0, 1);
+        x: 280 * u + (i - 4.5) * 50 * u * root.apart - self.width / 2;
+        width: 40 * u;
+        y: (20 + 82 * root.fall(i)) * u - self.height / 2;
+        height: 40 * u;
+        visible: self.there > 0;
+        opacity: self.there * (root.busy ? 0.5 : 1);
+        text: i == 9 ? "0" : i + 1;
+        color: white;
+        font-family: Tv.font;
+        font-size: 20 * u * (0.7 + 0.3 * self.there + 0.22 * root.near(i) * (1 - 0.8 * root.give));
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: button;
+        accessible-label: self.text;
+        accessible-action-default => { root.send(i); }
+    }
+
+    field := TouchArea {
+        x: 192 * u;
+        y: -4 * u;
+        width: 176 * u;
+        height: 48 * u;
+        mouse-cursor: pointer;
+        // (Pulled or clicked: where it was let go says which.)
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.from-out = root.open ? 1 : 0; }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                if (abs(self.mouse-y - self.pressed-y) > 3 * u) { root.open = root.pull > (root.open ? 0.72 : 0.28); }
+                else { root.open = !root.open; }
             }
         }
+    }
+    row := TouchArea {
+        x: 0;
+        y: 74 * u;
+        width: root.open ? parent.width : 0px;
+        height: 56 * u;
+        mouse-cursor: pointer;
+        clicked => { root.send(clamp(round((self.mouse-x - 280 * u) / (50 * u) + 4.5), 0, 9)); }
     }
 }
 
@@ -330,6 +483,7 @@ export component StremioProfiles inherits Rectangle {
             root.pin = root.pin + text;
         }
         root.wrong = false;
+        root.error-message = "";
         root.jump = 0;
         root.wants = "";
         root.asks = root.typed-for;
@@ -500,7 +654,11 @@ export component StremioProfiles inherits Rectangle {
             turned: root.trembles > 0.01;
             sinks: root.holds && !root.held-long && parent.chosen;
             pressed: wheel.pressed && parent.chosen && root.over-row && !root.alone;
-            dim: person.locked ? 0.6 : (parent.chosen ? 0 : 0.16);
+            dim: person.locked ? 0.6 : (parent.chosen ? 0 : (root.follows ? 0.30 : 0.18));
+            glow-a: person.tone-a;
+            glow-b: person.tone-c;
+            glows: !parent.chosen || !root.shown ? 0 : (root.follows || root.alone ? 1 : 0.6);
+            breath: root.shown ? sin(root.turn / 65536 * 360deg * 26) : 0;
             lit: parent.chosen && root.shown && wheel.has-hover && root.jump == 0
                 && abs(self.lean-x) < 1.02 && abs(self.lean-y) < 1.02;
             // Everybody's rim takes its light from where the pointer is; without one it comes from the upper left.
@@ -551,21 +709,26 @@ export component StremioProfiles inherits Rectangle {
         }
     }
 
-    PinDots {
+    pin-field := PinField {
         private property <float> in: root.asks != "" && root.shown ? 1 : 0;
         animate in { duration: root.asks != "" && root.shown ? 440ms : 160ms; delay: root.asks != "" && root.shown ? 110ms : 0ms; easing: root.asks != "" && root.shown ? cubic-bezier(0.3, 1.35, 0.45, 1) : ease-out; }
         x: (parent.width - self.width) / 2 + root.aside;
         y: root.floor-y + 34 * u - 34 * u * (1 - self.in);
         visible: self.in > 0.01;
-        still: root.asks != "" && root.shown && self.in > 0.99;
         opacity: clamp(self.in * 1.3, 0, 1);
+        transform-origin: { x: self.width / 2, y: 20 * u };
         transform-scale: 0.72 + 0.28 * self.in;
         u: root.u;
+        asked: root.asks != "" && root.shown;
+        busy: root.busy;
         wrong: root.wrong;
         typed: root.pin.character-count;
+        number(text) => { root.number(text); keys.focus(); }
     }
     if (root.shown) : Text {
-        y: root.floor-y + 90 * u;
+        y: root.floor-y + (pin-field.open && root.asks != "" ? 176 : 90) * u;
+        opacity: root.asks == "" || pin-field.rests ? 1 : 0;
+        animate opacity { duration: root.asks == "" || pin-field.rests ? 200ms : 60ms; }
         width: parent.width;
         text: root.busy ? @tr("One moment…") : (root.form-open ? "" : root.error-message);
         color: root.busy ? Tv.second : #ff6961;
