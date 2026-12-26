@@ -221,6 +221,8 @@ public class Tv extends GameActivity implements Player.Listener {
         wanted(intent);
     }
 
+    private int slow;
+
     private void load(JSONObject order) throws JSONException {
         stop();
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
@@ -334,6 +336,12 @@ public class Tv extends GameActivity implements Player.Listener {
     @Override
     public void onPlayerError(PlaybackException error) {
         Throwable cause = error.getCause();
+        // Android was slow to take or give the screen: nothing is wrong with the source, and it stays where it was.
+        if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT && slow++ < 3) {
+            Log.i(TAG, "the screen was slow; the same source goes on");
+            player.prepare();
+            return;
+        }
         // (No links in it: they can hold keys.)
         say("failed", "why", error.getErrorCodeName() + (cause == null ? "" : " " + cause.getClass().getSimpleName()));
     }
