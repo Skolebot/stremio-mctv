@@ -8,4 +8,4 @@
   for everything back that can be made again: kept pictures, texts, shapes, and the textures nothing holds.
 - `glass.rs` also paints two things for the profile screen: kind 5, clear glass over a picture (its edge
   bends, the rim takes the light), and kind 6, a room full of slowly flowing colours.
-  Kind 7 is the field for a PIN: a capsule that ten drops run out of, one liquid.
+  Kind 7 is the field for a PIN: a capsule that runs down into the keys of a phone, one liquid.

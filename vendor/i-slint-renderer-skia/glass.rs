@@ -346,45 +346,49 @@ fn room(canvas: &Canvas, shape: &RRect, colors: [[f32; 4]; 4], when: [f32; 3], a
     })
 }
 
-/// The second colour's red for the field a PIN is typed in: a capsule that ten drops come out of, all of it one
-/// liquid. What the four colours say is written down in stremio_profiles.slint, at `PinField`.
+/// The second colour's red for the field a PIN is typed in: a capsule that runs down into the ten keys of a phone,
+/// all of it one liquid. What the four colours say is written down in stremio_profiles.slint, at `PinField`.
 const DROPS: u8 = 7;
 
 const DROPS_SHADER: &str = r#"
 uniform shader behind;
-uniform float4 box;     // left, top, width, pixels to a point (it's 560 x 150 points)
-uniform float4 a;       // how far open, a gulp, how wrong, -
-uniform float4 b;       // where the pointer is, how much it's felt, pressed, -
+uniform float4 box;     // left, top, width, pixels to a point (it's 300 x 336 points)
+uniform float4 a;       // how far open, a gulp, how wrong, pressed
+uniform float4 b;       // where the pointer is, how much it's felt, -
 uniform float4 c;       // a drop on its way: from which number, how far, to which dot, -
 
 float melt(float x, float y, float k) {
     float h = max(k - abs(x - y), 0.0) / k;
     return min(x, y) - h * h * k * 0.25;
 }
-float feels(float x) { float d = (x - b.x) / 40.0; return b.y * exp(-d * d); }
+float feels(float2 p) { float2 d = (p - b.xy) / 36.0; return b.z * exp(-dot(d, d)); }
+
+// Which column and row a key is in. The last one is the 0, below the 8.
+float2 cell(float i) { return i > 8.5 ? float2(1.0, 3.0) : float2(mod(i, 3.0), floor(i / 3.0)); }
 
 // How far outside the liquid a place is, in points.
 float liquid(float2 p) {
     float o = a.x;
-    float2 q = abs(p - float2(280.0, 20.0)) - float2(64.0 + 5.0 * a.y, 0.0);
+    float2 q = abs(p - float2(150.0, 20.0)) - float2(64.0 + 5.0 * a.y, 0.0);
     float d = length(max(q, 0.0)) - (20.0 + 2.2 * a.y);
-    // Thick while it's pulled, and thin again once the drops have found their places.
-    float k = 3.0 + 84.0 * clamp(o, 0.0, 1.0) * clamp(1.0 - o, 0.0, 1.0);
-    float apart = smoothstep(0.12, 0.95, o) * max(o, 1.0);
+    // Thick while it runs down, and thin again once the keys have found their places.
+    float held = clamp(o, 0.0, 1.0);
+    float k = 3.0 + 130.0 * held * (1.0 - held);
+    float apart = smoothstep(0.10, 0.96, o) * max(o, 1.0);
     for (int i = 0; i < 10; i++) {
-        float n = float(i) - 4.5;
-        float x = 280.0 + n * 50.0 * apart;
-        // (Those in the middle fall first.)
-        float fall = clamp(o * 1.18 - 0.036 * abs(n) * (1.0 - min(o, 1.0)) - 0.18 * min(o, 1.0), 0.0, 1.4);
-        float f = feels(x);
-        float size = 21.0 * clamp(0.35 + 0.65 * o, 0.0, 1.04) + f * (4.5 - 6.0 * b.z);
-        d = melt(d, length(p - float2(x, 20.0 + 82.0 * fall)) - size, k);
+        float2 at = cell(float(i)) - float2(1.0, 0.0);
+        // (The middle runs ahead.)
+        float fall = clamp(o * (1.0 + (0.16 - 0.14 * abs(at.x)) * (1.0 - held)), 0.0, 1.3);
+        float2 place = float2(150.0 + at.x * 71.0 * apart, 20.0 + (72.0 + 69.0 * at.y) * fall);
+        float size = 28.0 * clamp(0.32 + 0.68 * o, 0.0, 1.03) + feels(place) * (3.0 - 5.0 * a.w);
+        d = melt(d, length(p - place) - size, k);
     }
     if (c.y > 0.001 && c.y < 0.999) {
-        float2 from = float2(280.0 + (c.x - 4.5) * 50.0, 102.0);
-        float2 to = float2(280.0 + (c.z - 1.5) * 26.0, 20.0);
+        float2 key = cell(c.x) - float2(1.0, 0.0);
+        float2 from = float2(150.0 + key.x * 71.0, 92.0 + 69.0 * key.y);
+        float2 to = float2(150.0 + (c.z - 1.5) * 26.0, 20.0);
         float2 at = mix(from, to, float2(smoothstep(0.0, 1.0, c.y), c.y));
-        d = melt(d, length(p - at) - 8.0 * sin(3.1416 * (0.15 + 0.7 * c.y)), 15.0);
+        d = melt(d, length(p - at) - 9.0 * sin(3.1416 * (0.15 + 0.7 * c.y)), 14.0);
     }
     return d;
 }
@@ -400,19 +404,19 @@ half4 main(float2 pixel) {
     float2 way = float2(liquid(p + float2(0.6, 0.0)) - liquid(p - float2(0.6, 0.0)), liquid(p + float2(0.0, 0.6)) - liquid(p - float2(0.0, 0.6)));
     way /= max(length(way), 0.001);
     float deep = max(-d, 0.0);
-    float edge = clamp(1.0 - deep / 13.0, 0.0, 1.0);
-    float in_ = 24.0 * s * (1.0 - sqrt(max(1.0 - edge * edge, 0.0)));
+    float edge = clamp(1.0 - deep / 17.0, 0.0, 1.0);
+    float in_ = 38.0 * s * (1.0 - sqrt(max(1.0 - edge * edge, 0.0)));
     float3 seen = float3(behind.eval(pixel - way * in_ * 0.92).r, behind.eval(pixel - way * in_).g, behind.eval(pixel - way * in_ * 1.08).b);
-    float3 col = seen * 0.90 + 0.085;
+    float3 col = seen * 0.93 + 0.055;
     // Lighter where the pointer is felt, and in a gulp.
-    float near = smoothstep(62.0, 78.0, p.y) * feels(p.x);
-    col += near * (0.10 + 0.12 * b.z) + 0.07 * a.y * (1.0 - smoothstep(40.0, 60.0, p.y));
+    float near = smoothstep(46.0, 62.0, p.y) * feels(p);
+    col += near * (0.10 + 0.24 * a.w) + 0.07 * a.y * (1.0 - smoothstep(40.0, 60.0, p.y));
     col = mix(col, float3(1.0, 0.36, 0.33), 0.30 * a.z * (1.0 - smoothstep(40.0, 60.0, p.y)));
     // Light from the upper left on the rim, and what comes out again across from it.
     float faces = dot(way, float2(-0.50, -0.866));
     float lit = pow(max(faces, 0.0), 1.6) + 0.55 * pow(max(-faces, 0.0), 2.4);
     float line = smoothstep(0.0, 0.5, deep) * (1.0 - smoothstep(0.9, 2.2, deep));
-    col += (0.10 + 0.62 * lit) * line + 0.20 * lit * exp(-deep / 3.6);
+    col += (0.26 + 0.44 * lit) * line + 0.13 * lit * exp(-deep / 3.6);
     col -= 0.05 * edge * (1.0 - lit);
     col = clamp(col, 0.0, 1.0);
     return half4(half3(col * covered), half(covered + shadow * (1.0 - covered)));
@@ -428,7 +432,7 @@ thread_local! {
 /// Returns whether it was painted.
 fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], alpha: f32) -> bool {
     let bounds = *shape.rect();
-    let scale = bounds.width() / 560.;
+    let scale = bounds.width() / 300.;
     let filter = DROPS_EFFECT.with(|effect| {
         let mut shader = RuntimeShaderBuilder::new(effect.clone()?);
         let part = |value: f32| value / 255.;
@@ -436,8 +440,8 @@ fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], alpha: f32) -> boo
         let mut fits = true;
         let mut set = |name: &str, value: &[f32]| fits &= shader.set_uniform_float(name, value).is_ok();
         set("box", &[bounds.left, bounds.top, bounds.width(), scale]);
-        set("a", &[open, part(said[0][2]), part(said[1][1]), 0.]);
-        set("b", &[part(said[2][0]) * 560., part(said[2][1]), part(said[2][2]), 0.]);
+        set("a", &[open, part(said[0][2]), part(said[1][1]), part(said[1][2])]);
+        set("b", &[part(said[2][0]) * 300., part(said[2][1]) * 336., part(said[2][2]), 0.]);
         set("c", &[said[3][0], part(said[3][1]), said[3][2], 0.]);
         let blur = 2.2 * scale;
         let blurred = image_filters::blur((blur, blur), TileMode::Mirror, None, None)?;
