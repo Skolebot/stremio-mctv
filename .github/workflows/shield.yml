@@ -70,12 +70,15 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
           curl -sSfL https://services.gradle.org/distributions/gradle-8.10.2-bin.zip -o /tmp/g.zip && unzip -q /tmp/g.zip -d /tmp
-          mkdir -p apps/stremio apps/home
+          mkdir -p apps/stremio apps/home apps/test
           pack() {
             [ -d $1/android ] && [ -d libs/$1 ] || return 0
             mkdir -p $1/android/app/src/main/jniLibs && cp -r libs/$1/* $1/android/app/src/main/jniLibs/
             (cd $1/android && /tmp/gradle-8.10.2/bin/gradle --no-daemon -q assembleRelease)
             cp $1/android/app/build/outputs/apk/release/app-release.apk "$2"
+            # The same, but open for the test machine to put invented films in.
+            (cd $1/android && /tmp/gradle-8.10.2/bin/gradle --no-daemon -q assembleDebug)
+            cp $1/android/app/build/outputs/apk/debug/app-debug.apk "apps/test/$(basename $2)"
           }
           pack shield apps/stremio/StremioTV.apk
           pack home apps/home/Home.apk
@@ -89,3 +92,8 @@ jobs:
         with:
           name: Home-Shield
           path: apps/home/Home.apk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: test-only
+          path: apps/test
+          retention-days: 3

@@ -249,7 +249,9 @@ fn rows(tv: &mut Tv, g: &mut Gfx) {
         }
         let (w, h, gap) = if line.wide { WIDE } else { TALL };
         let here = in_rows && r == tv.row;
-        g.text(&line.title, SIDE, y + 20., HEAD);
+        // The heading makes room for the one that lifts.
+        let room = g.glide("room", hash(&line.title) ^ tv.tab as usize, if here { 1. } else { 0. }, 2.4);
+        g.text(&line.title, SIDE, y + 20. - 13. * room, HEAD);
         let most = (line.items.len() as f32 * (w + gap) - gap - (W - 2. * SIDE)).max(0.);
         let before = if line.wide { 1 } else { 2 };
         let slide = g.glide("slide", hash(&line.title) ^ tv.tab as usize, (line.col.saturating_sub(before) as f32 * (w + gap)).min(most), 2.);

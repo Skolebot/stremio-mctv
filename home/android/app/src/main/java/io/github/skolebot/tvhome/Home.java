@@ -342,9 +342,11 @@ public class Home extends GameActivity {
         if (start != null && start.getComponent() != null) banner = manager.getActivityBanner(start.getComponent());
         if (banner == null) banner = manager.getApplicationBanner(id);
         if (banner != null && banner.getIntrinsicWidth() > banner.getIntrinsicHeight()) {
-            // Filled to the edges; banners are a little wider than these icons.
-            float k = Math.max((float) W / banner.getIntrinsicWidth(), (float) H / banner.getIntrinsicHeight());
-            int w = Math.round(banner.getIntrinsicWidth() * k), h = Math.round(banner.getIntrinsicHeight() * k);
+            // Banners are a little wider than these icons: half of that is cut off, half pressed together, which nobody sees.
+            float k = (float) H / banner.getIntrinsicHeight();
+            int w = Math.round(banner.getIntrinsicWidth() * k), h = H;
+            w = Math.abs(w - W) < W / 8 ? (w + W) / 2 : w;
+            if (w < W) { h = H * W / w; w = W; }
             canvas.drawColor(Color.rgb(30, 30, 34));
             banner.setBounds((W - w) / 2, (H - h) / 2, (W + w) / 2, (H + h) / 2);
             banner.draw(canvas);
