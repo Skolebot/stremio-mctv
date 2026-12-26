@@ -15,12 +15,10 @@ jobs:
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with:
-          name: Stremio-TV-setup
-          path: setup
-          run-id: 51823970241
-          github-token: ${{ github.token }}
+      - name: The public file
+        shell: bash
+        run: |
+          mkdir setup; curl -sSfL https://github.com/Skolebot/stremio-mctv/releases/latest/download/Stremio-TV-1.2.17-Windows.exe -o setup/a.exe; sha256sum setup/a.exe
       - name: A software graphics card
         shell: bash
         env:
@@ -46,7 +44,7 @@ jobs:
           $v = Get-ChildItem "$env:ProgramFiles\Google\Chrome\Application" -Recurse -Filter vulkan-1.dll | Select-Object -First 1
           $v.FullName; Copy-Item $v.FullName "$env:LOCALAPPDATA\Programs\stremio-mctv"
           # (The invented account isn't one of Stremio's: asked about it, Stremio would sign it out.)
-          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 films.lab`n127.0.0.1 api.strem.io`n127.0.0.1 link.stremio.com"
+          Add-Content "$env:SystemRoot\System32\drivers\etc\hosts" "`n127.0.0.1 films.lab"
           try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "no resolution change: $_" }
       - name: Use it
         shell: bash
