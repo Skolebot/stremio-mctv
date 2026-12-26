@@ -80,6 +80,7 @@ mod shrink;
 mod single_instance;
 mod taskbar_media;
 mod thumbnail_preview;
+mod stremio_profiles;
 mod stream_badges;
 mod trailer_links;
 mod tray;
@@ -411,6 +412,7 @@ async fn finish_startup(
     core_env::install_credential_store(credential_store.clone());
     secure_settings::install(credential_store.clone());
     integrations::install(credential_store.clone());
+    stremio_profiles::install(credential_store.clone());
     let download_manager = Arc::new(downloads::DownloadManager::new(credential_store, 2));
     let active_profile_id = profiles::active_profile_id()
         .await
@@ -734,6 +736,10 @@ async fn finish_startup(
         download_manager.clone(),
     );
     setup_profile_management(&ui);
+    stremio_profiles::setup(&ui, &runtime, &navigation, {
+        let (playback, selections) = (native_playback_bridge.clone(), playback_selections.clone());
+        Arc::new(move |ui| leave_profile(ui, playback.as_ref(), &selections))
+    });
     setup_integration_management(&ui);
     setup_operations(&ui);
     let mut download_progress = download_manager.subscribe();
@@ -775,6 +781,7 @@ async fn finish_startup(
             ui.set_calendar_loading(true);
         }
     }
+    stremio_profiles::start(&ui, &runtime).await;
     ui.set_loading(false);
     callbacks::trigger_initial_load(&runtime);
     let command_task = deep_link::start_command_receiver(
@@ -795,6 +802,36 @@ async fn finish_startup(
         updater,
         download_ui_task,
     })
+}
+
+/// Nothing of who was watching stays on the screen.
+fn leave_profile(
+    ui: &MainWindow,
+    playback: Option<&mpv_integration::NativePlaybackBridge>,
+    playback_selections: &playback::PlaybackSelections,
+) {
+    if let Some(playback) = playback {
+        playback.stop_for_profile_switch();
+    }
+    playback_selections.clear();
+    metadata_enrichment::clear();
+    ui.set_stream_links(Default::default());
+    ui.set_stream_menu(Default::default());
+    ui.set_stream_menu_all(Default::default());
+    ui.set_detail_stream_providers(slint::ModelRc::new(slint::VecModel::from(vec![
+        "All".into(),
+    ])));
+    ui.set_show_profile_picker(false);
+    ui.set_profile_picker_error("".into());
+    ui.set_show_details(false);
+    ui.set_show_player(false);
+    ui.set_search_query("".into());
+    ui.set_search_asked("".into());
+    ui.set_detail_enrichment_id("".into());
+    ui.set_detail_enrichment_summary("".into());
+    ui.set_detail_enrichment_attribution_url("".into());
+    ui.set_addons_community_adult_unlocked(false);
+    ui.set_addons_community_owner_pin("".into());
 }
 
 fn setup_live_profile_switch(
@@ -890,28 +927,7 @@ fn setup_live_profile_switch(
                     let target_id_for_ui = target_id.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = weak.upgrade() {
-                            if let Some(playback) = playback.as_ref() {
-                                playback.stop_for_profile_switch();
-                            }
-                            playback_selections.clear();
-                            metadata_enrichment::clear();
-                            ui.set_stream_links(Default::default());
-                            ui.set_stream_menu(Default::default());
-                            ui.set_stream_menu_all(Default::default());
-                            ui.set_detail_stream_providers(slint::ModelRc::new(
-                                slint::VecModel::from(vec!["All".into()]),
-                            ));
-                            ui.set_show_profile_picker(false);
-                            ui.set_profile_picker_error("".into());
-                            ui.set_show_details(false);
-                            ui.set_show_player(false);
-                            ui.set_search_query("".into());
-                            ui.set_search_asked("".into());
-                            ui.set_detail_enrichment_id("".into());
-                            ui.set_detail_enrichment_summary("".into());
-                            ui.set_detail_enrichment_attribution_url("".into());
-                            ui.set_addons_community_adult_unlocked(false);
-                            ui.set_addons_community_owner_pin("".into());
+                            leave_profile(&ui, playback.as_ref(), &playback_selections);
                             navigation
                                 .dispatch_and_project(&ui, NavigationIntent::SelectTab(Tab::Board));
                             runtime_for_ui.dispatch(stremio_core::runtime::RuntimeAction {

@@ -242,6 +242,8 @@ export component TvSidebar inherits Rectangle {
     in property <int> active-tab;
     in property <string> username;
     in property <image> avatar;
+    // This Stremio profile may not change its addons.
+    in property <bool> addons-locked;
     in-out property <string> query;
     private property <length> u: root.unit / 14;
     // Counts up: the search field is wanted (Ctrl + F).
@@ -374,8 +376,8 @@ export component TvSidebar inherits Rectangle {
         HorizontalLayout { padding-left: 9 * u; padding-bottom: 5 * u; SideTitle { u: root.u; text: @tr("Library" => "Library"); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/library.svg"); label: @tr("Library" => "Library"); chosen: root.active-tab == 2; clicked => { root.change-tab(2); } double-clicked => { root.tab-double-clicked(2); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/download.svg"); label: @tr("DOWNLOADS_TITLE" => "Downloads"); chosen: root.active-tab == 7; clicked => { root.change-tab(7); } double-clicked => { root.tab-double-clicked(7); } }
-        HorizontalLayout { padding-left: 9 * u; padding-bottom: 5 * u; SideTitle { u: root.u; text: @tr("ADDONS" => "Addons"); } }
-        SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("Browse"); chosen: root.active-tab == 3; clicked => { root.change-tab(3); } double-clicked => { root.tab-double-clicked(3); } }
+        if (!root.addons-locked) : HorizontalLayout { padding-left: 9 * u; padding-bottom: 5 * u; SideTitle { u: root.u; text: @tr("ADDONS" => "Addons"); } }
+        if (!root.addons-locked) : SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("Browse"); chosen: root.active-tab == 3; clicked => { root.change-tab(3); } double-clicked => { root.tab-double-clicked(3); } }
     }
 
     // The account, at the bottom left as in Apple's own apps.

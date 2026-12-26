@@ -450,7 +450,7 @@ pub fn start_event_loop(
                                 }
                             }
                             Ok(RuntimeEvent::CoreEvent(event)) => {
-                                handle_core_event(event, &ui_weak);
+                                handle_core_event(event, &ui_weak, &runtime);
                             }
                             Err(_) => break,
                         }
@@ -1198,14 +1198,16 @@ pub fn start_event_loop(
                         "core state projected and queued"
                     );
                 }
-                RuntimeEvent::CoreEvent(event) => handle_core_event(event, &ui_weak),
+                RuntimeEvent::CoreEvent(event) => {
+                    handle_core_event(event, &ui_weak, &runtime);
+                }
             }
         }
     });
 }
 
 /// What went wrong, for people; and whether it answers something they just did.
-fn in_words(error: &CtxError) -> (String, bool) {
+pub fn in_words(error: &CtxError) -> (String, bool) {
     match error {
         CtxError::API(error) => (
             match error.message.as_str() {
@@ -1235,7 +1237,12 @@ fn in_words(error: &CtxError) -> (String, bool) {
     }
 }
 
-fn handle_core_event(event: Event, ui_weak: &slint::Weak<MainWindow>) {
+fn handle_core_event(
+    event: Event,
+    ui_weak: &slint::Weak<MainWindow>,
+    runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
+) {
+    crate::stremio_profiles::heard(&event, ui_weak, runtime);
     if let Event::Error { error, .. } = &event {
         tracing::warn!("core error event received");
         let ui_weak = ui_weak.clone();

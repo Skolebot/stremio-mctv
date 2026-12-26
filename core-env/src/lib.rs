@@ -134,6 +134,31 @@ pub(crate) fn sanitized_url_for_log(raw: &str) -> String {
     }
 }
 
+/// The session of one of an account's own profiles, opened beforehand: what signing in with its key answers.
+static OPENED_SESSION: std::sync::Mutex<Option<(String, serde_json::Value)>> =
+    std::sync::Mutex::new(None);
+
+/// Stremio's core knows no profiles yet. Signing in with a session's key is what it can do, and that takes
+/// everything of an account along, its addons and its library; so the answer to it is given from here.
+pub fn open_session(auth_key: &str, user: serde_json::Value) {
+    let answer = serde_json::json!({ "result": { "authKey": auth_key, "user": user } });
+    *OPENED_SESSION
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((auth_key.to_owned(), answer));
+}
+
+fn opened_session<IN: Serialize>(url: &http::Uri, body: &IN) -> Option<serde_json::Value> {
+    if !url.path().ends_with("/loginWithToken") {
+        return None;
+    }
+    let token = serde_json::to_value(body).ok()?;
+    let token = token.get("token")?.as_str()?;
+    let mut opened = OPENED_SESSION
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    opened.take_if(|(key, _)| key == token).map(|(_, answer)| answer)
+}
+
 pub struct DesktopEnv;
 
 impl DesktopEnv {
@@ -188,6 +213,9 @@ impl DesktopEnv {
         for<'de> OUT: Deserialize<'de> + Send + 'static,
     {
         let (parts, body) = request.into_parts();
+        if let Some(answer) = opened_session(&parts.uri, &body) {
+            return serde_json::from_value(answer).map_err(|e| EnvError::Serde(e.to_string()));
+        }
         let client = get_http_client();
         if let Some(cache_request) = http_cache::CacheRequest::classify(&parts) {
             return http_cache::fetch(cache_request, client.clone()).await;

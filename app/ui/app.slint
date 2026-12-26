@@ -35,6 +35,7 @@ import { SettingsPage, OmniphonyAudioSettings } from "pages/settings.slint";
 import { PlayerPage, CastDevice } from "pages/player.slint";
 import { ProfilePicker, ProfileItem } from "components/profile_picker.slint";
 import { ProfileManager } from "components/profile_manager.slint";
+import { StremioProfiles, StremioProfile } from "components/stremio_profiles.slint";
 import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
@@ -90,7 +91,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -1002,6 +1003,34 @@ export component MainWindow inherits Window {
     in-out property <bool> show-profile-picker: false;
     in-out property <string> profile-picker-selected-id: "";
     in-out property <string> profile-picker-error: "";
+    // The Stremio account's own profiles (stremio_profiles.rs).
+    in property <[StremioProfile]> stremio-profiles: [];
+    in property <[image]> stremio-pictures: [];
+    in property <string> stremio-profile-name;
+    in property <image> stremio-profile-picture;
+    in property <bool> stremio-addons-locked;
+    in property <bool> stremio-profiles-editable;
+    in property <bool> stremio-profiles-room;
+    in property <bool> stremio-profiles-switchable;
+    in-out property <bool> show-stremio-picker: false;
+    in-out property <bool> stremio-picker-gate: false;
+    in-out property <bool> stremio-picker-editing: false;
+    in-out property <bool> stremio-picker-busy: false;
+    in-out property <string> stremio-picker-error: "";
+    callback stremio-profile-chosen(string, string);
+    callback stremio-profiles-wanted;
+    // Number (none: a new one), name, picture, is the PIN another one, the PIN, copy addons, may change addons.
+    callback stremio-profile-save(string, string, int, bool, string, bool, bool);
+    callback stremio-profile-remove(string);
+    public function stremio-profile-saved() { who.saved(); }
+    function choose-stremio-profile(editing: bool) {
+        root.profile-menu-open = false;
+        root.stremio-picker-error = "";
+        root.stremio-picker-editing = editing;
+        root.stremio-picker-gate = false;
+        root.show-stremio-picker = true;
+        root.stremio-profiles-wanted();
+    }
     in-out property <bool> show-profile-manager: false;
     in-out property <string> profile-manager-error: "";
     in-out property <string> profile-manager-owner-pin: "";
@@ -1303,6 +1332,7 @@ export component MainWindow inherits Window {
             if (!root.update-installing) { root.update-dialog-open = false; root.update-dismiss(); }
             return true;
         }
+        if (root.show-stremio-picker) { return who.back(); }
         if (root.onboarding-dialog-open || root.show-profile-picker || root.show-auth-page) { return false; }
         if (Menus.sheet) { Menus.sheet = false; Menus.sheet-dismissed += 1; return true; }
         if (root.effective-show-details) { root.escapes += 1; return true; }
@@ -1313,12 +1343,12 @@ export component MainWindow inherits Window {
 
     // Back: like Escape on a title's page, which may have something open.
     public function go-back() {
-        if (root.show-auth-page || root.show-profile-picker || root.onboarding-dialog-open) { return; }
+        if (root.show-auth-page || root.show-profile-picker || root.show-stremio-picker || root.onboarding-dialog-open) { return; }
         if (root.effective-show-details) { root.escapes += 1; } else { root.navigation-back(); }
     }
 
     public function find() {
-        if (!root.show-main-shell || root.show-profile-picker || root.onboarding-dialog-open) { return; }
+        if (!root.show-main-shell || root.show-profile-picker || root.show-stremio-picker || root.onboarding-dialog-open) { return; }
         root.tab-changed(6);
         root.finds += 1;
     }
@@ -1430,7 +1460,9 @@ export component MainWindow inherits Window {
                     z: 5;
                     unit: root.ui-unit;
                     active-tab: root.effective-active-tab;
-                    username: username == "Guest" ? "" : username;
+                    username: username == "Guest" ? "" : (root.stremio-profile-name != "" ? root.stremio-profile-name : username);
+                    addons-locked: root.stremio-addons-locked;
+                    avatar: root.stremio-profile-picture.width > 0 ? root.stremio-profile-picture : root.avatar-image;
                     initial: avatar-letter;
                     query <=> root.search-query;
                     find: root.finds;
@@ -1789,8 +1821,9 @@ export component MainWindow inherits Window {
                         subtitles-background-color <=> root.settings-subtitles-background-color;
                         subtitles-outline-color <=> root.settings-subtitles-outline-color;
                         user-email: root.username;
+                        user-name: root.stremio-profile-name;
                         user-id: settings-user-id;
-                        user-avatar: root.avatar-image;
+                        user-avatar: root.stremio-profile-picture.width > 0 ? root.stremio-profile-picture : root.avatar-image;
                         avatar-letter: root.username == "" ? "?" : root.avatar-letter;
                         request-login => { root.username = ""; }
                         authenticated: root.username != "" && root.username != "Guest";
@@ -1827,6 +1860,11 @@ export component MainWindow inherits Window {
                         refresh-icon: refresh-icon;
                         folder-icon: folder-icon;
 
+                        stremio-profiles: root.stremio-profiles;
+                        stremio-profiles-editable: root.stremio-profiles-editable;
+                        stremio-profiles-switchable: root.stremio-profiles-switchable;
+                        stremio-profiles-room: root.stremio-profiles-room;
+                        choose-stremio-profile(editing) => { root.choose-stremio-profile(editing); }
                         local-profiles: root.local-profiles;
                         active-profile-id: root.profile-picker-selected-id;
                         profile-error-message: root.profile-manager-error != "" ? root.profile-manager-error : root.profile-picker-error;
@@ -2450,22 +2488,25 @@ export component MainWindow inherits Window {
 
                     Rectangle {
                         height: 54 * account.u;
-                        Portrait { x: 9 * account.u; width: 36 * account.u; picture: root.avatar-image; letter: root.username == "" ? "?" : root.avatar-letter; }
+                        Portrait { x: 9 * account.u; width: 36 * account.u; picture: root.stremio-profile-picture.width > 0 ? root.stremio-profile-picture : root.avatar-image; letter: root.username == "" ? "?" : root.avatar-letter; }
                         Text {
                             x: 55 * account.u;
                             y: 9 * account.u;
                             width: parent.width - 64 * account.u;
-                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous User") : root.username;
+                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous User") : (root.stremio-profile-name != "" ? root.stremio-profile-name : root.username);
                             color: white; font-family: Tv.text-font; font-size: 13 * account.u; font-weight: 600; overflow: elide;
                         }
                         Text {
                             x: 55 * account.u;
                             y: 27 * account.u;
-                            text: account.guest ? @tr("Not signed in") : @tr("Stremio account");
+                            width: parent.width - 64 * account.u;
+                            overflow: elide;
+                            text: account.guest ? @tr("Not signed in") : (root.stremio-profile-name != "" ? root.username : @tr("Stremio account"));
                             color: Tv.second; font-family: Tv.text-font; font-size: 11 * account.u;
                         }
                     }
                     MenuLine { u: account.u; }
+                    if (root.stremio-profiles-switchable) : MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/users.svg"); label: @tr("Switch Profile…"); clicked => { root.choose-stremio-profile(false); } }
                     MenuRow {
                         u: account.u;
                         icon: root.is-fullscreen ? @image-url("assets/images/icons/tv/minimize-2.svg") : @image-url("assets/images/icons/tv/maximize-2.svg");
@@ -2473,7 +2514,7 @@ export component MainWindow inherits Window {
                         clicked => { root.profile-menu-open = false; root.toggle-fullscreen(); }
                     }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/settings.svg"); label: @tr("SETTINGS" => "Settings"); value: "Ctrl ,"; clicked => { root.profile-menu-open = false; root.tab-changed(4); } }
-                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/puzzle.svg"); label: @tr("ADDONS" => "Addons"); clicked => { root.profile-menu-open = false; root.tab-changed(3); } }
+                    if (!root.stremio-addons-locked) : MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/puzzle.svg"); label: @tr("ADDONS" => "Addons"); clicked => { root.profile-menu-open = false; root.tab-changed(3); } }
                     MenuLine { u: account.u; }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/link.svg"); label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet Link"); clicked => { root.profile-menu-open = false; root.play-url-magnet-from-clipboard(); } }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/circle-question-mark.svg"); label: @tr("HELP_FEEDBACK" => "Help & Feedback"); clicked => { root.profile-menu-open = false; root.open-external-url("https://stremio.zendesk.com/"); } }
@@ -2605,6 +2646,28 @@ export component MainWindow inherits Window {
             selected-id <=> root.profile-picker-selected-id;
             error-message: root.profile-picker-error;
             selected(id, pin) => { root.profile-picker-selected(id, pin); }
+        }
+
+        who := StremioProfiles {
+            width: 100%;
+            height: 100%;
+            visible: root.show-stremio-picker;
+            shown: root.show-stremio-picker;
+            z: 1950;
+            unit: root.ui-unit;
+            profiles: root.show-stremio-picker ? root.stremio-profiles : [];
+            pictures: root.show-stremio-picker ? root.stremio-pictures : [];
+            error-message: root.stremio-picker-error;
+            busy: root.stremio-picker-busy;
+            gate: root.stremio-picker-gate;
+            editable: root.stremio-profiles-editable;
+            room: root.stremio-profiles-room;
+            editing <=> root.stremio-picker-editing;
+            chosen(id, pin) => { root.stremio-profile-chosen(id, pin); }
+            save(id, name, avatar, change-pin, pin, copies, manages) => { root.stremio-profile-save(id, name, avatar, change-pin, pin, copies, manages); }
+            remove(id) => { root.stremio-profile-remove(id); }
+            sign-out => { root.logout(); }
+            close => { root.show-stremio-picker = false; root.stremio-picker-editing = false; }
         }
 
         if (root.show-profile-manager) : ProfileManager {
