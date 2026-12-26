@@ -154,15 +154,14 @@ export component StremioProfiles inherits Rectangle {
             root.asks = "";
             root.wrong = false;
             root.empty();
-            root.leaving = false;
+            // (Already now: set only at the end there would be a moment without anybody, and the first one would be chosen.)
+            root.leaving = true;
             root.sent = false;
             root.at = root.own;
             root.lead = root.own;
             root.here = false;
             root.arrived = false;
             keys.focus();
-        } else {
-            root.leaving = true;
         }
     }
     // The sidebar can be seen behind it. (At the start the opening comes first: then the picture just goes.)
@@ -174,7 +173,7 @@ export component StremioProfiles inherits Rectangle {
     private property <bool> arrived;
     Timer { interval: 900ms; running: root.here && !root.arrived; triggered => { root.arrived = true; } }
     Timer { interval: 60ms; running: root.shown && !root.here; triggered => { root.here = true; } }
-    Timer { interval: 560ms; running: root.leaving; triggered => { root.leaving = false; root.here = false; root.arrived = false; root.sent = false; root.asks = ""; root.wrong = false; root.empty(); } }
+    Timer { interval: 560ms; running: root.leaving && !root.shown; triggered => { root.leaving = false; root.here = false; root.arrived = false; root.sent = false; root.asks = ""; root.wrong = false; root.empty(); } }
     changed form-open => { if (!root.form-open) { root.form-pin = ""; keys.focus(); } }
     in property <length> unit: Theme.root-font-size;
     callback chosen(string, string);
@@ -404,7 +403,8 @@ export component StremioProfiles inherits Rectangle {
         border-radius: 0.01px;
         background: @linear-gradient(1234deg, rgb(floor(root.turn / 256), mod(root.turn, 256), root.bright-at * 255) 0%, #060000 20%, root.tone-a 40%, root.tone-b 60%, root.tone-c 80%, root.tone-d 100%);
         opacity: root.shown ? 1 : 0;
-        animate opacity { duration: root.shown ? 0ms : 380ms; }
+        // (At the start nothing of the pages behind may be seen.)
+        animate opacity { duration: root.shown ? (root.gate ? 0ms : 240ms) : 380ms; }
     }
     keys := FocusScope {
         width: 0px;

@@ -175,7 +175,7 @@ thread_local! {
 }
 
 /// Paints the glass if `brush` asks for it. Returns whether it did.
-pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32) -> bool {
+pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f32) -> bool {
     let Brush::LinearGradient(gradient) = brush else {
         return false;
     };
@@ -193,7 +193,7 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32) -> bool {
             *color = [argb.red, argb.green, argb.blue, argb.alpha].map(|part| f32::from(part) / 255.);
         }
         let when = cover.color.to_argb_u8();
-        return room(canvas, shape, colors, [when.red, when.green, when.blue].map(f32::from));
+        return room(canvas, shape, colors, [when.red, when.green, when.blue].map(f32::from), alpha);
     }
     let cover = cover.color.to_argb_u8();
     let cover = [cover.red, cover.green, cover.blue, cover.alpha].map(|part| f32::from(part) / 255.);
@@ -210,12 +210,14 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32) -> bool {
         // One pixel more all round, for the hair.
         let bounds = shape.rect().with_outset((1. + scale, 1. + scale));
         canvas.clip_rect(bounds, None, false);
-        canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).backdrop(&filter));
+        let mut faded = Paint::default();
+        faded.set_alpha_f(alpha);
+        canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).backdrop(&filter).paint(&faded));
         canvas.restore();
     } else if !look.lens {
         // No such effect on this machine: a plain, readable surface.
         canvas.clip_rrect(*shape, None, true);
-        canvas.draw_color(Color::from_argb(235, 44, 44, 46), None);
+        canvas.draw_color(Color::from_argb((235. * alpha) as u8, 44, 44, 46), None);
     }
     canvas.restore();
     true
@@ -310,7 +312,7 @@ thread_local! {
 }
 
 /// Returns whether it could be painted.
-fn room(canvas: &Canvas, shape: &RRect, colors: [[f32; 4]; 4], when: [f32; 3]) -> bool {
+fn room(canvas: &Canvas, shape: &RRect, colors: [[f32; 4]; 4], when: [f32; 3], alpha: f32) -> bool {
     let bounds = shape.rect();
     let mut values = vec![
         bounds.left,
@@ -330,6 +332,7 @@ fn room(canvas: &Canvas, shape: &RRect, colors: [[f32; 4]; 4], when: [f32; 3]) -
         };
         let mut paint = Paint::default();
         paint.set_shader(shader);
+        paint.set_alpha_f(alpha);
         canvas.draw_rect(bounds, &paint);
         true
     })

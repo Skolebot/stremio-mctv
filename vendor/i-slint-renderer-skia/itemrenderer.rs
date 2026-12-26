@@ -662,6 +662,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             &background_rect,
             &rect.background(),
             self.scale_factor.get(),
+            self.current_state.alpha,
         ) {
         } else if let Some(mut fill_paint) =
             self.brush_to_paint(rect.background(), original_width, original_height)
