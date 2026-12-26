@@ -1,61 +1,65 @@
 STEPS = """
 start
 wait 9
+ok
+wait 5
 shot home
 down
 wait 2
 shot row
 ok
-wait 14
-shot playing
+wait 16
 up
 wait 2
 shot buttons
-up right
+up
 wait 1
+shot top
 ok
 wait 2
 shot words
-back back
-wait 1
-playpause
-wait 1
-shot pause
 back
-wait 2
+wait 1
+down down
+wait 1
+right right right
+wait 1
+shot scrub
+ok
+wait 3
 back
-wait 4
-shot after
+wait 1
+shot film
 sh pm grant io.github.skolebot.tvhome android.permission.READ_TV_LISTINGS
 sh settings put secure enabled_accessibility_services io.github.skolebot.tvhome/io.github.skolebot.tvhome.Button; settings put secure accessibility_enabled 1
-wait 5
+wait 6
 shot H1
+ok
+wait 5
+once
+wait 4
 right
+sh am start -a android.settings.SETTINGS
+wait 4
+once
 wait 4
 shot H2
-left
-wait 3
-up
-wait 2
-shot H3
-ok
-wait 14
-shot H4
-home
-wait 3
-shot H5
 twice
-wait 3
-shot H6
+wait 4
+shot H3
 right
 wait 2
+shot H4
+up
+wait 2
+shot H5
+back
+wait 2
+long
+wait 2
+shot H6
+once
+wait 2
 shot H7
-back
-wait 2
-menu
-wait 2
-shot H8
-back
-sh dumpsys activity activities | grep -i "mResumedActivity"
-sh dumpsys meminfo io.github.skolebot.tvhome | grep -E "TOTAL PSS"
+sh top -b -n 1 -d 3 | head -12
 """
