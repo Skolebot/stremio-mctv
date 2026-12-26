@@ -1,6 +1,6 @@
 import { Tv, TvPill, Portrait } from "cinema.slint";
 import { ButtonSurface } from "button.slint";
-import { Motion } from "motion.slint";
+import { Motion, Shown } from "motion.slint";
 import { ModalDialog } from "overlays.slint";
 import { NativeTextField } from "text_input.slint";
 import { ToggleSwitch } from "toggle.slint";
@@ -12,9 +12,12 @@ export struct StremioProfile {
     name: string,
     letter: string,
     picture: image,
-    // The same as a card, and the light it throws (profile_card.rs).
+    // The same as a card, and the colours it fills the room with (profile_card.rs).
     card: image,
-    glow: image,
+    tone-a: color,
+    tone-b: color,
+    tone-c: color,
+    tone-d: color,
     // Which of Stremio's pictures it is; -1: another one.
     avatar: int,
     has-pin: bool,
@@ -35,14 +38,20 @@ component Face inherits Rectangle {
     in property <bool> chosen;
     in property <float> dim;
     // Where the light comes from, -1 to 1, while the pointer is on it.
+    // How strong the light on its rim is.
+    in property <float> light: 0.6;
     in property <bool> lit;
     in property <float> lean-x;
     in property <float> lean-y;
+    in property <float> light-x;
+    in property <float> light-y;
     private property <float> lx: root.lit ? clamp(root.lean-x, -1, 1) : 0;
     private property <float> ly: root.lit ? clamp(root.lean-y, -1, 1) : 0;
-    private property <float> shine: root.lit ? 1 : 0;
+    private property <float> gx: root.light-x;
+    private property <float> gy: root.light-y;
+    private property <float> strong: root.light;
     animate lx, ly { duration: 180ms; easing: ease-out; }
-    animate shine { duration: 260ms; }
+    animate gx, gy, strong { duration: 220ms; easing: ease-out; }
     private property <float> shade: root.dim;
     animate shade { duration: 260ms; }
     height: self.width;
@@ -68,15 +77,14 @@ component Face inherits Rectangle {
         animate transform-scale { duration: 240ms; easing: Motion.spring; }
         Image { width: 100%; height: 100%; source: root.picture; image-rendering: smooth; }
         if (root.letter != "") : Text { text: root.letter; color: white; font-family: Tv.font; font-size: 0.42 * root.width; font-weight: 600; }
-        // Light and shade are the picture's own shape in one colour, so they end exactly where it does.
-        if (root.shine > 0.01) : Image {
-            width: 100%;
-            height: 100%;
-            source: root.picture;
-            colorize: @linear-gradient(135deg, #ffffff.with-alpha(0.30 * clamp(0.5 - (root.lx + root.ly) * 0.5, 0, 1)) 0%, #ffffff00 50%, #ffffff.with-alpha(0.30 * clamp(0.5 + (root.lx + root.ly) * 0.5, 0, 1)) 100%);
-            opacity: root.shine;
-        }
+        // The shade is the picture's own shape in one colour, so it ends exactly where that does.
         if (root.shade > 0.005) : Image { width: 100%; height: 100%; source: root.picture; colorize: black; opacity: root.shade; }
+        // And all of it lies under clear glass: its edge bends, and the rim takes the light (glass.rs; the first
+        // colour says from where). The same corners as the picture's own, profile_card.rs.
+        Rectangle {
+            border-radius: 0.235 * self.width;
+            background: @linear-gradient(1234deg, rgb(127.5 + 127.5 * root.gx, 127.5 + 127.5 * root.gy, 255 * root.strong) 0%, #050000 100%);
+        }
     }
 }
 
@@ -88,7 +96,7 @@ component PinDots inherits Rectangle {
     height: 40 * u;
     width: 168 * u;
     // The field, as a Mac asks for a password: a capsule of glass.
-    Rectangle { border-radius: self.height / 2; background: Tv.glass-dark; border-width: 1px; border-color: root.wrong ? #ff69618c : #ffffff26; animate border-color { duration: 160ms; } }
+    Rectangle { border-radius: self.height / 2; background: Tv.glass-lit; border-width: root.wrong ? 1px : 0px; border-color: #ff69618c; }
     HorizontalLayout {
         width: 100%;
         alignment: center;
@@ -99,7 +107,7 @@ component PinDots inherits Rectangle {
                 width: 10 * u;
                 height: 10 * u;
                 border-radius: 5 * u;
-                background: root.typed > i ? white : (root.wrong ? #ff6961b3 : #ffffff40);
+                background: root.typed > i ? white : (root.wrong ? #ff6961b3 : #ffffff66);
                 animate background { duration: 120ms; }
             }
         }
@@ -338,7 +346,26 @@ export component StremioProfiles inherits Rectangle {
     background: transparent;
     accessible-role: list;
     accessible-label: @tr("Choose a profile");
-    Rectangle { background: Tv.page; opacity: root.shown ? 1 : 0; animate opacity { duration: root.shown ? 0ms : 380ms; } }
+    // The room: the chosen one's colours, slowly flowing into each other (glass.rs paints it, on the graphics card).
+    private property <StremioProfile> front: root.at < root.count ? root.profiles[root.at] : root.nobody;
+    private property <StremioProfile> nobody: { tone-a: #3a3d46, tone-b: #2a2c33, tone-c: #33363f, tone-d: #24262c };
+    private property <color> tone-a: root.front.tone-a;
+    private property <color> tone-b: root.front.tone-b;
+    private property <color> tone-c: root.front.tone-c;
+    private property <color> tone-d: root.front.tone-d;
+    animate tone-a, tone-b, tone-c, tone-d { duration: 800ms; easing: ease-in-out; }
+    // Where in its round of a minute and a half it is. (Thirty times a second is enough for something this slow.)
+    private property <float> turn: 0;
+    Timer { interval: 33ms; running: root.shown && !Shown.away; triggered => { root.turn = mod(root.turn + 24, 65536); } }
+    private property <float> bright-at: root.alone || root.count == 0 ? 0.5 : clamp((root.place(root.at) + root.even) / root.width, 0, 1);
+    animate bright-at { duration: 500ms; easing: ease-out; }
+    Rectangle {
+        // (Any radius keeps it a shape of its own for the renderer.)
+        border-radius: 0.01px;
+        background: @linear-gradient(1234deg, rgb(floor(root.turn / 256), mod(root.turn, 256), root.bright-at * 255) 0%, #060000 20%, root.tone-a 40%, root.tone-b 60%, root.tone-c 80%, root.tone-d 100%);
+        opacity: root.shown ? 1 : 0;
+        animate opacity { duration: root.shown ? 0ms : 380ms; }
+    }
     keys := FocusScope {
         width: 0px;
         height: 0px;
@@ -359,18 +386,6 @@ export component StremioProfiles inherits Rectangle {
         }
     }
 
-    // The light of whoever is in front, on the whole room.
-    for person[i] in root.profiles : Image {
-        x: -0.25 * root.width;
-        y: -0.35 * root.height;
-        width: 1.5 * root.width;
-        height: 1.7 * root.height;
-        source: person.glow;
-        image-fit: fill;
-        opacity: root.at == i && root.shown && root.here ? 0.34 : 0;
-        visible: self.opacity > 0;
-        animate opacity { duration: root.shown ? 700ms : 380ms; easing: ease-in-out; }
-    }
     // One place for the pointer: the pictures move under it, so none of them is asked where it is.
     wheel := TouchArea {
         mouse-cursor: root.over-row && !root.alone ? pointer : default;
@@ -432,6 +447,13 @@ export component StremioProfiles inherits Rectangle {
             dim: person.locked ? 0.6 : (parent.chosen ? 0 : 0.16);
             lit: parent.chosen && root.shown && wheel.has-hover && root.jump == 0
                 && abs(self.lean-x) < 1.02 && abs(self.lean-y) < 1.02;
+            // Everybody's rim takes its light from where the pointer is; without one it comes from the upper left.
+            private property <float> to-x: (wheel.mouse-x - self.x - self.width / 2) / (0.42 * root.width);
+            private property <float> to-y: (wheel.mouse-y - self.y - self.height / 2) / (0.42 * root.width);
+            private property <bool> seen-from: root.shown && wheel.has-hover && !root.alone;
+            light-x: self.lit ? self.lean-x * 0.8 : (self.seen-from ? clamp(self.to-x * 2, -0.8, 0.8) : -0.45);
+            light-y: self.lit ? self.lean-y * 0.8 : (self.seen-from ? clamp(self.to-y * 2, -0.8, 0.8) : -0.7);
+            light: parent.chosen ? 0.85 : 0.55;
             lean-x: (wheel.mouse-x - self.x - self.width / 2) / (self.width / 2);
             lean-y: (wheel.mouse-y - self.y - self.height / 2) / (self.height / 2);
             accessible-role: button;

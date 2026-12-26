@@ -11,7 +11,7 @@
 
 use i_slint_core::Brush;
 use skia_safe::{
-    Canvas, Color, ImageFilter, RRect, RuntimeEffect, TileMode, canvas::SaveLayerRec,
+    Canvas, Color, Data, ImageFilter, Paint, RRect, RuntimeEffect, TileMode, canvas::SaveLayerRec,
     image_filters, runtime_effect::RuntimeShaderBuilder,
 };
 
@@ -30,6 +30,7 @@ struct Look {
     /// The dark hair right outside, at the sides and above and below.
     hair: [f32; 2],
     menu: bool,
+    lens: bool,
 }
 
 const DOCK: Look = Look {
@@ -39,6 +40,7 @@ const DOCK: Look = Look {
     rim: [0.153, 0.078, 1.2, 0.11],
     hair: [0.6, 0.0],
     menu: false,
+    lens: false,
 };
 const TILE: Look = Look {
     tone: [0.58, 0.09, 1.1],
@@ -47,6 +49,18 @@ const TILE: Look = Look {
     rim: [0.38, 0.12, 1.31, 0.15],
     hair: [0.5, 0.0],
     menu: false,
+    lens: false,
+};
+/// A picture under clear glass. Lengths are for one 200 across, and grow with it. What is laid over the
+/// others says here where the light is: red to the right, green down, blue how strong.
+const LENS: Look = Look {
+    tone: [1.0, 0.0, 1.0],
+    frost: 0.0,
+    bend: [16.0, 25.0],
+    rim: [0.0; 4],
+    hair: [0.0, 0.0],
+    menu: false,
+    lens: true,
 };
 const SEARCH: Look = Look { frost: 14.0, ..DOCK };
 const MENU: Look = Look { frost: 8.8, hair: [0.5, 0.2], menu: true, ..DOCK };
@@ -54,7 +68,7 @@ const MENU: Look = Look { frost: 8.8, hair: [0.5, 0.2], menu: true, ..DOCK };
 const SHADER: &str = r#"
 uniform shader behind;
 uniform float4 box;     // middle, half of the size
-uniform float4 form;    // corner radius, pixels to a point, is it a menu, is it a circle
+uniform float4 form;    // corner radius, pixels to a point, is it a menu (1) or a lens (2), is it a circle
 uniform float3 tone;
 uniform float2 bend;
 uniform float2 hair;
@@ -101,7 +115,23 @@ half4 main(float2 p) {
     float deep = max(-shape.x, 0.0) / s;
     float up = abs(shape.z);
     float3 c;
-    if (form.z > 0.5) {
+    if (form.z > 1.5) {
+        // Thick, clear glass: the edge looks far in, each colour a little further than the last.
+        float edge = clamp(1.0 - deep / bend.x, 0.0, 1.0);
+        float in_ = bend.y * s * (1.0 - sqrt(max(1.0 - edge * edge, 0.0)));
+        c = float3(look(p - shape.yz * in_ * 0.90).r, look(p - shape.yz * in_).g, look(p - shape.yz * in_ * 1.10).b);
+        // Light on the rim that faces it, and what comes out again on the other side.
+        float2 light = cover.rg * 2.0 - 1.0;
+        float far_off = max(length(light), 0.001);
+        float faces = dot(shape.yz, light / far_off);
+        float lit = pow(max(faces, 0.0), 2.0) + 0.55 * pow(max(-faces, 0.0), 3.0);
+        float line = smoothstep(0.0, 0.5, deep) * (1.0 - smoothstep(1.0, 2.6, deep));
+        c *= 1.0 - 0.16 * edge * edge * (1.0 - lit);
+        c += (1.0 - c * 0.5) * ((0.13 + 0.80 * lit * cover.b) * line + 0.30 * lit * cover.b * exp(-deep / 4.5));
+        // A soft sheen on the face, under the light.
+        float2 at = off / box.zw - light * 0.75;
+        c += (1.0 - c) * 0.16 * cover.b * exp(-dot(at, at) * 1.6);
+    } else if (form.z > 0.5) {
         // A menu: a near picture, bent at the edge, and light spilling in from
         // all round it. Brightness is held in, so white text can be read.
         float sheet = form.x < 0.5 ? 0.0 : 1.0; // a sidebar: no bend, no line
@@ -156,12 +186,22 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32) -> bool {
     let (Some(cover), Some(kind)) = (stops.next(), stops.next()) else {
         return false;
     };
+    if kind.color.to_argb_u8().red == ROOM {
+        let mut colors = [[0f32; 4]; 4];
+        for (color, stop) in colors.iter_mut().zip(stops) {
+            let argb = stop.color.to_argb_u8();
+            *color = [argb.red, argb.green, argb.blue, argb.alpha].map(|part| f32::from(part) / 255.);
+        }
+        let when = cover.color.to_argb_u8();
+        return room(canvas, shape, colors, [when.red, when.green, when.blue].map(f32::from));
+    }
     let cover = cover.color.to_argb_u8();
     let cover = [cover.red, cover.green, cover.blue, cover.alpha].map(|part| f32::from(part) / 255.);
     let look = match kind.color.to_argb_u8().red {
         2 => &TILE,
         3 => &SEARCH,
         4 => &MENU,
+        5 => &LENS,
         _ => &DOCK,
     };
 
@@ -172,7 +212,7 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32) -> bool {
         canvas.clip_rect(bounds, None, false);
         canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).backdrop(&filter));
         canvas.restore();
-    } else {
+    } else if !look.lens {
         // No such effect on this machine: a plain, readable surface.
         canvas.clip_rrect(*shape, None, true);
         canvas.draw_color(Color::from_argb(235, 44, 44, 46), None);
@@ -186,14 +226,20 @@ fn filter(shape: &RRect, look: &Look, cover: [f32; 4], scale: f32) -> Option<Ima
     let half = (bounds.width() / 2., bounds.height() / 2.);
     let corner = shape.simple_radii().x.min(half.0).min(half.1);
     let blur = look.frost * scale;
-    let blurred = image_filters::blur((blur, blur), TileMode::Mirror, None, None)?;
+    // (Clear glass: what's behind, as it is.)
+    let blurred = if blur > 0. {
+        image_filters::blur((blur, blur), TileMode::Mirror, None, None)?
+    } else {
+        image_filters::offset((0., 0.), None, None)?
+    };
+    let scale = if look.lens { half.0.min(half.1) / 100. } else { scale };
     EFFECT.with(|effect| {
         let mut shader = RuntimeShaderBuilder::new(effect.clone()?);
         let mut fits = true;
         let mut set = |name: &str, value: &[f32]| fits &= shader.set_uniform_float(name, value).is_ok();
         set("box", &[bounds.center_x(), bounds.center_y(), half.0, half.1]);
         let circle = (half.0 - half.1).abs() < scale && corner > 0.97 * half.0.min(half.1);
-        set("form", &[corner, scale, f32::from(u8::from(look.menu)), f32::from(u8::from(circle))]);
+        set("form", &[corner, scale, if look.lens { 2. } else { f32::from(u8::from(look.menu)) }, f32::from(u8::from(circle))]);
         set("tone", &look.tone);
         set("bend", &look.bend);
         set("hair", &look.hair);
@@ -203,5 +249,88 @@ fn filter(shape: &RRect, look: &Look, cover: [f32; 4], scale: f32) -> Option<Ima
             return None;
         }
         image_filters::runtime_shader(&shader, "behind", blurred)
+    })
+}
+
+/// The second colour's red for a room full of slow light: the third to the sixth colour flow into each other
+/// over a dark ground. The first says when (red and green, once round in 65536) and where it is brightest (blue).
+const ROOM: u8 = 6;
+
+const ROOM_SHADER: &str = r#"
+uniform float4 box;     // left, top, width, height
+uniform float4 when;    // how far round, where the light is
+uniform float4 a;
+uniform float4 b;
+uniform float4 c;
+uniform float4 d;
+
+float near(float2 p, float2 q, float r) { float2 v = p - q; return exp(-dot(v, v) / (r * r)); }
+
+half4 main(float2 p) {
+    float2 wide = float2(box.z / box.w, 1.0);
+    float2 at = (p - box.xy) / box.zw;
+    float2 q = at * wide;
+    float t = when.x * 6.2831853;
+    // Bent by slow waves, so that nothing in it is round.
+    q += 0.13 * float2(sin(q.y * 2.6 + t * 2.0) + 0.5 * sin(q.y * 5.1 - t * 3.0 + q.x * 1.3), cos(q.x * 2.2 - t * 2.0) + 0.5 * cos(q.x * 4.3 + t + q.y));
+    // Seven lights of four colours, each on a way of its own. The same colour is never beside itself.
+    float3 sum = float3(0.0);
+    float share = 0.0001;
+    float all = 0.0;
+    float w = near(q, wide * float2(0.20 + 0.10 * sin(t), 0.26 + 0.14 * cos(t * 2.0)), 0.52);
+    all += w; w = pow(w, 1.5); share += w; sum += a.rgb * w;
+    w = near(q, wide * float2(0.98, 0.50 + 0.20 * sin(t + 1.0)), 0.40);
+    all += w; w = pow(w, 1.5); share += w; sum += a.rgb * w;
+    w = near(q, wide * float2(0.80 + 0.08 * cos(t * 2.0), 0.22 + 0.12 * sin(t)), 0.46);
+    all += w; w = pow(w, 1.5); share += w; sum += b.rgb * w;
+    w = near(q, wide * float2(0.02, 0.55 + 0.20 * cos(t)), 0.36);
+    all += w; w = pow(w, 1.5); share += w; sum += b.rgb * w;
+    w = near(q, wide * float2(0.74 + 0.12 * sin(t * 2.0 + 1.0), 0.78 + 0.10 * cos(t)), 0.56);
+    all += w; w = pow(w, 1.5); share += w; sum += c.rgb * w;
+    w = near(q, wide * float2(0.50 + 0.16 * cos(t), 0.52 + 0.14 * sin(t * 2.0)), 0.42);
+    all += w; w = pow(w, 1.5); share += w; sum += c.rgb * w;
+    w = near(q, wide * float2(0.24 + 0.10 * cos(t + 2.0), 0.84 + 0.08 * sin(t * 2.0)), 0.46);
+    all += w; w = pow(w, 1.5); share += w; sum += d.rgb * w;
+    // A little brighter behind whoever is chosen, and darker towards the edges, so that white words can be read.
+    float2 away = (at - float2(mix(0.5, when.y, 0.6), 0.50)) * wide;
+    float light = 0.38 + 0.22 * exp(-dot(away, away) * 2.0);
+    float2 rest = at - 0.5;
+    light *= clamp(0.55 + all * 0.4, 0.5, 1.05) * (1.0 - 0.8 * dot(rest, rest));
+    float3 seen = float3(0.050, 0.050, 0.056) + sum / share * light;
+    // Noise finer than a step of brightness: without it there would be rings.
+    seen += (fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715)))) - 0.5) / 160.0;
+    return half4(half3(clamp(seen, 0.0, 1.0)), 1.0);
+}
+"#;
+
+thread_local! {
+    static ROOM_EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(ROOM_SHADER, None)
+        .map_err(|error| eprintln!("the room's shader could not be made: {error}"))
+        .ok();
+}
+
+/// Returns whether it could be painted.
+fn room(canvas: &Canvas, shape: &RRect, colors: [[f32; 4]; 4], when: [f32; 3]) -> bool {
+    let bounds = shape.rect();
+    let mut values = vec![
+        bounds.left,
+        bounds.top,
+        bounds.width(),
+        bounds.height(),
+        (when[0] * 256. + when[1]) / 65536.,
+        when[2] / 255.,
+        0.,
+        0.,
+    ];
+    values.extend(colors.iter().flatten());
+    let bytes: Vec<u8> = values.iter().flat_map(|value| value.to_ne_bytes()).collect();
+    ROOM_EFFECT.with(|effect| {
+        let Some(shader) = effect.as_ref().and_then(|effect| effect.make_shader(Data::new_copy(&bytes), &[], None)) else {
+            return false;
+        };
+        let mut paint = Paint::default();
+        paint.set_shader(shader);
+        canvas.draw_rect(bounds, &paint);
+        true
     })
 }

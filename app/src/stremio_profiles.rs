@@ -57,19 +57,19 @@ struct State {
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
-/// A picture, as a card, and the light it throws.
+/// A picture, as a card, and its colours.
 #[derive(Clone)]
 struct Looks {
     plain: Pixels,
     card: Pixels,
-    glow: Pixels,
+    tones: [[u8; 3]; 4],
 }
 
 impl Looks {
     fn of(plain: Pixels) -> Self {
         let made = profile_card::make(plain.as_bytes(), plain.width() as usize, plain.height() as usize);
         let pixels = |bytes: &[u8], side: usize| Pixels::clone_from_slice(bytes, side as u32, side as u32);
-        Self { card: pixels(&made.card, profile_card::SIDE), glow: pixels(&made.glow, profile_card::GLOW), plain }
+        Self { card: pixels(&made.card, profile_card::SIDE), tones: made.tones, plain }
     }
 }
 
@@ -321,6 +321,10 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
     on_screen(ui, move |ui| {
         let looks = |link: Option<String>| link.and_then(|link| files.get(&link));
         let image = |pixels: Option<&Pixels>| pixels.cloned().map(slint::Image::from_rgba8).unwrap_or_default();
+        let tone = |person: &Person, which: usize| {
+            let [red, green, blue] = looks(picture_link(person)).unwrap_or(blank()).tones[which];
+            slint::Color::from_rgb_u8(red, green, blue)
+        };
         let people: Vec<StremioProfile> = account
             .profiles
             .iter()
@@ -330,7 +334,10 @@ fn show(ui: &slint::Weak<MainWindow>, runtime: &App) {
                 letter: person.name.chars().take(1).flat_map(char::to_uppercase).collect::<String>().into(),
                 picture: image(looks(picture_link(person)).map(|looks| &looks.plain)),
                 card: image(Some(&looks(picture_link(person)).unwrap_or(blank()).card)),
-                glow: image(looks(picture_link(person)).map(|looks| &looks.glow)),
+                tone_a: tone(person, 0),
+                tone_b: tone(person, 1),
+                tone_c: tone(person, 2),
+                tone_d: tone(person, 3),
                 avatar: person.avatar.filter(|_| person.gravatar.is_none()).unwrap_or(-1),
                 has_pin: person.has_pin,
                 main: person.id == account.main,

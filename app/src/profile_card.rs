@@ -1,8 +1,9 @@
-//! A profile's picture, cut out in Apple's rounded square, and the colours it throws on what's around it.
+//! A profile's picture, cut out in Apple's rounded square, and the four colours it fills the room with.
 
 /// Points across. (It's shown at half of it on most screens.)
 pub const SIDE: usize = 600;
-pub const GLOW: usize = 48;
+/// The corners, in parts of the side. (`border-radius` in stremio_profiles.slint: the glass over it has the same.)
+const CORNER: f32 = 0.235;
 
 /// Red, green, blue and how much of it there is, from 0 to 1; not multiplied.
 type Point = [f32; 4];
@@ -10,8 +11,8 @@ type Point = [f32; 4];
 pub struct Card {
     /// SIDE × SIDE, 4 bytes each.
     pub card: Vec<u8>,
-    /// GLOW × GLOW, 4 bytes each: the same, far out of focus.
-    pub glow: Vec<u8>,
+    /// The colours there is most of.
+    pub tones: [[u8; 3]; 4],
 }
 
 struct Sheet {
@@ -50,46 +51,88 @@ impl Sheet {
         }
         Self { side, points }
     }
-
-    /// Out of focus: the middle of the points around, three times over, first along and then down.
-    fn soft(mut self, reach: usize) -> Self {
-        for _ in 0..3 {
-            for down in [false, true] {
-                let mut next = self.points.clone();
-                for line in 0..self.side {
-                    let place = |i: usize| if down { i * self.side + line } else { line * self.side + i };
-                    for i in 0..self.side {
-                        let mut sum = [0f32; 4];
-                        for j in 0..=2 * reach {
-                            let at = (i + j).saturating_sub(reach).min(self.side - 1);
-                            for (sum, value) in sum.iter_mut().zip(self.points[place(at)]) {
-                                *sum += value;
-                            }
-                        }
-                        next[place(i)] = sum.map(|value| value / (2 * reach + 1) as f32);
-                    }
-                }
-                self.points = next;
-            }
-        }
-        self
-    }
-}
-
-fn ease(from: f32, to: f32, at: f32) -> f32 {
-    let t = ((at - from) / (to - from)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
 }
 
 /// How far a place is outside Apple's rounded square (below 0: inside), in parts of its side.
+/// The same curve as the glass has (`outline` in the renderer's glass.rs).
 fn outside(x: f32, y: f32) -> f32 {
-    // (A superellipse in each corner: the straight edge goes over into it without a kink.)
-    let (half, round) = (0.5, 0.27);
-    let (dx, dy) = ((x - 0.5).abs() - (half - round), (y - 0.5).abs() - (half - round));
-    if dx <= 0. || dy <= 0. {
-        return dx.max(dy) - round;
+    let e = (CORNER * 1.5287).min(0.5);
+    let (qx, qy) = ((x - 0.5).abs() - 0.5 + e, (y - 0.5).abs() - 0.5 + e);
+    if qx.min(qy) <= 0. {
+        return qx.max(qy) - e;
     }
-    (dx.powf(2.9) + dy.powf(2.9)).powf(1. / 2.9) - round
+    let n = -1. / (1. - 0.29156 * (CORNER / e).min(1.)).log2();
+    let (vx, vy) = (qx / e, qy / e);
+    let far = (vx.powf(n) + vy.powf(n)).powf(1. / n);
+    let steep = (vx / far).powf(n - 1.).hypot((vy / far).powf(n - 1.));
+    e * (far - 1.) / steep
+}
+
+/// The four colours a picture is mostly made of, a little livelier than they are: they become light.
+fn tones(small: &Sheet) -> [[u8; 3]; 4] {
+    let apart = |a: &Point, b: &Point| (0..3).map(|i| (a[i] - b[i]).powi(2)).sum::<f32>();
+    // (Colour counts for more than grey.)
+    let weight = |point: &Point| {
+        let (low, high) = (point[0].min(point[1]).min(point[2]), point[0].max(point[1]).max(point[2]));
+        0.15 + (high - low) + 0.2 * high
+    };
+    let heaviest = |score: &dyn Fn(&Point) -> f32| *small.points.iter().max_by(|a, b| score(a).total_cmp(&score(b))).expect("a picture has points");
+    let mut middles = vec![heaviest(&|point| weight(point))];
+    while middles.len() < 4 {
+        let next = heaviest(&|point| weight(point) * middles.iter().map(|middle| apart(point, middle)).fold(f32::MAX, f32::min));
+        middles.push(next);
+    }
+    for _ in 0..8 {
+        let mut sums = [([0f32; 3], 0f32); 4];
+        for point in &small.points {
+            let nearest = (0..4).min_by(|a, b| apart(point, &middles[*a]).total_cmp(&apart(point, &middles[*b]))).unwrap_or(0);
+            let weight = weight(point);
+            for i in 0..3 {
+                sums[nearest].0[i] += point[i] * weight;
+            }
+            sums[nearest].1 += weight;
+        }
+        for (middle, (sum, many)) in middles.iter_mut().zip(sums) {
+            if many > 0. {
+                *middle = [sum[0] / many, sum[1] / many, sum[2] / many, 1.];
+            }
+        }
+    }
+    let most = |c: &[f32; 3]| c[0].max(c[1]).max(c[2]);
+    let least = |c: &[f32; 3]| c[0].min(c[1]).min(c[2]);
+    let mut lively: Vec<[f32; 3]> = middles
+        .iter()
+        .map(|point| {
+            let grey = (point[0] + point[1] + point[2]) / 3.;
+            std::array::from_fn(|c| (grey + (point[c] - grey) * 1.45).max(0.))
+        })
+        .collect();
+    let shining = |c: &[f32; 3]| most(c) * (0.4 + most(c) - least(c));
+    lively.sort_by(|a, b| shining(b).total_cmp(&shining(a)));
+    // (A picture of one colour alone, or of none, still gets some life: its neighbours in the rainbow.)
+    let lead = if most(&lively[0]) < 0.05 { [0.75, 0.80, 1.0] } else { lively[0].map(|value| value / most(&lively[0])) };
+    let made: Vec<[f32; 3]> = lively
+        .iter()
+        .zip([0., 14., -20., 26.])
+        .map(|(tone, turn)| {
+            let high = most(tone).max(0.001);
+            let to = high.clamp(0.5, 0.92);
+            let colour = (high - least(tone)) / high;
+            // Dark ones and grey ones take the first one's colour.
+            let borrowed = (((0.55 - high) / 0.55).clamp(0., 1.) * 0.55).max((1. - colour / 0.35).clamp(0., 1.) * 0.45);
+            let mixed: [f32; 3] = std::array::from_fn(|c| (tone[c] / high) * (1. - borrowed) + lead[c] * borrowed);
+            turned(mixed, turn).map(|value| (value * to).clamp(0., 1.))
+        })
+        .collect();
+    // The two brightest lie across from each other.
+    [0, 2, 1, 3].map(|i| made[i].map(|value| (value * 255.) as u8))
+}
+
+/// The same colour, so many degrees further round the rainbow.
+fn turned(c: [f32; 3], degrees: f32) -> [f32; 3] {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (third, root) = ((1. - cos) / 3., sin / 3f32.sqrt());
+    std::array::from_fn(|i| (c[i] * (cos + third) + c[(i + 1) % 3] * (third - root) + c[(i + 2) % 3] * (third + root)).max(0.))
 }
 
 /// `pixels`: red, green, blue, there; `width` × `height`.
@@ -120,28 +163,11 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
                 continue;
             }
             let point = sharp.at(x, y);
-            // A line of light along the rim, brighter at the top and the bottom.
-            let light = (1. + far / 0.008).clamp(0., 1.) * (0.10 + 0.22 * (2. * y - 1.).abs().powi(2));
-            for value in &point[..3] {
-                card.push(((value + (1. - value) * light) * 255.) as u8);
-            }
+            card.extend(point[..3].iter().map(|value| (value * 255.) as u8));
             card.push((there * 255.) as u8);
         }
     }
-    let glow = sharp.smaller(GLOW.min(side)).soft(3);
-    let mut out = Vec::with_capacity(GLOW * GLOW * 4);
-    for y in 0..GLOW {
-        for x in 0..GLOW {
-            let (x, y) = ((x as f32 + 0.5) / GLOW as f32, (y as f32 + 0.5) / GLOW as f32);
-            let point = glow.at(x, y);
-            let far = ((x - 0.5).powi(2) + (y - 0.5).powi(2)).sqrt() * 2.;
-            let grey = (point[0] + point[1] + point[2]) / 3.;
-            // (Livelier than the picture, as light is.)
-            out.extend(point[..3].iter().map(|value| ((grey + (value - grey) * 1.4).clamp(0., 1.) * 255.) as u8));
-            out.push((ease(1., 0.05, far) * 255.) as u8);
-        }
-    }
-    Card { card, glow: out }
+    Card { card, tones: tones(&sharp.smaller(side.min(24))) }
 }
 
 #[cfg(test)]
@@ -152,11 +178,23 @@ mod tests {
     fn a_card_has_round_corners_and_a_picture() {
         for (width, height) in [(1, 1), (30, 90), (300, 200), (700, 700)] {
             let made = make(&[200, 100, 50, 255].repeat(width * height), width, height);
-            assert_eq!((made.card.len(), made.glow.len()), (SIDE * SIDE * 4, GLOW * GLOW * 4));
+            assert_eq!(made.card.len(), SIDE * SIDE * 4);
             assert_eq!(made.card[3], 0, "the corner is empty");
             let middle = (SIDE / 3 * SIDE + SIDE / 2) * 4;
             assert_eq!(made.card[middle + 3], 255);
             assert!(made.card[middle] > made.card[middle + 2]);
         }
+    }
+
+    #[test]
+    fn its_colours_are_found() {
+        // Half red, half blue, and one white point.
+        let mut pixels = [[200, 20, 20, 255].repeat(200), [20, 20, 200, 255].repeat(200)].concat();
+        pixels[..3].fill(255);
+        let tones = make(&pixels, 20, 20).tones;
+        assert!(tones.iter().any(|tone| tone[0] > 150 && tone[2] < 60), "{tones:?}");
+        assert!(tones.iter().any(|tone| tone[2] > 150 && tone[0] < 60), "{tones:?}");
+        // A black one still gives a little light.
+        assert!(make(&[0, 0, 0, 255], 1, 1).tones[0][0] > 10);
     }
 }

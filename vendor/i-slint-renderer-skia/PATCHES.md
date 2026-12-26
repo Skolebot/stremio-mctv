@@ -6,3 +6,5 @@
   when the item that shows them is made anew (rows of a `ListView` that scroll back into view).
 - `let_go` (`lib.rs`, `opengl_surface.rs`, `cached_image.rs`): with the window put away beside the clock, `app/src/rest.rs` asks
   for everything back that can be made again: kept pictures, texts, shapes, and the textures nothing holds.
+- `glass.rs` also paints two things for the profile screen: kind 5, clear glass over a picture (its edge
+  bends, the rim takes the light), and kind 6, a room full of slowly flowing colours.
