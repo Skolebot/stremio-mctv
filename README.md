@@ -42,12 +42,8 @@ It installs beside the normal Stremio and keeps its own data, so you can try it 
 
 ## Download
 
-There's no finished release yet. Every change is built automatically, and you can download the newest build:
-
-1. Sign in to GitHub. (GitHub only lets signed-in people download builds.)
-2. Open the [list of finished builds](https://github.com/Skolebot/stremio-mctv/actions/workflows/release.yml?query=branch%3Aapple-tv+is%3Asuccess) and click the top one.
-3. Scroll to the bottom and download **Stremio-TV-setup**.
-4. Unzip it and run the installer. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
+1. Open the [newest release](https://github.com/Skolebot/stremio-mctv/releases/latest) and download the file that ends in **Windows.exe**.
+2. Run it. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
 **You need** Windows 11, a processor with AVX2 (most from 2013 or later) and a graphics card with OpenGL 3.3.
 
@@ -60,7 +56,7 @@ No, you can go in as a guest. Sign in to get your library and add-ons, the same 
 No. Like Stremio, it only shows what your own add-ons find.
 
 **Does it update by itself?**
-No. Download a newer build and install it over the old one. Your settings stay.
+No. Download a newer release and install it over the old one. Your settings stay.
 
 **How do I remove it?**
 Like any other program, in Windows' Settings under Apps.
