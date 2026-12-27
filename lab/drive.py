@@ -51,7 +51,9 @@ import glob, os
 sh(f'run-as {APP} mkdir -p files/core')
 for f in glob.glob('home/core/*'):
     r = subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/core/{os.path.basename(f)}'"], stdin=open(f, 'rb'), capture_output=True); print(f, r.returncode, r.stderr.decode()[:200])
-print(sh(f'run-as {APP} ls -la files/core'))
+for f in glob.glob('home/*.json'):
+    subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/{os.path.basename(f)}'"], stdin=open(f, 'rb'))
+print(sh(f'run-as {APP} ls -la files/core files'))
 adb('root'); time.sleep(3); adb('wait-for-device'); sh('setenforce 0')
 adb('logcat', '-c')
 for s in STEPS.strip().splitlines():

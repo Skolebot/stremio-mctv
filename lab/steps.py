@@ -1,48 +1,36 @@
 STEPS = """
 start
-wait 9
-ok
-wait 5
-down
+shot s1
 wait 1
-ok
-wait 14
-sh pm grant io.github.skolebot.tvhome android.permission.READ_TV_LISTINGS
-sh settings put secure enabled_accessibility_services io.github.skolebot.tvhome/io.github.skolebot.tvhome.Button; settings put secure accessibility_enabled 1
-wait 6
-shot H1
-ok
-wait 5
-once
-wait 4
-right
-sh am start -a android.settings.SETTINGS
-wait 5
-once
-wait 4
-shot H2
-twice
-wait 4
-shot H3
-right
+shot s2
+wait 7
+shot s3
+right right
 wait 2
-shot H4
-up
-wait 2
-shot H5
+shot s4
+ok
+wait 3
+shot s5
+up ok
+wait 1
+shot s6
 back
 wait 2
-long
-wait 2
-shot H6
-once
-wait 2
-shot H7
+left left
 wait 1
+ok
+wait 5
+shot s7
 back
 wait 1
-start
-wait 6
-shot again
-sh top -b -n 1 -d 3 | head -12
+up up
+wait 1
+shot s8
+ok
+wait 3
+hold ok
+wait 2
+shot s9
+wait 2
+sh dumpsys gfxinfo io.github.skolebot.stremiotv | head -8
 """
