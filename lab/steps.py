@@ -1,7 +1,7 @@
 STEPS = """
 start
+shot s0
 shot s1
-wait 1
 shot s2
 wait 7
 shot s3
