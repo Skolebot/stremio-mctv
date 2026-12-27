@@ -36,6 +36,7 @@ def do(step):
     what, *rest = step.split(' ', 1); rest = rest[0] if rest else ''
     if what == 'shot': return shot(rest)
     if what == 'wait': return time.sleep(float(rest))
+    if what == 'local': r = subprocess.run(rest, shell=True, capture_output=True, text=True); return print('$', rest, '\n' + r.stdout + r.stderr, flush=True)
     if what == 'sh': return print('$', rest, '\n' + sh(rest), flush=True)
     if what == 'twice': return press(.05, .05)
     if what == 'once': return press(.05)
