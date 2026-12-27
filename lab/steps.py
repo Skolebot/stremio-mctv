@@ -16,4 +16,12 @@ click(70, 73); time.sleep(2); u.SetCursorPos(900, 600); [wheel(-1, 6) or time.sl
 u.SetCursorPos(500, 500); time.sleep(.5); click(500, 500, hold=.9); time.sleep(1.5); shot('w5', B, 1300, 75)
 u.SetCursorPos(800, 420); time.sleep(.3); u.mouse_event(2, 0, 0, 0, 0); time.sleep(.2); [(u.SetCursorPos(800, y), time.sleep(.05)) for y in range(420, 560, 10)]; shot('w6', B, 1300, 75); u.mouse_event(4, 0, 0, 0, 0); time.sleep(1); shot('w7', B, 1300, 75); key(0x1B); time.sleep(2)
 click(70, 31); time.sleep(1.5); write('harbor'); time.sleep(3); shot('w8', B, 1300, 75); key(0x28); time.sleep(.5); key(0x0D); time.sleep(5); shot('w9', B, 1300, 75)
-memory(); log(14, ['ERROR', 'could not be made', 'live', 'season', 'panick']); close()
+[key(0x1B) or time.sleep(1.5) for _ in range(3)]
+click(70, 103); time.sleep(6); shot('v0', B, 1300, 75)
+for n, (x, y) in enumerate(((330, 230), (450, 230), (580, 230), (700, 230), (450, 500), (580, 500))):
+    u.SetCursorPos(x, y); time.sleep(.2); u.SetCursorPos(x + 3, y); time.sleep(6 if n < 2 else 4); shot(f'v{n + 1}', B, 900, 70); u.SetCursorPos(1690, 990); time.sleep(1.2)
+click(70, 73); time.sleep(2); u.SetCursorPos(900, 300); wheel(1, 60); time.sleep(2); shot('u0', B, 1300, 75)
+click(310, 760); time.sleep(16)
+for x in (300, 520, 760, 1000, 1250, 1450, 760): u.SetCursorPos(x, 960); time.sleep(1)
+shot('u1', B, 1300, 75); key(0x1B); time.sleep(2); key(0x1B); time.sleep(3)
+memory(); log(60, ['ERROR', 'could not be made', 'season', 'panick', 'trailer', 'timeline', 'keyframes', 'thumbnail source', 'yt-dlp', 'YouTube']); close()

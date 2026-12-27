@@ -27,7 +27,7 @@ for i in range(160):
              released=iso(now - datetime.timedelta(days=30 * i)))
     m['cast'] = [l['name'] for l in m['links'] if l['category'] == 'Cast']; m['director'] = [l['name'] for l in m['links'] if l['category'] == 'Directors']
     if i % 4 == 0: m['logo'] = f'{BASE}/logo/{i}.png'
-    if i % 5 != 4: m['trailerStreams'] = [dict(title='Trailer', url=f'{BASE}/media/trailer.mp4')]
+    if i % 5 != 4: m['trailerStreams'] = [dict(title='Trailer', ytId='aqz-KE-bpKQ')] if i % 2 else [dict(title='Trailer', url=f'{BASE}/media/trailer.mp4')]
     if i % 11 == 10: del m['poster']
     if i % 13 == 12: del m['background']
     if i % 17 == 16: m['description'] = ''
