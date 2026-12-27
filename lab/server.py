@@ -43,10 +43,25 @@ for i in range(160):
     (shows if show else films).append(m)
 byid = {m['id']: m for m in films + shows}
 def small(m): return {k: v for k, v in m.items() if k != 'videos'}
+CH = [('Arena Sport 1','s'),('Arena Sport 2','s'),('Pitch Live','s'),('North One','n'),('Harbor News','n'),('Velvet Cinema','m'),('Little Fox','k'),('Atlas','d'),('Court & Course','s'),('Wheel TV','s'),('Tonight','n'),('Channel Sixteen','m'),('Kitchen Table','d'),('Copper Music','k')] + [(f'Local {i}', 'nmkd'[i % 4]) for i in range(1, 30)]
+SH = dict(s=[('Football: Northport – Saltholm','Football',120),('Handball: Vester – Holm','Handball',90),('Tennis: Open Final','Tennis',150),('Matchday Studio','Sports',30),('Cycling: Stage 4','Cycling',180),('Ice Hockey: Foxes – Bears','Hockey',135),('Golf: The Coast Masters','Golf',210)], n=[('Morning Report','News',60),('The Hour','News',60),('Weather','News',15),('World Tonight','News',45)], m=[('Midnight Ferry','Movies',115),('Copper Road','Movies',95),('The Last Lantern','Movies',130)], k=[('Fox & Friends of the Forest','Kids',20),('Number Garden','Kids',25),('Songs','Kids',30)], d=[('Deep Coast','Documentary',50),('How Bridges Stand','Documentary',55),('One Pan','Food',30)])
+def tvmeta(i, day=None):
+    n, k = CH[i]; m = dict(id=f'lab:c{i}', type='tv', name=n, posterShape='square', behaviorHints=dict(isLive=True, hasScheduledVideos=True), genres=[dict(s='Sports', n='News', m='Movies', k='Kids', d='Documentary')[k]], description='A made-up channel.')
+    if i % 3 != 2: m['logo'] = f'{BASE}/logo/{i + 1}.png'
+    if day:
+        r = random.Random(i); t = datetime.datetime(2026, 12, 20, tzinfo=datetime.timezone.utc) + datetime.timedelta(minutes=r.randrange(0, 60, 5)); vs = []; a = datetime.datetime.fromisoformat(day + 'T00:00:00+00:00'); b = a + datetime.timedelta(days=1)
+        while t < b:
+            title, g, long = r.choice(SH[k]); e = t + datetime.timedelta(minutes=long)
+            if e > a: vs.append(dict(id=f'{m["id"]}:epg:{iso(t)}', title=title, startTime=iso(t), endTime=iso(e), released=iso(t), genres=[g], overview=D[len(title) % 5], **(dict(thumbnail=f'{BASE}/art/b{(i + len(title)) % 12}.jpg?tv={title[:4]}{i}') if k in 'sm' else {})))
+            t = e + datetime.timedelta(minutes=r.choice([0, 0, 0, 10]))
+        m['videos'] = vs
+    return m
 LOG = open(os.path.join(HERE, 'requests.log'), 'a', buffering=1, encoding='utf-8')
 def manifest(kind):
     g = dict(name='genre', options=G, isRequired=False); s = dict(name='search', isRequired=False); sk = dict(name='skip', isRequired=False)
-    base = dict(id=f'lab.{kind}', version='1.0.0', name={'films': 'Harbor', 'slow': 'Tides (slow)', 'broken': 'Rust (broken)', 'silent': 'Fog (silent)', 'subs': 'Lanterns', 'many': 'Many'}[kind], description='Film pages and pictures for everything in the catalogue.', types=['movie', 'series'], idPrefixes=['tt'], logo=f'{BASE}/logo/1.png', behaviorHints={})
+    base = dict(id=f'lab.{kind}', version='1.0.0', name={'films': 'Harbor', 'slow': 'Tides (slow)', 'broken': 'Rust (broken)', 'silent': 'Fog (silent)', 'subs': 'Lanterns', 'many': 'Many', 'tv': 'Aerial', 'plaintv': 'Rooftop'}[kind], description='Film pages and pictures for everything in the catalogue.', types=['movie', 'series'], idPrefixes=['tt'], logo=f'{BASE}/logo/1.png', behaviorHints={})
+    if kind == 'tv': return dict(base, types=['tv'], idPrefixes=['lab:'], resources=['catalog', 'meta', 'stream'], catalogs=[dict(type='tv', id='channels', name='Channels', extra=[sk, dict(name='date')])], behaviorHints=dict(epgProvider=True))
+    if kind == 'plaintv': return dict(base, types=['tv'], idPrefixes=['lab:'], resources=['catalog', 'meta', 'stream'], catalogs=[dict(type='tv', id='list', name='Channels', extra=[dict(name='genre', options=['News', 'Sports', 'Movies'])])])
     if kind == 'subs': return dict(base, resources=['subtitles'], catalogs=[])
     if kind == 'films':
         return dict(base, resources=['catalog', 'meta', 'stream'], catalogs=[dict(type='movie', id='top', name='Popular', extra=[g, s, sk]), dict(type='series', id='top', name='Popular', extra=[g, s, sk]), dict(type='movie', id='year', name='New', extra=[dict(name='genre', options=[str(y) for y in range(2026, 1970, -1)], isRequired=False), sk]), dict(type='series', id='year', name='New', extra=[sk]), dict(type='movie', id='imdbRating', name='Featured', extra=[g, sk]), dict(type='series', id='imdbRating', name='Featured', extra=[g, sk]),
@@ -86,6 +101,14 @@ class H(BaseHTTPRequestHandler):
         lag = float(os.environ.get('LAB_LAG', '0.05'))
         if path.startswith('/art/'):
             time.sleep(lag); f = os.path.join(HERE, 'art', os.path.basename(path)); return self.send(open(f, 'rb').read(), 'image/jpeg', head={'Cache-Control': 'max-age=86400'})
+        if path.startswith(('/tv/', '/plaintv/')) and not path.endswith('manifest.json'):
+            x = re.match(r'/(tv|plaintv)/(\w+)/tv/([^/]+?)(?:/(.*))?\.json$', path); ex = dict(p.split('=', 1) for p in (x[4] or '').split('&') if p); time.sleep(.4)
+            if 'tvdead' in flags(): return self.send(b'', code=502)
+            if x[2] == 'catalog':
+                sk = int(ex.get('skip', 0)); some = [i for i in range(len(CH)) if ex.get('genre', '') in ('', dict(s='Sports', n='News', m='Movies', k='Kids', d='Documentary')[CH[i][1]])]
+                return self.send({'metasDetailed' if 'date' in ex else 'metas': [tvmeta(i, ex.get('date')) for i in (some[sk:sk + 20] if x[1] == 'tv' else some)]})
+            if x[2] == 'meta': return self.send({'meta': tvmeta(int(x[3][5:]), iso(datetime.datetime.now(datetime.timezone.utc))[:10])})
+            return self.send({'streams': [dict(name='Live', description='1080p', url=f'{BASE}/media/wide.mp4')]})
         if path.startswith('/logo/'):
             time.sleep(lag); i = int(re.sub(r'\D', '', path) or 1); return self.send(logo(i), 'image/png')
         if path == '/media/cut.mkv': return self.media(HERE + '/media/film.mkv', .5)
