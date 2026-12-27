@@ -336,6 +336,7 @@ export component DetailsPage inherits Rectangle {
     callback copy-stream-link(string);
     callback copy-magnet-link(string);
     callback copy-download-link(string);
+    in property <bool> is-channel;
     in property <int> season-state: -1;
     in property <float> season-part;
     callback season-seen;
@@ -591,7 +592,7 @@ export component DetailsPage inherits Rectangle {
                 }
                 if (root.logo.width == 0) : BigTitle { text: root.item-title; size: 46 * u; }
                 Text {
-                    text: (root.is-series ? @tr("TV Show") : @tr("Movie"))
+                    text: (root.is-channel ? @tr("TV Channel") : root.is-series ? @tr("TV Show") : @tr("Movie"))
                         + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
                         + (root.release-year != "" ? "  ·  " + root.release-year : "")
                         + (root.runtime != "" ? "  ·  " + root.runtime : "");

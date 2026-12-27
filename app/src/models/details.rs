@@ -173,6 +173,8 @@ pub fn load_meta_details_for_video(
     };
 
     kinds().insert(id.clone(), r_type.clone());
+    // (A channel is what plays itself: its programmes have no sources of their own.)
+    let video_id = video_id.or_else(|| (r_type == "tv").then(|| id.clone()));
 
     let meta_path = ResourcePath {
         resource: "meta".to_string(),
@@ -997,6 +999,7 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
     }
     facts.show(ui);
     ui.set_detail_is_series(kind == "series");
+    ui.set_detail_is_channel(kind == "tv");
     ui.set_detail_is_in_library(is_in_library);
     ui.set_detail_is_watched(item.is_some_and(|item| item.watched()));
     // Nothing of the title that was open before.

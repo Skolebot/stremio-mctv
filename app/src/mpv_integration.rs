@@ -1659,7 +1659,10 @@ impl NativePlaybackBridge {
             }
             if let Some((heading, line)) = heading {
                 ui.set_player_heading(heading.into());
-                ui.set_player_line(line.into());
+                // (A channel has its programme there.)
+                if !ui.get_player_live() {
+                    ui.set_player_line(line.into());
+                }
             }
         });
     }

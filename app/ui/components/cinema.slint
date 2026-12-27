@@ -783,6 +783,7 @@ export component TvCard inherits Rectangle {
     in property <bool> holds;
     callback held;
     private property <bool> was-held;
+    private property <duration> pressed-at;
     // Which row it is in, for the menu of the right mouse button.
     in property <string> place;
     // Its title, below the picture.
@@ -848,6 +849,8 @@ export component TvCard inherits Rectangle {
     hit := TouchArea {
         mouse-cursor: pointer;
         clicked => {
+            // (Held long enough, though the moment itself was missed: a slow computer.)
+            if (root.holds && !root.was-held && animation-tick() - root.pressed-at > 550ms) { root.was-held = true; root.held(); }
             if (root.was-held) { return; }
             if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); }
         }
@@ -858,7 +861,7 @@ export component TvCard inherits Rectangle {
             triggered => { root.was-held = true; root.held(); }
         }
         pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) { root.was-held = false; }
+            if (e.kind == PointerEventKind.down) { root.was-held = false; root.pressed-at = animation-tick(); }
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                 Menus.ask(root.place, root.item.id, root.item.media-type, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
             }

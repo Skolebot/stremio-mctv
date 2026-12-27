@@ -721,6 +721,7 @@ export component MainWindow inherits Window {
     in-out property <bool> details-loading: false;
     // Which title the page is about, and: Play was pressed for it already, on Home.
     in-out property <string> detail-id: "";
+    in-out property <bool> detail-is-channel;
     in-out property <bool> detail-asked: false;
     // Only what its card knew is there so far; and: no add-on has more.
     in-out property <bool> details-partial: false;
@@ -2248,6 +2249,7 @@ export component MainWindow inherits Window {
                 && root.debug-preview-state == "series-season-menu";
             episode-names: detail-episode-names;
             active-episode-idx <=> root.detail-active-episode-idx;
+            is-channel: root.detail-is-channel;
             season-state: root.season-state;
             season-part: root.season-part;
             season-seen => { root.season-seen(); }
