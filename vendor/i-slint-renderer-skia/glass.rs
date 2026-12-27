@@ -196,7 +196,7 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         return room(canvas, shape, colors, [when.red, when.green, when.blue].map(f32::from), alpha);
     }
     if kind.color.to_argb_u8().red == DROPS {
-        let mut said = [[0f32; 3]; 4];
+        let mut said = [[0f32; 3]; 3];
         for (said, stop) in said.iter_mut().zip([cover, kind].into_iter().chain(stops)) {
             let argb = stop.color.to_argb_u8();
             *said = [argb.red, argb.green, argb.blue].map(f32::from);
@@ -213,6 +213,10 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         _ => &DOCK,
     };
 
+    // Turned a little, a filter over what's behind doesn't fit any more. Then only its light is painted.
+    if look.lens && canvas.local_to_device_as_3x3().skew_x().abs() > 1e-5 {
+        return lens_light(canvas, shape, cover, alpha);
+    }
     canvas.save();
     if let Some(filter) = filter(shape, look, cover, scale) {
         // One pixel more all round, for the hair.
@@ -347,7 +351,7 @@ fn room(canvas: &Canvas, shape: &RRect, colors: [[f32; 4]; 4], when: [f32; 3], a
 }
 
 /// The second colour's red for the field a PIN is typed in: a capsule that runs down into the ten keys of a phone,
-/// all of it one liquid. What the four colours say is written down in stremio_profiles.slint, at `PinField`.
+/// all of it one liquid. What the three colours say is written down in stremio_profiles.slint, at `PinField`.
 const DROPS: u8 = 7;
 
 const DROPS_SHADER: &str = r#"
@@ -355,7 +359,7 @@ uniform shader behind;
 uniform float4 box;     // left, top, width, pixels to a point (it's 300 x 336 points)
 uniform float4 a;       // how far open, a gulp, how wrong, pressed
 uniform float4 b;       // where the pointer is, how much it's felt, -
-uniform float4 c;       // a drop on its way: from which number, how far, to which dot; the screen's scale
+uniform float4 c;       // -, -, -, the screen's scale
 // The very glass the play button has (TILE).
 uniform float3 tone;
 uniform float2 bend;
@@ -388,13 +392,6 @@ float liquid(float2 p) {
         float2 place = float2(150.0 + at.x * 71.0 * apart, 20.0 + (72.0 + 69.0 * at.y) * fall);
         float size = 28.0 * clamp(0.32 + 0.68 * o, 0.0, 1.03) + feels(place) * (3.0 - 5.0 * a.w);
         d = melt(d, length(p - place) - size, k);
-    }
-    if (c.y > 0.001 && c.y < 0.999) {
-        float2 key = cell(c.x) - float2(1.0, 0.0);
-        float2 from = float2(150.0 + key.x * 71.0, 92.0 + 69.0 * key.y);
-        float2 to = float2(150.0 + (c.z - 1.5) * 26.0, 20.0);
-        float2 at = mix(from, to, float2(smoothstep(0.0, 1.0, c.y), c.y));
-        d = melt(d, length(p - at) - 9.0 * sin(3.1416 * (0.15 + 0.7 * c.y)), 14.0);
     }
     return d;
 }
@@ -437,7 +434,7 @@ thread_local! {
 }
 
 /// Returns whether it was painted.
-fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], screen: f32, alpha: f32) -> bool {
+fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 3], screen: f32, alpha: f32) -> bool {
     let bounds = *shape.rect();
     let scale = bounds.width() / 300.;
     let filter = DROPS_EFFECT.with(|effect| {
@@ -449,7 +446,7 @@ fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], screen: f32, alpha
         set("box", &[bounds.left, bounds.top, bounds.width(), scale]);
         set("a", &[open, part(said[0][2]), part(said[1][1]), part(said[1][2])]);
         set("b", &[part(said[2][0]) * 300., part(said[2][1]) * 336., part(said[2][2]), 0.]);
-        set("c", &[said[3][0], part(said[3][1]), said[3][2], screen]);
+        set("c", &[0., 0., 0., screen]);
         set("tone", &TILE.tone);
         set("bend", &TILE.bend);
         set("rim", &TILE.rim);
@@ -474,5 +471,83 @@ fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 4], screen: f32, alpha
         let place = skia_safe::Rect::from_ltrb(middle - 84. * scale, bounds.top, middle + 84. * scale, bounds.top + 40. * scale);
         canvas.draw_round_rect(place, 20. * scale, 20. * scale, &faded);
     }
+    true
+}
+
+/// The light and the shade of [`LENS`] alone (the same sums as in `SHADER`), as something to lay over a picture.
+const LENS_SHADER: &str = r#"
+uniform float4 box;     // middle, half of the size
+uniform float4 form;    // corner radius
+uniform float4 cover;   // where the light is, how strong
+uniform float4 bend;
+
+// How far outside p is, and which way is out. Apple's corners start sooner
+// than quarter circles and turn softly.
+float3 outline(float2 off) {
+    float2 reach = box.zw;
+    float most = min(reach.x, reach.y);
+    float e = max(min(form.x * 1.5287, most), 0.001);
+    float2 q = abs(off) - reach + e;
+    float2 way = float2(off.x >= 0.0 ? 1.0 : -1.0, off.y >= 0.0 ? 1.0 : -1.0);
+    if (min(q.x, q.y) <= 0.0) {
+        if (q.y > q.x) { return float3(q.y - e, 0.0, way.y); }
+        return float3(q.x - e, way.x, 0.0);
+    }
+    if (form.x > 0.97 * most) {
+        float far = length(q);
+        return float3(far - e, q / far * way);
+    }
+    float n = -1.0 / log2(1.0 - 0.29156 * min(form.x / e, 1.0));
+    float2 v = q / e;
+    float far = pow(pow(v.x, n) + pow(v.y, n), 1.0 / n);
+    float2 g = pow(v / far, float2(n - 1.0));
+    float steep = length(g);
+    return float3(e * (far - 1.0) / steep, g / steep * way);
+}
+
+half4 main(float2 p) {
+    float s = min(box.z, box.w) / 100.0;
+    float2 off = p - box.xy;
+    float3 shape = outline(off);
+    float covered = clamp(0.5 - shape.x, 0.0, 1.0);
+    if (covered <= 0.0) { return half4(0.0); }
+    float deep = max(-shape.x, 0.0) / s;
+    float edge = clamp(1.0 - deep / bend.x, 0.0, 1.0);
+    float2 light = cover.rg * 2.0 - 1.0;
+    float faces = dot(shape.yz, light / max(length(light), 0.001));
+    float lit = pow(max(faces, 0.0), 2.0) + 0.55 * pow(max(-faces, 0.0), 3.0);
+    float line = smoothstep(0.0, 0.5, deep) * (1.0 - smoothstep(1.0, 2.6, deep));
+    float dark = 0.08 * edge * edge * (1.0 - lit);
+    float2 at = off / box.zw - light * 0.75;
+    float white = 0.72 * ((0.07 + 0.42 * lit * cover.b) * line + 0.16 * lit * cover.b * exp(-deep / 5.0)) + 0.09 * cover.b * exp(-dot(at, at) * 1.6);
+    white = clamp(white, 0.0, 1.0);
+    return half4(half3(white), half(1.0 - (1.0 - dark) * (1.0 - white))) * half(covered);
+}
+"#;
+
+thread_local! {
+    static LENS_EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(LENS_SHADER, None)
+        .map_err(|error| eprintln!("the lens' light could not be made: {error}"))
+        .ok();
+}
+
+/// Returns whether it was painted.
+fn lens_light(canvas: &Canvas, shape: &RRect, cover: [f32; 4], alpha: f32) -> bool {
+    let bounds = shape.rect();
+    let values = [
+        [bounds.center_x(), bounds.center_y(), bounds.width() / 2., bounds.height() / 2.],
+        [shape.simple_radii().x, 0., 0., 0.],
+        cover,
+        [LENS.bend[0], LENS.bend[1], 0., 0.],
+    ];
+    let bytes: Vec<u8> = values.iter().flatten().flat_map(|value| value.to_ne_bytes()).collect();
+    LENS_EFFECT.with(|effect| {
+        if let Some(shader) = effect.as_ref().and_then(|effect| effect.make_shader(Data::new_copy(&bytes), &[], None)) {
+            let mut paint = Paint::default();
+            paint.set_shader(shader);
+            paint.set_alpha_f(alpha);
+            canvas.draw_rect(bounds, &paint);
+        }
+    });
     true
 }

@@ -37,7 +37,6 @@ component Face inherits Rectangle {
     in property <bool> pressed;
     // It is being held down: it gives way slowly.
     in property <bool> sinks;
-    in property <bool> turned;
     in property <bool> chosen;
     in property <float> dim;
     // Where the light comes from, -1 to 1, while the pointer is on it.
@@ -66,12 +65,15 @@ component Face inherits Rectangle {
     // 0: none; 0.6: chosen; 1: the pointer is on it.
     in property <float> glows;
     in property <float> breath;
+    // How far it gives way while it's pressed: picture, glow and shadow together.
+    out property <float> sunk: root.sinks ? 0.92 : 1;
+    animate sunk { duration: root.sinks ? 480ms : 300ms; easing: root.sinks ? ease-out : Motion.spring; }
     private property <float> glowing: root.glows;
     animate glowing { duration: 260ms; easing: ease-out; }
     if (root.glowing > 0.01) : Rectangle {
-        x: 0.03 * parent.width;
-        y: 0.03 * parent.height;
-        width: 0.94 * parent.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 0.94 * root.sunk * parent.width;
         height: self.width;
         border-radius: 0.3 * self.width;
         background: root.glow-b;
@@ -80,9 +82,9 @@ component Face inherits Rectangle {
         opacity: root.glowing * (0.62 + 0.12 * root.breath);
     }
     if (root.glowing > 0.01) : Rectangle {
-        x: 0.012 * parent.width;
-        y: 0.012 * parent.height;
-        width: 0.976 * parent.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 0.976 * root.sunk * parent.width;
         height: self.width;
         border-radius: 0.29 * self.width;
         background: root.glow-a;
@@ -92,10 +94,10 @@ component Face inherits Rectangle {
     }
     // (Under the picture and smaller than it: only its soft edge is ever seen.)
     Rectangle {
-        x: 0.12 * parent.width;
-        y: 0.2 * parent.height;
-        width: 0.76 * parent.width;
-        height: 0.76 * parent.height;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * (0.5 + 0.08 * root.sunk) - self.height / 2;
+        width: 0.76 * root.sunk * parent.width;
+        height: self.width;
         border-radius: 0.25 * self.width;
         background: black;
         drop-shadow-blur: 0.13 * root.side;
@@ -107,8 +109,7 @@ component Face inherits Rectangle {
         y: root.ly * 0.018 * root.side;
         width: parent.width;
         height: parent.height;
-        transform-scale: root.sinks ? 0.92 : 1;
-        animate transform-scale { duration: root.sinks ? 480ms : 300ms; easing: root.sinks ? ease-out : Motion.spring; }
+        transform-scale: root.sunk;
         Image { width: 100%; height: 100%; source: root.picture; image-rendering: smooth; }
         if (root.letter != "") : Text { text: root.letter; color: white; font-family: Tv.font; font-size: 0.42 * root.width; font-weight: 600; }
         // The shade is the picture's own shape in one colour, so it ends exactly where that does.
@@ -116,8 +117,6 @@ component Face inherits Rectangle {
         // And all of it lies under clear glass: its edge bends, and the rim takes the light (glass.rs; the first
         // colour says from where). The same corners as the picture's own, profile_card.rs.
         Rectangle {
-            // (Not while it's turned: the renderer's filters only work upright.)
-            visible: !root.turned;
             border-radius: 0.235 * self.width;
             background: @linear-gradient(1234deg, rgb(127.5 + 127.5 * root.gx, 127.5 + 127.5 * root.gy, 255 * root.strong) 0%, #050000 100%);
         }
@@ -141,7 +140,7 @@ component PinField inherits Rectangle {
     width: 300 * u;
     height: 336 * u;
 
-    changed asked => { if (!root.asked) { root.open = false; root.flies = 1; } }
+    changed asked => { if (!root.asked) { root.open = false; } }
     // How far they are out; a little further than 1 for a moment, as a liquid does.
     private property <bool> pulled: field.pressed && abs(field.mouse-y - field.pressed-y) > 3 * u;
     // (Where it was when the button went down. Not `open` itself: that changes just before the pull has ended.)
@@ -184,41 +183,20 @@ component PinField inherits Rectangle {
     // It lies still, open or not.
     out property <bool> rests: root.out < 0.04 || (root.out > 0.97 && root.out < 1.02);
 
-    // The small drop on its way up, from the number to its dot.
-    private property <int> from-key;
-    private property <int> to-dot;
-    private property <bool> sends;
-    private property <float> flies: 1;
-    private property <string> brings;
     function send(i: int) {
-        if (root.busy || root.typed >= 4) { return; }
-        root.land();
-        root.from-key = i;
-        root.to-dot = root.typed;
-        root.brings = i == 9 ? "0" : i + 1;
-        root.flies = 0;
-        root.sends = true;
+        if (!root.busy && root.typed < 4) { root.number(i == 9 ? "0" : i + 1); }
     }
-    function land() {
-        if (root.brings != "") {
-            root.number(root.brings);
-            root.brings = "";
-        }
-        root.sends = false;
-        root.flies = 1;
-    }
-    Timer { interval: 16ms; running: root.sends; triggered => { root.flies += 0.095; if (root.flies >= 1) { root.land(); } } }
 
     private property <int> far: clamp((root.out + 0.25) / 1.5, 0, 1) * 65535;
     private property <float> red: root.wrong ? 1 : 0;
     animate red { duration: 200ms; }
     // First how far they are out (two bytes) and the gulp; then the kind, how wrong, pressed; the pointer,
-    // how much it is felt; the flying drop's number, how far it is, its dot.
+    // how much it is felt.
     Rectangle {
         border-radius: 0.01px;
         opacity: root.seen;
         background: @linear-gradient(1234deg, rgb(floor(root.far / 256), mod(root.far, 256), clamp(root.gulp, 0, 1) * 255) 0%, rgb(7, root.red * 255, root.give * 255) 30%,
-            rgb(root.felt-x / root.width * 255, root.felt-y / root.height * 255, root.felt * 255) 60%, rgb(root.from-key, clamp(root.flies, 0, 1) * 255, root.to-dot) 100%);
+            rgb(root.felt-x / root.width * 255, root.felt-y / root.height * 255, root.felt * 255) 100%);
     }
 
     for i in 4 : Rectangle {
@@ -703,7 +681,6 @@ export component StremioProfiles inherits Rectangle {
             picture: person.card;
             letter: person.picture.width > 0 ? "" : person.letter;
             chosen: parent.chosen;
-            turned: root.trembles > 0.01;
             sinks: root.holds && !root.held-long && parent.chosen;
             pressed: wheel.pressed && parent.chosen && root.over-row && !root.alone;
             dim: person.locked ? 0.6 : (parent.chosen ? 0 : (root.follows ? 0.30 : 0.18));
@@ -728,10 +705,10 @@ export component StremioProfiles inherits Rectangle {
         }
         // The name, on the glass at the picture's lower end.
         VerticalLayout {
-            private property <length> tile: face.width;
+            private property <length> tile: face.width * face.sunk;
             private property <bool> second: person.has-pin || person.main || person.locked || person.current || root.editing;
-            x: face.x + 0.06 * self.tile;
-            y: face.y + (self.second ? 0.93 : 0.89) * self.tile - self.preferred-height;
+            x: face.x + (face.width - self.width) / 2;
+            y: face.y + face.height / 2 + (self.second ? 0.43 : 0.39) * self.tile - self.preferred-height;
             width: 0.88 * self.tile;
             opacity: root.shown ? parent.seen * (parent.chosen ? 1 : 0.86) : 0;
             spacing: 0.006 * self.tile;
