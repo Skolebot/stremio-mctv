@@ -790,7 +790,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Mark filler episodes");
-                        description: @tr("For anime. Asks MyAnimeList (through jikan.moe and arm.haglund.dev) when you open a show.");
+                        description: @tr("For anime. Asks animefillerlist.com when you open a show.");
                         ToggleSwitch { unit: root.unit; checked: Choices.mark-fillers; toggled => { Choices.change-mark-fillers(self.on); } }
                     }
                     SettingsOption {

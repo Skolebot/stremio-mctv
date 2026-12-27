@@ -984,6 +984,11 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
         };
         (facts, item.r#type.as_str())
     } else {
+        // (Nor is anything of the title before it left.)
+        Facts::default().show(ui);
+        ui.set_detail_is_series(false);
+        ui.set_detail_episodes(Default::default());
+        ui.set_detail_seasons(Default::default());
         return false;
     };
     // Cards seldom say where the wide picture and the title's lettering are.
@@ -1297,7 +1302,7 @@ pub fn sync(
                     .iter()
                     .map(|video| crate::filler::Episode { id: video.id.clone(), title: video.title.clone(), released: video.released })
                     .collect();
-                crate::filler::look_up(ui_weak.clone(), selected_id.to_owned(), episodes);
+                crate::filler::look_up(ui_weak.clone(), selected_id.to_owned(), meta_item.preview.name.clone(), episodes);
             }
             crate::ratings::fetch_and_project(
                 ui_weak.clone(),

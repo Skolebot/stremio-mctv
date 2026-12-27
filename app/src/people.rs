@@ -133,7 +133,11 @@ pub fn while_typing(ui: &MainWindow, query: &str) {
             }
             // (There's room for a few titles and a person.)
             let mut ideas: Vec<SearchIdea> = ui.get_search_ideas().iter().filter(|idea| !idea.person).take(7 - found.len()).collect();
-            ideas.extend(found.into_iter().map(|person| SearchIdea {
+            // Somebody's name nearly typed out: then it's them that is looked for.
+            let small = query.to_lowercase();
+            let first = small.contains(' ') && found.first().is_some_and(|person| person.name.to_lowercase().starts_with(&small));
+            let place = if first { 0 } else { ideas.len() };
+            ideas.splice(place..place, found.into_iter().map(|person| SearchIdea {
                 title: person.name.into(),
                 note: person.note.into(),
                 poster: image_cache::wanted(image_cache::Size::Card, &person.picture),
