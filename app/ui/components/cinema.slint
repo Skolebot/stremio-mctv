@@ -4,7 +4,7 @@ import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { MediaCardItem } from "media_card.slint";
 import { Menus } from "menu_state.slint";
-import { Motion, Shown, Lift } from "motion.slint";
+import { Motion, Shown, Lift, Behind } from "motion.slint";
 
 export struct FeaturedItem {
     id: string,
@@ -706,6 +706,31 @@ export component TvBanner inherits Rectangle {
             if (item.sharp-url != "") { root.picture-requested(item.sharp-url); }
             if (item.logo.width == 0 && item.logo-url != "") { root.picture-requested(item.logo-url); }
         }
+    }
+
+    // Somebody stays on it with the pointer: its trailer.
+    private property <string> trailer-of: "";
+    private property <bool> stays: area.has-hover && root.scrolled < 60 * u && !Shown.away && Behind.on;
+    changed stays => { root.leave(); }
+    changed at => { root.leave(); }
+    function leave() {
+        if (root.trailer-of != "") { root.trailer-of = ""; Behind.over(); }
+    }
+    Timer {
+        interval: 2.6s;
+        running: root.stays && root.trailer-of == "";
+        triggered => { root.trailer-of = root.now.id; Behind.wanted(root.now.id); }
+    }
+    Image {
+        y: root.scrolled * 0.4;
+        width: root.width;
+        height: root.height;
+        source: Behind.frame;
+        image-fit: cover;
+        vertical-alignment: top;
+        opacity: root.trailer-of != "" && Behind.showing ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 700ms; easing: ease-in-out; }
     }
 
     Rectangle { background: @linear-gradient(90deg, #000000b3 0%, #0000008c 26%, #00000000 62%); }

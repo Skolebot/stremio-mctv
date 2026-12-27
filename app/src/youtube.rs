@@ -11,8 +11,9 @@ use serde_json::{Value, json};
 use crate::trailer_links::Direct;
 
 const PLAYER: &str = "https://www.youtube.com/youtubei/v1/player?prettyPrint=false";
-/// The card is no larger: more would only be scaled away.
+/// A card is no larger: more would only be scaled away. A page is.
 const HIGHEST: u32 = 480;
+const HIGHEST_LARGE: u32 = 720;
 
 struct App {
     name: &'static str,
@@ -46,10 +47,18 @@ static CLIENT: LazyLock<Client> = LazyLock::new(|| {
         .unwrap_or_default()
 });
 
-pub async fn find(url: &str) -> Option<Direct> {
+pub async fn find(url: &str, large: bool) -> Option<Direct> {
     let id = id(url)?;
+    if large {
+        // (The one file with sound in it is small.)
+        let list = async { playlist(&answer(&PLAYLIST, id).await?, HIGHEST_LARGE).await };
+        return match list.await {
+            Some(found) => Some(found),
+            None => file(&answer(&FILE, id).await?).await,
+        };
+    }
     let file = async { file(&answer(&FILE, id).await?).await };
-    let playlist = async { playlist(&answer(&PLAYLIST, id).await?).await };
+    let playlist = async { playlist(&answer(&PLAYLIST, id).await?, HIGHEST).await };
     tokio::pin!(file, playlist);
     // The file if it comes, but nobody waits long for it when the playlist is there.
     tokio::select! {
@@ -125,11 +134,11 @@ fn small_file(said: &Value) -> Option<String> {
         .map(|(_, url)| url.to_owned())
 }
 
-async fn playlist(said: &Value) -> Option<Direct> {
+async fn playlist(said: &Value, highest: u32) -> Option<Direct> {
     let all = said["streamingData"]["hlsManifestUrl"].as_str()?;
     let list = CLIENT.get(all).send().await.ok()?.error_for_status().ok()?.text().await.ok()?;
     // FFmpeg would open every size in it before it starts, so it gets just one.
-    one_of(&list)
+    one_of(&list, highest)
 }
 
 /// The value of `name` in a playlist's line.
@@ -148,7 +157,7 @@ fn value<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-fn one_of(list: &str) -> Option<Direct> {
+fn one_of(list: &str, highest: u32) -> Option<Direct> {
     let mut best: Option<(u32, &str, &str)> = None;
     let mut lines = list.lines();
     while let Some(line) = lines.next() {
@@ -157,7 +166,7 @@ fn one_of(list: &str) -> Option<Direct> {
         }
         let video = lines.next()?.trim();
         let height = value(line, "RESOLUTION").and_then(|size| size.split_once('x')?.1.parse().ok()).unwrap_or(0);
-        let fits = height <= HIGHEST && value(line, "CODECS").is_some_and(|codecs| codecs.contains("avc1"));
+        let fits = height <= highest && value(line, "CODECS").is_some_and(|codecs| codecs.contains("avc1"));
         if fits && best.is_none_or(|(before, ..)| height > before) {
             best = Some((height, video, value(line, "AUDIO").unwrap_or_default()));
         }
@@ -198,8 +207,8 @@ https://v/480vp9
 #EXT-X-STREAM-INF:BANDWIDTH=30,CODECS="avc1.64001F,mp4a.40.2",RESOLUTION=1280x720,AUDIO="234"
 https://v/720
 "#;
-        assert_eq!(one_of(list), Some(Direct { video: "https://v/480".into(), audio: Some("https://a/high".into()) }));
-        assert_eq!(one_of("#EXTM3U"), None);
+        assert_eq!(one_of(list, 480), Some(Direct { video: "https://v/480".into(), audio: Some("https://a/high".into()) }));
+        assert_eq!(one_of("#EXTM3U", 480), None);
         let said = json!({"streamingData": {"formats": [
             {"height": 360, "url": "https://f/18"}, {"height": 720, "url": "https://f/22"}, {"height": 480, "signatureCipher": "s"}
         ]}});
@@ -218,7 +227,7 @@ https://v/720
         }
         for _ in 0..2 {
             let began = std::time::Instant::now();
-            let found = find(&url).await;
+            let found = find(&url, false).await;
             println!("found {} (its own sound: {}) in {:?}", found.is_some(), found.is_some_and(|f| f.audio.is_some()), began.elapsed());
         }
     }

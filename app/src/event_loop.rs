@@ -302,6 +302,60 @@ pub fn install_hover_preview_callbacks(
 ) {
     let ui_weak = ui.as_weak();
 
+    let behind = ui.global::<crate::Behind>();
+    behind.set_on(crate::config::load_config().trailers_behind);
+    let choices = ui.global::<crate::Choices>();
+    choices.set_ask_still_watching(crate::config::load_config().ask_still_watching);
+    choices.on_change_ask_still_watching({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_ask_still_watching(on);
+            }
+            let mut config = crate::config::load_config();
+            config.ask_still_watching = on;
+            crate::config::save_config(&config);
+        }
+    });
+    behind.on_wanted({
+        let ui_weak = ui_weak.clone();
+        let runtime = runtime.clone();
+        let playback_selections = playback_selections.clone();
+        let preview = preview.clone();
+        move |meta_id| {
+            if let Some(ui) = ui_weak.upgrade()
+                && let Some(trailer) = resolve_trailer(&runtime, &playback_selections, meta_id.as_str())
+            {
+                preview.begin_behind(&ui, &trailer);
+            }
+        }
+    });
+    behind.on_over({
+        let preview = preview.clone();
+        move || preview.end_behind()
+    });
+    behind.on_mute({
+        let ui_weak = ui_weak.clone();
+        let preview = preview.clone();
+        move || {
+            let muted = preview.toggle_behind_muted();
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Behind>().set_muted(muted);
+            }
+        }
+    });
+    behind.on_switched({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Behind>().set_on(on);
+            }
+            let mut config = crate::config::load_config();
+            config.trailers_behind = on;
+            crate::config::save_config(&config);
+        }
+    });
+
     ui.on_hover_preview_requested({
         let ui_weak = ui_weak.clone();
         let runtime = runtime.clone();

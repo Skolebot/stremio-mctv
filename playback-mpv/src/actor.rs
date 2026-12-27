@@ -251,6 +251,8 @@ pub struct PlaybackState {
     pub active_subtitle_track: Option<String>,
     pub active_secondary_subtitle_track: Option<String>,
     pub chapters: Arc<[Chapter]>,
+    /// Louder voices; night.
+    pub sound: (bool, bool),
     pub ab_loop_a: Option<f64>,
     pub ab_loop_b: Option<f64>,
     pub hdr_mode: HdrMode,
@@ -292,6 +294,7 @@ impl Default for PlaybackState {
             active_subtitle_track: None,
             active_secondary_subtitle_track: None,
             chapters: Arc::from([]),
+            sound: (false, false),
             ab_loop_a: None,
             ab_loop_b: None,
             hdr_mode: HdrMode::Auto,
@@ -406,6 +409,11 @@ pub enum PlaybackCommand {
         include_subtitles: bool,
     },
     SetHdrMode(HdrMode),
+    /// Louder voices, and loud and quiet scenes closer together.
+    SetSound {
+        voices: bool,
+        night: bool,
+    },
     SetSpatialAudioMode(SpatialAudioMode),
     ConfigureOmniphonyAudio(OmniphonyAudioSettings),
     RecenterOmniphonyHead,
@@ -1134,6 +1142,26 @@ fn prepend_decoder(base: &str, decoder: &str) -> String {
     }
 }
 
+/// The middle speaker, where surround sound has the voices, comes up and the others step back a
+/// little. Stereo has them everywhere, so there it's what a voice sounds of.
+const VOICES: &str = r"@voices:lavfi=[aeval=exprs=val(ch)*if(gte(nb_in_channels\,5)\,if(eq(ch\,2)\,1.7\,0.8)\,0.85):c=same,equalizer=f=2200:t=q:w=0.7:g=3.5,equalizer=f=90:t=q:w=0.7:g=-3,alimiter=limit=0.95:level=false]";
+const NIGHT: &str = "@night:lavfi=[acompressor=threshold=0.05:ratio=6:attack=12:release=350:makeup=3.2,alimiter=limit=0.8:level=false]";
+
+/// Puts them behind whatever filters there are. Setting `af` anew, as spatial sound does, drops them.
+fn apply_sound(client: &MpvClient, (voices, night): (bool, bool)) -> Result<(), MpvError> {
+    let there = client.get_string("af").unwrap_or_default();
+    let mut done = Ok(());
+    for (name, on, filter) in [("@voices", voices, VOICES), ("@night", night, NIGHT)] {
+        if there.contains(name) {
+            let _ = client.command(&["af", "remove", name]);
+        }
+        if on {
+            done = done.and(client.command(&["af", "add", filter]));
+        }
+    }
+    done
+}
+
 fn append_filter(base: &str, filter: &str) -> String {
     if base.trim().is_empty() {
         filter.to_owned()
@@ -1424,6 +1452,7 @@ fn handle_command(
                 hdr_passthrough_available,
                 spatial_audio_requested,
                 spatial_audio_applied,
+                sound: state.sound,
                 ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
@@ -1582,6 +1611,7 @@ fn handle_command(
                 Ok(resolution) => {
                     state.spatial_audio_requested = requested;
                     state.spatial_audio_applied = resolution.applied;
+                    let _ = apply_sound(client, state.sound);
                     sink(PlaybackEvent::SpatialAudioChanged {
                         requested,
                         applied: resolution.applied,
@@ -1605,6 +1635,7 @@ fn handle_command(
                     ) {
                         Ok(resolution) => {
                             state.spatial_audio_applied = resolution.applied;
+                            let _ = apply_sound(client, state.sound);
                             sink(PlaybackEvent::SpatialAudioChanged {
                                 requested: SpatialAudioMode::OmniphonySpatial,
                                 applied: resolution.applied,
@@ -1618,6 +1649,10 @@ fn handle_command(
                 }
                 Ok(()) => Ok(()),
             }
+        }
+        PlaybackCommand::SetSound { voices, night } => {
+            state.sound = (voices, night);
+            apply_sound(client, state.sound)
         }
         PlaybackCommand::RecenterOmniphonyHead => spatial_audio.recenter_head(),
         PlaybackCommand::ConfigureVideoShaders { request_id, paths } => {
@@ -2132,7 +2167,8 @@ fn parse_chapters(node: &MpvNode) -> Vec<Chapter> {
                 _ => {}
             }
         }
-        let Some(start) = start.filter(|value| value.is_finite() && *value >= 0.0) else {
+        // (A film's clock may begin a hair before nought.)
+        let Some(start) = start.filter(|value| value.is_finite() && *value > -1.0).map(|value| value.max(0.0)) else {
             continue;
         };
         let index = chapters.len();

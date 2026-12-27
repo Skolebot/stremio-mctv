@@ -4,7 +4,7 @@ import { Tv, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../co
 import { MenuHead, MenuLine, MenuPanel, MenuRow } from "../components/menu.slint";
 import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
-import { Motion, Lift } from "../components/motion.slint";
+import { Motion, Lift, Behind, Shown } from "../components/motion.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { SelectField, SeasonSelectField } from "../components/select.slint";
@@ -396,7 +396,7 @@ export component DetailsPage inherits Rectangle {
     private property <bool> panel-out: root.panel-shown && !(root.eager && root.waited < 10 && !root.from-card);
     private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : 0px) + root.peek;
     in property <string> title-id;
-    changed title-id => { root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; }
+    changed title-id => { root.leave-trailer(); root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; }
 
     // Where the menu comes out of: the Play button, unless an episode was clicked.
     private property <bool> from-card: false;
@@ -551,6 +551,33 @@ export component DetailsPage inherits Rectangle {
         transform-scale: self.ready ? 1 : 1.04;
         animate opacity { duration: 420ms; easing: ease-out; }
         animate transform-scale { duration: 900ms; easing: Motion.glide; }
+    }
+    // Left alone at the top of the page for a moment, its trailer plays there.
+    in property <bool> covered;
+    private property <string> trailer-of: "";
+    private property <bool> stays: root.has-trailer && !root.loading && !root.failed && !root.covered && !root.is-channel && !root.panel-out
+        && !root.share-modal-open && root.down < 80 * u && !Shown.away && Behind.on;
+    changed stays => { root.leave-trailer(); }
+
+    function leave-trailer() {
+        if (root.trailer-of != "") { root.trailer-of = ""; Behind.over(); }
+    }
+    Timer {
+        interval: 3.2s;
+        running: root.stays && root.trailer-of == "";
+        triggered => { root.trailer-of = root.title-id; Behind.wanted(root.title-id); }
+    }
+    private property <bool> filmed: root.trailer-of != "" && Behind.showing;
+    Image {
+        y: -root.down * 0.3;
+        width: parent.width;
+        height: parent.height;
+        source: Behind.frame;
+        image-fit: cover;
+        vertical-alignment: top;
+        opacity: root.filmed ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 900ms; easing: ease-in-out; }
     }
     Rectangle { background: @linear-gradient(90deg, #000000a6 0%, #00000059 36%, #00000000 68%); }
     Rectangle {
@@ -862,6 +889,7 @@ export component DetailsPage inherits Rectangle {
         x: parent.width - self.width - (Tv.lights-left ? 18 : 104) * u; y: 13 * u; z: 40;
         width: self.preferred-width; height: 36 * u;
         spacing: 10 * u;
+        if (root.filmed) : RoundButton { u: root.u; width: 36 * u; icon: Behind.muted ? @image-url("../assets/images/icons/tv/volume-x.svg") : @image-url("../assets/images/icons/tv/volume-2.svg"); accessible-name: Behind.muted ? @tr("Sound On") : @tr("Sound Off"); clicked => { Behind.mute(); } }
         if (!root.is-series) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: root.is-watched ? @tr("Mark as Unwatched") : @tr("Mark as Watched"); clicked => { root.toggle-watched(); } }
         RoundButton { u: root.u; width: 36 * u; icon: @image-url("../assets/images/icons/share.svg"); accessible-name: @tr("SHARE" => "Share"); clicked => { root.share-modal-open = !root.share-modal-open; } }
     }

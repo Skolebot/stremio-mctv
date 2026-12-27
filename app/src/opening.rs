@@ -105,6 +105,7 @@ fn play(ui: &slint::Weak<MainWindow>) {
         audio_url: None,
         start_seconds: 0.0,
         muted: false,
+        large: true,
     };
     match started {
         Ok(runtime) => {

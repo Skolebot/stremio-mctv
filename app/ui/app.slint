@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Motion, Shown } from "components/motion.slint";
+import { Motion, Shown, Behind, Choices } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
@@ -94,7 +94,8 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+import { ChapterItem } from "components/player_extras.slint";
+export { Behind, Choices, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -836,6 +837,15 @@ export component MainWindow inherits Window {
     in-out property <int> player-video-scale-mode: 0;
     in-out property <int> player-active-shader-preset: 0;
     in-out property <int> player-ambient-light: 1;
+    in property <bool> player-louder-voices;
+    in property <bool> player-night-sound;
+    callback player-change-sound(bool, bool);
+    in-out property <[ChapterItem]> player-chapters;
+    callback player-chapters-opened();
+    in-out property <bool> player-show-chapters;
+    in-out property <bool> player-still-watching;
+    in property <string> player-about;
+    in property <string> player-facts;
     in property <[bool]> player-shader-preset-available: [true, false, false, false, false, false, false, false];
     in property <string> player-shader-status: "Checking GPU support…";
     in property <image> player-thumbnail-preview;
@@ -1301,6 +1311,7 @@ export component MainWindow inherits Window {
         root.player-show-streams-menu = false;
         root.player-show-cast-menu = false;
         root.player-show-playlist-drawer = false;
+        root.player-show-chapters = false;
         root.player-show-context-menu = false;
     }
 
@@ -1344,6 +1355,7 @@ export component MainWindow inherits Window {
             app-shortcuts.focus();
         } else {
             root.close-player-menus();
+            root.player-still-watching = false;
             root.player-in = false;
         }
     }
@@ -2146,6 +2158,7 @@ export component MainWindow inherits Window {
         // (While it comes in, a second click isn't for what's under it.)
         if (root.effective-show-details && !root.details-in) : TouchArea { z: 499; scroll-event => { return accept; } }
         if (root.effective-show-details) : DetailsPage {
+            covered: root.effective-show-player;
             x: 0px;
             y: 0px;
             width: 100%;
@@ -2467,6 +2480,15 @@ export component MainWindow inherits Window {
             show-playlist-drawer <=> root.player-show-playlist-drawer;
             active-shader-preset <=> root.player-active-shader-preset;
             ambient-light: root.player-ambient-light;
+            louder-voices: root.player-louder-voices;
+            night-sound: root.player-night-sound;
+            change-sound(voices, night) => { root.player-change-sound(voices, night); }
+            chapters: root.player-chapters;
+            show-chapters <=> root.player-show-chapters;
+            chapters-opened => { root.player-chapters-opened(); }
+            still-watching <=> root.player-still-watching;
+            about: root.player-about;
+            facts: root.player-facts;
             shader-preset-available: root.player-shader-preset-available;
             shader-status: root.player-shader-status;
             thumbnail-preview: root.player-thumbnail-preview;

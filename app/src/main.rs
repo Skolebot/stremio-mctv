@@ -106,6 +106,7 @@ mod navigation;
 mod next_source;
 mod film_link;
 mod film_parts;
+mod player_habits;
 mod youtube;
 mod theintrodb;
 mod updater;

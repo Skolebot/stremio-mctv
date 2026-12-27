@@ -105,6 +105,22 @@ impl ThumbnailPreview {
                 self.schedule_projection(projection);
             }
             ThumbnailEvent::Frame(frame) => self.handle_frame(frame),
+            ThumbnailEvent::Picture { generation, number, width, height, rgba } => {
+                if lock_coordinator(&self.coordinator).generation != generation {
+                    return;
+                }
+                let ui = self.ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    use slint::Model;
+                    let Some(ui) = ui.upgrade() else { return };
+                    let chapters = ui.get_player_chapters();
+                    if let Some(mut chapter) = chapters.row_data(number) {
+                        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height);
+                        chapter.picture = slint::Image::from_rgba8(pixels);
+                        chapters.set_row_data(number, chapter);
+                    }
+                });
+            }
             ThumbnailEvent::RequestFailed {
                 generation,
                 request_id,
@@ -229,6 +245,13 @@ impl ThumbnailPreview {
         };
         if should_load && let Some(controller) = self.controller() {
             log_worker_command(controller.load_source(source));
+        }
+    }
+
+    /// Pictures for the film's chapters.
+    pub fn pictures(&self, generation: u64, seconds: Vec<f64>) {
+        if let Some(controller) = self.controller() {
+            log_worker_command(controller.pictures(generation, seconds));
         }
     }
 
@@ -582,7 +605,7 @@ fn log_worker_command(result: Result<(), playback_mpv::MpvError>) {
     }
 }
 
-fn format_timestamp(seconds: f64) -> String {
+pub(crate) fn format_timestamp(seconds: f64) -> String {
     let seconds = seconds.max(0.0).floor() as u64;
     let hours = seconds / 3_600;
     let minutes = (seconds / 60) % 60;

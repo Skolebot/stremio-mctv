@@ -32,6 +32,14 @@ pub struct AppConfig {
     pub active_shader_preset: u8,
     /// Light beside the film where the screen is black: 0 off, 1 soft, 2 bright.
     pub ambient_light: u8,
+    /// Voices louder than the rest of the sound.
+    pub louder_voices: bool,
+    /// Loud and quiet scenes closer together.
+    pub night_sound: bool,
+    /// Asks after a few episodes whether anybody is still watching.
+    pub ask_still_watching: bool,
+    /// Trailers play by themselves behind a title's page and the banner.
+    pub trailers_behind: bool,
     /// New versions are looked for, fetched and put in without asking.
     pub auto_update: bool,
     /// The window's buttons are at the top left.
@@ -171,6 +179,10 @@ impl Default for AppConfig {
             shaders_enabled: true,
             active_shader_preset: 0,
             ambient_light: 1,
+            louder_voices: false,
+            night_sound: false,
+            ask_still_watching: true,
+            trailers_behind: true,
             auto_update: true,
             buttons_left: false,
             thumbnail_previews_enabled: true,

@@ -703,6 +703,27 @@ fn heading_and_line(player: &Player) -> Option<(String, String)> {
     Some((name.clone(), line))
 }
 
+/// For the pause screen: what this episode or film is about, and its year, length and kind.
+fn about_and_facts(player: &Player) -> (String, String) {
+    let Some(meta) = player.meta_item.as_ref().and_then(|meta| meta.content.as_ref()).and_then(Loadable::ready) else {
+        return Default::default();
+    };
+    let id = selected_player_video_id(player);
+    let video = meta.videos.iter().find(|video| video.id == id && video.series_info.is_some());
+    let about = video
+        .and_then(|video| video.overview.clone())
+        .filter(|text| !text.trim().is_empty())
+        .or_else(|| meta.preview.description.clone())
+        .unwrap_or_default();
+    let year = match video {
+        Some(video) => video.released.map(|day| day.format("%Y").to_string()),
+        None => meta.preview.release_info.clone(),
+    };
+    let kinds = meta.preview.links.iter().filter(|link| link.category.eq_ignore_ascii_case("genres")).map(|link| link.name.clone()).take(2);
+    let facts = year.into_iter().chain(meta.preview.runtime.clone()).chain(kinds).filter(|fact| !fact.is_empty()).collect::<Vec<_>>();
+    (about, facts.join("  ·  "))
+}
+
 fn selected_player_video_id(player: &Player) -> String {
     player
         .selected
@@ -1640,6 +1661,7 @@ impl NativePlaybackBridge {
             format_player_title(player, model.as_ref().map(|model| &model.ctx.library))
         };
         let titles = (route_revision, title, heading_and_line(player));
+        let (about, facts) = about_and_facts(player);
         {
             let mut session = lock_session(&self.session);
             if session.last_titles.as_ref() == Some(&titles) {
@@ -1658,6 +1680,8 @@ impl NativePlaybackBridge {
             if let Some(title) = title {
                 ui.set_player_title(title.into());
             }
+            ui.set_player_about(about.into());
+            ui.set_player_facts(facts.into());
             if let Some((heading, line)) = heading {
                 ui.set_player_heading(heading.into());
                 // (A channel has its programme there.)
@@ -1825,6 +1849,7 @@ impl NativePlaybackBridge {
             let weak_ui = ui.as_weak();
             move || {
                 if let Some(ui) = weak_ui.upgrade() {
+                    crate::player_habits::awake();
                     reset_autohide_timer(&ui, &bridge.autohide_task, &bridge.runtime_handle);
                 }
             }
@@ -1903,6 +1928,9 @@ impl NativePlaybackBridge {
                     .and_then(|index| read_state(&state).audio_tracks.get(index).cloned());
                 let track_id = track.as_ref().map(|track| track.id.clone());
                 log_command(controller.send(PlaybackCommand::SetAudioTrack(track_id)));
+                if let (Some(show), Some(language)) = (show_of(&core), track.as_ref().and_then(|track| track.language.clone())) {
+                    crate::player_habits::chose(&show, |choice| choice.audio = Some(language));
+                }
                 update_stream_state(&core, |stream_state| {
                     stream_state.audio_track = track.map(|track| AudioTrack {
                         id: track.id,
@@ -1922,6 +1950,11 @@ impl NativePlaybackBridge {
                     .and_then(|index| read_state(&state).subtitle_tracks.get(index).cloned());
                 let track_id = track.as_ref().map(|track| track.id.clone());
                 log_command(controller.send(PlaybackCommand::SetSubtitleTrack(track_id)));
+                // (Subtitles that don't say their language are no choice of one.)
+                let language = track.as_ref().map_or(Some(String::new()), |track| track.language.clone());
+                if let (Some(show), Some(language)) = (show_of(&core), language) {
+                    crate::player_habits::chose(&show, |choice| choice.subtitles = Some(language));
+                }
                 update_stream_state(&core, |stream_state| {
                     stream_state.subtitle_track = track.map(|track| SubtitleTrack {
                         id: track.id,
@@ -2099,6 +2132,35 @@ impl NativePlaybackBridge {
             }
         });
 
+        {
+            let config = crate::config::load_config();
+            ui.set_player_louder_voices(config.louder_voices);
+            ui.set_player_night_sound(config.night_sound);
+            log_command(self.controller.send(PlaybackCommand::SetSound { voices: config.louder_voices, night: config.night_sound }));
+        }
+        ui.on_player_change_sound({
+            let controller = self.controller.clone();
+            let ui_weak = ui.as_weak();
+            move |voices, night| {
+                log_command(controller.send(PlaybackCommand::SetSound { voices, night }));
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_player_louder_voices(voices);
+                    ui.set_player_night_sound(night);
+                }
+                let mut config = crate::config::load_config();
+                config.louder_voices = voices;
+                config.night_sound = night;
+                crate::config::save_config(&config);
+            }
+        });
+        ui.on_player_chapters_opened({
+            let (thumbnails, session, state) = (self.thumbnails.clone(), self.session.clone(), self.state.clone());
+            move || {
+                let chapters = read_state(&state).chapters.clone();
+                let generation = lock_session(&session).playback_generation;
+                thumbnails.pictures(generation, chapters.iter().map(|chapter| chapter.start).collect());
+            }
+        });
         ui.set_player_ambient_light(i32::from(crate::config::load_config().ambient_light.min(2)));
         ui.on_player_change_ambient_light({
             let ui_weak = ui.as_weak();
@@ -3442,7 +3504,7 @@ fn handle_event(
                     });
                 }
             }
-            restore_stream_state(core, controller, ui);
+            restore_stream_state(core, controller, ui, &read_state(state_slot).clone());
             if let Some(controller) = controller.get() {
                 send_external_subtitles(controller, pending_subtitles, ui);
             }
@@ -3546,14 +3608,20 @@ fn handle_event(
                     });
                     return;
                 }
+                let ask = more && crate::config::load_config().ask_still_watching && crate::player_habits::went_on();
                 let advanced = more && play_next(core);
                 if advanced {
+                    if ask {
+                        tracing::info!("nobody touched anything for a few episodes: asking");
+                        lock_session(session).pending_pause_restore = Some(true);
+                    }
                     let ui = ui.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = ui.upgrade() {
                             ui.set_player_active_episode_idx(
                                 ui.get_player_active_episode_idx() + 1,
                             );
+                            ui.set_player_still_watching(ask);
                         }
                     });
                 } else {
@@ -3612,6 +3680,21 @@ fn handle_event(
         }
         PlaybackEvent::ChaptersUpdated(chapters) => {
             tracing::debug!(chapter_count = chapters.len(), "embedded chapters updated");
+            let duration = read_state(state_slot).duration;
+            // (One chapter is the whole film.)
+            let rows = if chapters.len() > 1 {
+                chapters
+                    .iter()
+                    .map(|chapter| ChapterRow {
+                        title: chapter.title.clone(),
+                        seconds: chapter.start,
+                        part: if duration > 0.0 { (chapter.start / duration) as f32 } else { 0.0 },
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            show_chapters(ui, rows);
         }
         PlaybackEvent::HdrStateChanged {
             requested,
@@ -4390,10 +4473,60 @@ fn place_subtitles(ui: &MainWindow, controller: &PlaybackController) {
 
 /// What was chosen for this film, and for everything that wasn't, what is usual: mpv would keep
 /// the film's before it.
+/// The first track in that language, whichever way it's written.
+fn in_language<'a>(
+    language: Option<&str>,
+    tracks: impl Iterator<Item = (&'a String, &'a Option<String>)>,
+) -> Option<String> {
+    let wanted = expand_language_code(language?);
+    let mut tracks = tracks;
+    tracks
+        .find(|(_, language)| language.as_deref().is_some_and(|language| wanted.split(',').any(|one| one.eq_ignore_ascii_case(language))))
+        .map(|(id, _)| id.clone())
+}
+
+/// (An image doesn't cross threads, so the rows are made where they're used.)
+fn show_chapters(ui: &slint::Weak<MainWindow>, rows: Vec<ChapterRow>) {
+    let ui = ui.clone();
+    let _ = slint::invoke_from_event_loop(move || {
+        use slint::Model;
+        let Some(ui) = ui.upgrade() else { return };
+        let before = ui.get_player_chapters();
+        let same = before.row_count() == rows.len()
+            && rows.iter().enumerate().all(|(index, row)| before.row_data(index).is_some_and(|old| old.seconds == row.seconds as f32));
+        let rows: Vec<crate::ChapterItem> = rows
+            .into_iter()
+            .enumerate()
+            .map(|(index, row)| crate::ChapterItem {
+                title: row.title.into(),
+                time: crate::thumbnail_preview::format_timestamp(row.seconds + 0.5).into(),
+                seconds: row.seconds as f32,
+                part: row.part,
+                picture: before.row_data(index).filter(|_| same).map(|old| old.picture).unwrap_or_default(),
+            })
+            .collect();
+        ui.set_player_chapters(ModelRc::new(VecModel::from(rows)));
+    });
+}
+
+struct ChapterRow {
+    title: String,
+    seconds: f64,
+    part: f32,
+}
+
+/// What the player's title belongs to: a show's own id for each of its episodes.
+fn show_of(core: &Arc<Runtime<DesktopEnv, AppModel>>) -> Option<String> {
+    let model = core.model().ok()?;
+    let selected = model.player.selected.as_ref()?;
+    Some(selected.meta_request.as_ref()?.path.id.clone())
+}
+
 fn restore_stream_state(
     core: &Arc<Runtime<DesktopEnv, AppModel>>,
     controller: &Arc<OnceLock<PlaybackController>>,
     ui: &slint::Weak<MainWindow>,
+    state: &PlaybackState,
 ) {
     let Some(controller) = controller.get() else {
         return;
@@ -4401,10 +4534,14 @@ fn restore_stream_state(
     let model = core.model().ok();
     let settings = model.as_ref().map(|m| m.ctx.profile.settings.clone());
     let stream_state = model.and_then(|m| m.player.stream_state.clone());
+    // What was chosen for another episode of it goes before what is usual.
+    let choice = show_of(core).and_then(|show| crate::player_habits::of(&show)).unwrap_or_default();
+    let subtitles = choice.subtitles.as_deref().filter(|language| !language.is_empty());
 
     if let Some(ref settings) = settings {
-        if let Some(ref audio_lang) = settings.audio_language {
-            let alang_expanded = expand_language_code(audio_lang);
+        let audio = choice.audio.iter().chain(&settings.audio_language);
+        if choice.audio.is_some() || settings.audio_language.is_some() {
+            let alang_expanded = audio.map(|language| expand_language_code(language)).collect::<Vec<_>>().join(",");
             log_command(controller.send(PlaybackCommand::SetAudioLanguage(alang_expanded)));
         }
         if let Some(ref sub_lang) = settings.subtitles_language
@@ -4417,9 +4554,24 @@ fn restore_stream_state(
                 slang_expanded.push(',');
                 slang_expanded.push_str(&expand_language_code(second));
             }
+            if let Some(chosen) = subtitles {
+                slang_expanded = format!("{},{slang_expanded}", expand_language_code(chosen));
+            }
             log_command(controller.send(PlaybackCommand::SetSubtitleLanguage(slang_expanded)));
+        } else if let Some(chosen) = subtitles {
+            log_command(controller.send(PlaybackCommand::SetSubtitleLanguage(expand_language_code(chosen))));
         }
     }
+
+    // MPV only looks at the languages when it opens a file, and these came just after that.
+    let audio_of_choice = || {
+        in_language(choice.audio.as_deref(), state.audio_tracks.iter().map(|track| (&track.id, &track.language)))
+            .unwrap_or_else(|| "auto".to_owned())
+    };
+    let subtitles_of_choice = || {
+        in_language(subtitles, state.subtitle_tracks.iter().map(|track| (&track.id, &track.language)))
+            .unwrap_or_else(|| "auto".to_owned())
+    };
 
     let speed = stream_state.as_ref().and_then(|state| state.playback_speed);
     log_command(controller.send(PlaybackCommand::SetSpeed(f64::from(speed.unwrap_or(1.0)))));
@@ -4428,12 +4580,15 @@ fn restore_stream_state(
         if let Some(ref audio) = stream_state.audio_track {
             log_command(controller.send(PlaybackCommand::SetAudioTrack(Some(audio.id.clone()))));
         } else {
-            log_command(controller.send(PlaybackCommand::SetAudioTrack(Some("auto".to_string()))));
+            log_command(controller.send(PlaybackCommand::SetAudioTrack(Some(audio_of_choice()))));
         }
         if let Some(ref subtitle) = stream_state.subtitle_track {
             log_command(
                 controller.send(PlaybackCommand::SetSubtitleTrack(Some(subtitle.id.clone()))),
             );
+        } else if let Some(chosen) = &choice.subtitles {
+            let track = (!chosen.is_empty()).then(subtitles_of_choice);
+            log_command(controller.send(PlaybackCommand::SetSubtitleTrack(track)));
         } else if let Some(ref settings) = settings {
             if !settings.subtitles_auto_select
                 || settings.subtitles_language.as_deref() == Some("none")
@@ -4447,8 +4602,11 @@ fn restore_stream_state(
         }
     } else {
         // No previous stream state exists: apply core default language preferences directly
-        log_command(controller.send(PlaybackCommand::SetAudioTrack(Some("auto".to_string()))));
-        if let Some(ref settings) = settings {
+        log_command(controller.send(PlaybackCommand::SetAudioTrack(Some(audio_of_choice()))));
+        if let Some(chosen) = &choice.subtitles {
+            let track = (!chosen.is_empty()).then(subtitles_of_choice);
+            log_command(controller.send(PlaybackCommand::SetSubtitleTrack(track)));
+        } else if let Some(ref settings) = settings {
             if !settings.subtitles_auto_select
                 || settings.subtitles_language.as_deref() == Some("none")
             {
@@ -5629,6 +5787,7 @@ fn reset_autohide_timer(
                     && !ui.get_player_show_stats_menu()
                     && !ui.get_player_show_options_menu()
                     && !ui.get_player_show_playlist_drawer()
+                    && !ui.get_player_show_chapters()
                     && !ui.get_player_show_context_menu()
                 {
                     ui.set_player_controls_visible(false);

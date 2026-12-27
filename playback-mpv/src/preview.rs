@@ -80,6 +80,8 @@ pub struct PreviewSource {
     pub audio_url: Option<String>,
     pub start_seconds: f64,
     pub muted: bool,
+    /// It fills a page, not a card.
+    pub large: bool,
 }
 
 /// A tightly packed, top-down RGBA preview frame.
@@ -603,7 +605,7 @@ fn load_source(
     }
 
     let rotation = normalize_rotation(client.get_i64("video-params/rotate").unwrap_or(0));
-    apply_scale_filter(client, config, rotation)?;
+    apply_scale_filter(client, config, rotation, source.large)?;
     if let Err(error) = client.set_flag("mute", source.muted) {
         tracing::debug!(%error, "hover preview could not apply the initial mute state");
     }
@@ -645,12 +647,10 @@ fn apply_scale_filter(
     client: &MpvClient,
     config: &PreviewConfig,
     rotation: u16,
+    large: bool,
 ) -> Result<(), PreviewUnavailableReason> {
-    let (width, height) = if matches!(rotation, 90 | 270) {
-        (config.max_height, config.max_width)
-    } else {
-        (config.max_width, config.max_height)
-    };
+    let (across, down) = if large { (1280, 720) } else { (config.max_width, config.max_height) };
+    let (width, height) = if matches!(rotation, 90 | 270) { (down, across) } else { (across, down) };
     client
         .set_string(
             "vf",
@@ -917,6 +917,7 @@ mod tests {
             audio_url: None,
             start_seconds: 0.0,
             muted: true,
+            large: false,
         };
         controller.play(source.clone()).expect("first play queued");
         let first = lock_mailbox(&controller.shared).source_revision;

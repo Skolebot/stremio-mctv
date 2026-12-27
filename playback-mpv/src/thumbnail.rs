@@ -163,6 +163,14 @@ pub enum ThumbnailEvent {
         reason: ThumbnailUnavailableReason,
     },
     Frame(ThumbnailFrame),
+    /// A picture that [`ThumbnailController::pictures`] asked for, and its number there.
+    Picture {
+        generation: u64,
+        number: usize,
+        width: u32,
+        height: u32,
+        rgba: Arc<[u8]>,
+    },
     RequestFailed {
         generation: u64,
         request_id: u64,
@@ -216,6 +224,17 @@ impl ThumbnailController {
         let mut mailbox = lock_mailbox(&self.shared);
         ensure_open(&mailbox)?;
         mailbox.controls.push_back(Control::Settled(generation));
+        drop(mailbox);
+        self.shared.condvar.notify_one();
+        Ok(())
+    }
+
+    /// Pictures of these moments, one after the other, when nothing else is asked for. Only for
+    /// films whose keyframes are known.
+    pub fn pictures(&self, generation: u64, seconds: Vec<f64>) -> Result<(), MpvError> {
+        let mut mailbox = lock_mailbox(&self.shared);
+        ensure_open(&mailbox)?;
+        mailbox.controls.push_back(Control::Pictures(generation, seconds));
         drop(mailbox);
         self.shared.condvar.notify_one();
         Ok(())
@@ -436,6 +455,7 @@ struct Arrived {
 
 enum Control {
     Settled(u64),
+    Pictures(u64, Vec<f64>),
     Load(u64, ThumbnailSource),
     Clear,
     Unload(u64),
@@ -557,6 +577,8 @@ struct Film {
     running: Vec<usize>,
     asked: Option<Asked>,
     ahead: Vec<usize>,
+    /// Pictures somebody wants a copy of: their number, and which keyframe.
+    copies: Vec<(usize, usize)>,
     /// The right size and colours were set, once a picture told what they are.
     scaled: bool,
 }
@@ -659,6 +681,25 @@ fn handle_control(
                 && let Some(film) = source.film.as_mut()
             {
                 film.ahead = spread(&film.keyframes);
+                fetch_next(shared, config, film);
+            }
+            true
+        }
+        Control::Pictures(generation, seconds) => {
+            if let Some(source) = state.source.as_mut().filter(|s| s.generation == generation)
+                && let Some(film) = source.film.as_mut()
+            {
+                film.copies.clear();
+                for (number, seconds) in seconds.into_iter().enumerate() {
+                    // (A chapter begins black as often as not.)
+                    let index = film.keyframes.at((seconds + 4.0).min(film.keyframes.duration));
+                    match state.cache.get(CacheKey { generation, bucket: index as i64 }) {
+                        Some(CachedFrame { width, height, rgba, .. }) => {
+                            sink(ThumbnailEvent::Picture { generation, number, width, height, rgba });
+                        }
+                        None => film.copies.push((number, index)),
+                    }
+                }
                 fetch_next(shared, config, film);
             }
             true
@@ -768,6 +809,7 @@ fn open_film(
                 running: Vec::new(),
                 asked: None,
                 ahead: Vec::new(),
+                copies: Vec::new(),
                 scaled: false,
             })
         }
@@ -799,7 +841,7 @@ fn fetch_next(shared: &Arc<SharedMailbox>, config: &ThumbnailConfig, film: &mut 
     let index = match film.asked.as_ref() {
         Some(asked) if film.running.contains(&asked.index) => return,
         Some(asked) => asked.index,
-        None if film.running.is_empty() => match film.ahead.pop() {
+        None if film.running.is_empty() => match film.copies.first().map(|(_, index)| *index).or_else(|| film.ahead.pop()) {
             Some(index) => index,
             None => return,
         },
@@ -858,6 +900,8 @@ fn handle_arrived(
     };
     let index = arrived.index;
     film.running.retain(|running| *running != index);
+    let copies: Vec<usize> = film.copies.iter().filter(|(_, of)| *of == index).map(|(number, _)| *number).collect();
+    film.copies.retain(|(_, of)| *of != index);
     // The next one can be on its way while this one is drawn.
     let mine = film.asked.as_ref().is_some_and(|asked| asked.index == index);
     if !mine {
@@ -871,6 +915,9 @@ fn handle_arrived(
         Ok(Some((width, height, rgba))) => {
             let frame = CachedFrame { decoded_seconds: film.keyframes.seconds(index), width, height, rgba };
             state.cache.insert(CacheKey { generation, bucket: index as i64 }, frame.clone());
+            for number in copies {
+                sink(ThumbnailEvent::Picture { generation, number, width: frame.width, height: frame.height, rgba: frame.rgba.clone() });
+            }
             if let Some(asked) = film.asked.as_mut() {
                 let off = (asked.request.request.seconds - frame.decoded_seconds).abs();
                 if mine || off < asked.off.min(NEAR_ENOUGH) {

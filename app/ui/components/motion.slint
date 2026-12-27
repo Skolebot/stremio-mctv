@@ -16,6 +16,25 @@ export global Shown {
     in property <bool> away;
 }
 
+// Switches in Settings that nothing on a page needs to know of.
+export global Choices {
+    in-out property <bool> ask-still-watching: true;
+    callback change-ask-still-watching(bool);
+}
+
+// The trailer that plays behind a title's page, or the banner on Home.
+export global Behind {
+    in-out property <image> frame;
+    in-out property <bool> showing;
+    in-out property <bool> muted: true;
+    // Chosen in Settings.
+    in-out property <bool> on: true;
+    callback wanted(string);
+    callback over();
+    callback mute();
+    callback switched(bool);
+}
+
 // A picture that rises to meet the pointer, tips its light towards it and
 // moves a little less than its frame does.
 export component Lift inherits Rectangle {

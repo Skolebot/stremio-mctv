@@ -16,6 +16,8 @@ use playback_mpv::{
 };
 
 
+use slint::ComponentHandle;
+
 use crate::{
     MainWindow,
     image_cache::{self, Size},
@@ -77,8 +79,10 @@ impl PreviewPlayer {
     /// Runs on the UI thread, so the popup's text is populated in the same
     /// frame the popup becomes visible even when no trailer can be decoded.
     pub fn begin(&self, ui: &MainWindow, trailer: &TrailerPreview) {
+        ui.global::<crate::Behind>().set_showing(false);
         let (source, projection) = {
             let mut state = lock_state(&self.state);
+            state.behind = false;
             if state.prepared.take().is_some_and(|id| id == trailer.meta_id) {
                 state.active_id = Some(trailer.meta_id.clone());
             state.opened = Some(Instant::now());
@@ -117,6 +121,7 @@ impl PreviewPlayer {
                 audio_url: None,
                 start_seconds: TRAILER_START_SECONDS,
                 muted: state.muted,
+                large: false,
             });
             (source, state.projection())
         };
@@ -161,6 +166,7 @@ impl PreviewPlayer {
                     audio_url: None,
                     start_seconds: TRAILER_START_SECONDS,
                     muted: true,
+                    large: false,
                 }
             };
             let Some(controller) = player.controller() else { return };
@@ -177,7 +183,7 @@ impl PreviewPlayer {
     }
 
     fn look_up(&self, controller: PreviewController, source: PreviewSource) {
-        if let Some(direct) = trailer_links::known(&source.url) {
+        if let Some(direct) = trailer_links::known(&source.url, source.large) {
             self.play_direct(&controller, source, direct);
             return;
         }
@@ -185,14 +191,14 @@ impl PreviewPlayer {
         log_worker_command(controller.stop());
         let player = self.clone();
         tokio::spawn(async move {
-            let direct = trailer_links::find(&source.url).await;
+            let direct = trailer_links::find(&source.url, source.large).await;
             let source = {
                 let state = lock_state(&player.state);
                 if state.generation != source.generation {
                     return;
                 }
                 // (The preview may have opened meanwhile.)
-                PreviewSource { muted: state.muted || state.active_id.is_none(), ..source }
+                PreviewSource { muted: if source.large { state.behind_muted } else { state.muted || state.active_id.is_none() }, ..source }
             };
             match direct {
                 Some(direct) => player.play_direct(&controller, source, direct),
@@ -215,6 +221,55 @@ impl PreviewPlayer {
         }));
     }
 
+    /// The trailer behind a title's page or the banner, once somebody stays there.
+    pub fn begin_behind(&self, ui: &MainWindow, trailer: &TrailerPreview) {
+        let Some(url) = trailer.stream_url.clone() else { return };
+        let Some(controller) = self.controller() else { return };
+        let source = {
+            let mut state = lock_state(&self.state);
+            if !state.worker_ready {
+                return;
+            }
+            state.generation = state.generation.wrapping_add(1);
+            state.active_id = Some(trailer.meta_id.clone());
+            state.prepared = None;
+            state.behind = true;
+            state.opened = Some(Instant::now());
+            state.has_frame = false;
+            state.loading = false;
+            state.second_try = None;
+            PreviewSource {
+                generation: state.generation,
+                url,
+                audio_url: None,
+                start_seconds: TRAILER_START_SECONDS,
+                muted: state.behind_muted,
+                large: true,
+            }
+        };
+        ui.global::<crate::Behind>().set_showing(false);
+        self.look_up(controller, source);
+    }
+
+    /// (Nothing when a card's preview has taken over.)
+    pub fn end_behind(&self) {
+        if lock_state(&self.state).behind {
+            self.dismiss();
+        }
+    }
+
+    pub fn toggle_behind_muted(&self) -> bool {
+        let muted = {
+            let mut state = lock_state(&self.state);
+            state.behind_muted = !state.behind_muted;
+            state.behind_muted
+        };
+        if let Some(controller) = self.controller() {
+            log_worker_command(controller.set_muted(muted));
+        }
+        muted
+    }
+
     /// Ends the session and releases the decoder.
     pub fn dismiss(&self) {
         let projection = {
@@ -225,7 +280,9 @@ impl PreviewPlayer {
             state.loading = false;
             state.has_frame = false;
             state.status = String::new();
-            state.projection()
+            let projection = state.projection();
+            state.behind = false;
+            projection
         };
         if let Some(controller) = self.controller() {
             log_worker_command(controller.stop());
@@ -333,6 +390,11 @@ impl PreviewPlayer {
                 frame.width,
                 frame.height,
             );
+            if projection.behind {
+                ui.global::<crate::Behind>().set_frame(slint::Image::from_rgba8(buffer));
+                ui.global::<crate::Behind>().set_showing(true);
+                return;
+            }
             ui.set_hover_preview_frame(slint::Image::from_rgba8(buffer));
             apply_projection(&ui, &projection);
         });
@@ -374,6 +436,13 @@ impl PreviewPlayer {
             let Some(ui) = ui.upgrade() else {
                 return;
             };
+            if projection.behind {
+                // (The last picture stays while it fades.)
+                if clear_image {
+                    ui.global::<crate::Behind>().set_showing(false);
+                }
+                return;
+            }
             if clear_image {
                 ui.set_hover_preview_frame(slint::Image::default());
             }
@@ -394,6 +463,9 @@ struct PreviewState {
     /// Counts the cards the pointer came to.
     soon: u64,
     muted: bool,
+    /// It plays behind a page, not in a card's preview; and whether without sound there.
+    behind: bool,
+    behind_muted: bool,
     loading: bool,
     has_frame: bool,
     status: String,
@@ -412,6 +484,8 @@ impl PreviewState {
             soon: 0,
             opened: None,
             muted: true,
+            behind: false,
+            behind_muted: true,
             loading: false,
             has_frame: false,
             status: String::new(),
@@ -425,6 +499,7 @@ impl PreviewState {
             loading: self.loading,
             has_frame: self.has_frame,
             muted: self.muted,
+            behind: self.behind,
             status: self.status.clone(),
         }
     }
@@ -432,6 +507,7 @@ impl PreviewState {
 
 struct UiProjection {
     generation: u64,
+    behind: bool,
     loading: bool,
     has_frame: bool,
     muted: bool,
