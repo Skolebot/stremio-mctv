@@ -1,13 +1,28 @@
-**Already on 1.4.1?** You don't need to do anything: the update shows up in the sidebar by itself. Press **Restart**, or just close the app.
+**Already on 1.4.1 or 1.4.2?** You don't need to do anything: the update shows up in the sidebar by itself. Press **Restart**, or just close the app.
 
 **New here, or on an older version?** Download `Stremio-TV-Windows.exe` below and run it. Your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
-### New in 1.4.2
+### New in 1.5.0
 
-- **The intro is back.** It was hidden behind "Who's Watching?". Now it plays to its end first. Any key skips it.
-- **The profiles stay in the middle**, whichever one you point at.
-- **They grow smoothly.** Before, they stood still while the mouse moved, and then jumped.
-- **Lighter on the graphics card.** The glass, glow and shadows of the profiles take much less work, and Home isn't drawn behind them any more. This should also stop the flashing some saw there. If it still flashes for you, please tell me.
+**Watching**
+- **A new timeline and volume bar.** The knob is white at rest and turns into clear glass while you hold it. The volume is now remembered, and several bugs in it are gone.
+- **Trailers** start quickly on cards, and play behind a movie's page and in the big banner.
+- **Pause screen, chapters with pictures**, a clock and "Ends at".
+- **Louder voices and Night Mode**, for when others are asleep.
+- **Subtitles:** a second language, and for Stremio's supporters subtitles that are out of time are put right by themselves.
+- Each show remembers your sound and subtitle language.
+- If a source is slow, a second one gets ready beside it.
+
+**Finding something**
+- **From Your Friends:** link Letterboxd in Settings > Friends, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends, also on other PCs. (Trakt comes later.)
+- **Live TV** with a guide, sports coming up, favourites and reminders.
+- **Playlists**, Surprise Me, search suggestions, and people in the search.
+- **Filler episodes** of anime have a small mark. Nothing is skipped.
+
+**Your way**
+- **Home's rows** can be moved, renamed and hidden.
+- **Download a whole season** with one button. Offline Mode shows what you can still watch without internet.
+- **Controllers** work: turn it on in Settings > Controller. It hasn't been tried with many controllers yet.
 
 ### Good to know
 
@@ -15,6 +30,7 @@
 - It installs beside the normal Stremio and keeps its own data.
 - It comes without movies and shows: like Stremio, it only shows what your own add-ons find.
 - To find new versions, the app asks GitHub when it starts and every six hours. You can turn that off: Settings > General > Update automatically.
+- New in what it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
 - For the NVIDIA Shield there is [a version of its own](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v0.3.0).
 
 `SHA256SUMS.txt` lets you check that the download is complete.
