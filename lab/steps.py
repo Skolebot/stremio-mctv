@@ -1,9 +1,15 @@
 # PROBE
 import urllib.request as _r
-for _u in ('https://arm.haglund.dev/api/v2/imdb?id=tt0409591&include=myanimelist', 'https://api.jikan.moe/v4/anime/20/episodes?page=2', 'https://api.jikan.moe/v4/anime/20/episodes?page=1', 'https://en.wikipedia.org/w/rest.php/v1/search/title?q=tom%20hanks&limit=8'):
+_q = lambda _u, _h={}: _r.urlopen(_r.Request(_u, headers={'User-Agent': 'Stremio-TV', **_h}), timeout=40)
+for _n in ('naruto', 'one-piece', 'demon-slayer-kimetsu-no-yaiba', 'case-closed', 'attack-titan', 'attack-on-titan', 'jojos-bizarre-adventure', 'fairy-tail', 'bleach'):
     _t = time.time()
-    try: _a = _r.urlopen(_r.Request(_u, headers={'User-Agent': 'Stremio-TV'}), timeout=60).read().decode(); say('probe', _u[:40], round(time.time() - _t, 1), 's', _a[:300])
-    except Exception as e: say('probe', _u[:40], round(time.time() - _t, 1), 's', e)
+    try: _a = _q('https://www.animefillerlist.com/shows/' + _n).read().decode(); _k = _a.find('<tbody'); say('probe', _n, round(time.time() - _t, 1), len(_a), _a.count('<tr'), repr(_a[_k:_k + (1500 if _n == 'naruto' else 300)]))
+    except Exception as e: say('probe', _n, round(time.time() - _t, 1), 's', e)
+try: _a = _q('https://www.animefillerlist.com/shows').read().decode(); import re as _e; say('probe all', len(_a), _e.findall(r'href="/shows/([^"]+)">([^<]+)', _a)[:400])
+except Exception as e: say('probe', e)
+try: say('probe', _q('https://www.animefillerlist.com/robots.txt').read().decode()[:900])
+except Exception as e: say('probe', e)
+raise SystemExit
 h = find('stremio-native.exe - System Error')
 if h: u.PostMessageW(h, 0x10, 0, 0)
 h = start(); time.sleep(6); close()
