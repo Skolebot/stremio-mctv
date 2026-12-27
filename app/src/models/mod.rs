@@ -6,6 +6,7 @@ pub mod details;
 pub mod discover;
 pub mod events;
 pub mod library;
+pub mod live;
 pub mod onboarding;
 pub mod pagination;
 pub(crate) mod related;
@@ -728,6 +729,9 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
                 updated += patch_calendar_items(&cell.items, &pictures.cards);
             }
         }
+    }
+    if !(pictures.wide.is_empty() && pictures.icons.is_empty()) {
+        updated += live::patch(ui, &pictures.wide, &pictures.icons);
     }
     updated += patch_featured(&ui.get_board_featured(), images);
     updated += patch_addons(&ui.get_addons_list(), &pictures.icons);

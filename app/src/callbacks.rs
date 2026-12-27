@@ -112,6 +112,7 @@ pub fn setup_ui_callbacks(
     models::calendar::setup(ui, runtime, &navigation);
     models::discover::setup(ui, runtime, &navigation);
     models::events::setup(ui, runtime);
+    models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);
     models::search::setup(ui, runtime, &navigation);
     models::addons::setup(ui, runtime, &navigation);

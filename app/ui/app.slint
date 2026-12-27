@@ -38,6 +38,7 @@ import { ProfileManager } from "components/profile_manager.slint";
 import { StremioProfiles, StremioProfile } from "components/stremio_profiles.slint";
 import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
+import { LivePage, LiveCard, LiveShow, LiveChannel } from "pages/live.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
 import { SearchPage } from "pages/search.slint";
 import { DownloadsPage, DownloadItem } from "pages/downloads.slint";
@@ -91,7 +92,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -400,7 +401,7 @@ export component MainWindow inherits Window {
         : root.username != "";
 
     // Bindings / API exposed to Rust code
-    in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads
+    in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads, 12: Live TV
     in-out property <string> username: "";
     in-out property <string> avatar-letter: "U";
     in-out property <image> avatar-image;
@@ -469,6 +470,26 @@ export component MainWindow inherits Window {
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
+    in property <[string]> live-sources: [];
+    in property <string> live-source;
+    in property <[string]> live-chips: [];
+    in property <string> live-chip;
+    in property <string> live-day;
+    in property <bool> live-today: true;
+    in property <bool> live-guide;
+    in-out property <[LiveCard]> live-on: [];
+    in-out property <[LiveCard]> live-next: [];
+    in-out property <[LiveChannel]> live-channels: [];
+    in property <[string]> live-hours: [];
+    in property <float> live-now;
+    in property <float> live-opens;
+    in property <bool> live-loading;
+    in property <bool> live-failed;
+    callback live-source-chosen(string);
+    callback live-chip-chosen(string);
+    callback live-day-moved(int);
+    callback live-watch(string, string);
+    callback live-again();
     in-out property <int> calendar-selected-year: 0;
     in-out property <string> calendar-selected-month: "";
     in-out property <string> calendar-previous-month: "";
@@ -1914,6 +1935,34 @@ export component MainWindow inherits Window {
                         change-esc-exit-fullscreen(val) => { settings-change-esc-exit-fullscreen(val); }
                         change-quit-on-close(val) => { settings-change-quit-on-close(val); }
                         open-external-url(url) => { root.open-external-url(url); }
+                    }
+
+                    if (root.effective-active-tab == 12) : LivePage {
+                        width: parent.width;
+                        height: parent.height;
+                        unit: root.ui-unit;
+                        sources: root.live-sources;
+                        source: root.live-source;
+                        chips: root.live-chips;
+                        chip: root.live-chip;
+                        day: root.live-day;
+                        today: root.live-today;
+                        guide: root.live-guide;
+                        on: root.live-on;
+                        next: root.live-next;
+                        channels: root.live-channels;
+                        hours: root.live-hours;
+                        now: root.live-now;
+                        opens: root.live-opens;
+                        loading: root.live-loading;
+                        failed: root.live-failed;
+                        addons-locked: root.stremio-addons-locked;
+                        source-chosen(name) => { root.live-source-chosen(name); }
+                        chip-chosen(name) => { root.live-chip-chosen(name); }
+                        day-moved(by) => { root.live-day-moved(by); }
+                        watch(id, kind) => { root.live-watch(id, kind); }
+                        again => { root.live-again(); }
+                        browse-addons => { root.tab-changed(3); }
                     }
 
                     if (root.effective-active-tab == 5) : CalendarPage {

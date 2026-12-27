@@ -1775,5 +1775,6 @@ fn sync_tab_from_model(
             }
         }
         Tab::Downloads => {}
+        Tab::Live => models::live::opened(ui, runtime),
     }
 }

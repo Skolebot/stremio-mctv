@@ -365,9 +365,9 @@ export component TvSidebar inherits Rectangle {
     // One highlight that glides from row to row.
     Rectangle {
         private property <int> tab: root.active-tab;
-        private property <bool> any: tab == 0 || tab == 1 || tab == 5 || tab == 2 || tab == 7 || tab == 3;
+        private property <bool> any: tab == 0 || tab == 1 || tab == 12 || tab == 5 || tab == 2 || tab == 7 || tab == 3;
         x: 10 * u;
-        y: 58 * u + root.down + (tab == 1 ? 30 : tab == 5 ? 60 : tab == 2 ? 129 : tab == 7 ? 159 : tab == 3 ? 228 : 0) * u;
+        y: 58 * u + root.down + (tab == 1 ? 30 : tab == 12 ? 60 : tab == 5 ? 90 : tab == 2 ? 159 : tab == 7 ? 189 : tab == 3 ? 258 : 0) * u;
         width: parent.width - 20 * u;
         height: 30 * u;
         border-radius: 8 * u;
@@ -385,6 +385,7 @@ export component TvSidebar inherits Rectangle {
         spacing: 0px;
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/house.svg"); label: @tr("Home"); chosen: root.active-tab == 0; clicked => { root.change-tab(0); } double-clicked => { root.tab-double-clicked(0); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/compass.svg"); label: @tr("Discover" => "Discover"); chosen: root.active-tab == 1; clicked => { root.change-tab(1); } double-clicked => { root.tab-double-clicked(1); } }
+        SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/tv.svg"); label: @tr("Live TV"); chosen: root.active-tab == 12; clicked => { root.change-tab(12); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/calendar.svg"); label: @tr("Calendar"); chosen: root.active-tab == 5; clicked => { root.change-tab(5); } double-clicked => { root.tab-double-clicked(5); } }
         HorizontalLayout { padding-left: 9 * u; padding-bottom: 5 * u; SideTitle { u: root.u; text: @tr("Library" => "Library"); } }
         SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/library.svg"); label: @tr("Library" => "Library"); chosen: root.active-tab == 2; clicked => { root.change-tab(2); } double-clicked => { root.tab-double-clicked(2); } }
