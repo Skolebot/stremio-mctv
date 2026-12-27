@@ -117,6 +117,8 @@ struct User {
 #[serde(rename_all = "camelCase")]
 struct Prefs {
     #[serde(default)]
+    catalog_weights: Option<Value>,
+    #[serde(default)]
     user_profiles: Option<HashMap<String, Kept>>,
 }
 
@@ -135,6 +137,8 @@ struct Kept {
 struct Features {
     #[serde(default)]
     profiles: usize,
+    #[serde(default, rename = "catalogWeights")]
+    catalog_weights: bool,
 }
 
 #[derive(Deserialize)]
@@ -393,6 +397,25 @@ fn fetch_pictures(ui: slint::Weak<MainWindow>, runtime: App, all: bool) {
     });
 }
 
+/// How this profile wants its Home. (Asked with its own key: the main one's answer is about the main profile.)
+fn refresh_rows(ui: slint::Weak<MainWindow>, runtime: App) {
+    tokio::spawn(async move {
+        let Some((id, key)) = signed_in(&runtime) else { return };
+        let Ok(user) = ask::<User>("getUser", json!({"type": "GetUser", "authKey": key})).await else { return };
+        let supporter = user.premium_expire.is_some_and(|until| until > chrono::Utc::now());
+        let shared = user.features.as_ref().map_or(supporter, |features| features.catalog_weights);
+        let addons = runtime.model().map(|model| model.ctx.profile.addons.clone()).unwrap_or_default();
+        if crate::home_rows::heard(&id, user.premium_prefs.and_then(|prefs| prefs.catalog_weights), shared, &addons).await {
+            on_screen(&ui, move |ui| crate::models::board::again(&ui, &runtime));
+        }
+    });
+}
+
+pub async fn save_rows(runtime: &App, weights: Value) -> Result<(), String> {
+    let (_, key) = signed_in(runtime).ok_or("Nobody is signed in.")?;
+    ask::<Value>("premiumPrefs/saveCatalogWeights", json!({"type": "SaveCatalogWeights", "authKey": key, "catalogWeights": weights})).await.map(drop).map_err(Trouble::words)
+}
+
 async fn keep_account(account: &Account) {
     if let (Ok(local), Ok(text)) = (profiles::active_profile_id().await, serde_json::to_string(account))
         && let Err(error) = profiles::set_setting(&local, LIST, &text).await
@@ -423,6 +446,7 @@ pub async fn start(ui: &MainWindow, runtime: &App) {
     let kept = profiles::setting(&local, LIST).await.ok().flatten().and_then(|text| serde_json::from_str::<Account>(&text).ok());
     let main_key = load_main_key(&local).await;
     let here = signed_in(runtime);
+    crate::home_rows::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
     let gate = here.as_ref().zip(kept.as_ref()).is_some_and(|((id, _), account)| account.several() && account.person(id).is_some());
     {
         let mut state = state();
@@ -440,6 +464,7 @@ pub async fn start(ui: &MainWindow, runtime: &App) {
     fetch_pictures(weak.clone(), runtime.clone(), false);
     let runtime = runtime.clone();
     if here.is_some() {
+        refresh_rows(weak.clone(), runtime.clone());
         tokio::spawn(async move {
             match refresh(&weak, &runtime).await {
                 // Signed in since before the app knew profiles: here they are.
@@ -466,6 +491,8 @@ pub fn heard(event: &Event, ui: &slint::Weak<MainWindow>, runtime: &App) {
             let (ui, runtime) = (ui.clone(), runtime.clone());
             tokio::spawn(async move {
                 forget().await;
+                crate::home_rows::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
+                refresh_rows(ui.clone(), runtime.clone());
                 if refresh(&ui, &runtime).await.is_ok() && state().account.as_ref().is_some_and(Account::several) {
                     state().gate = true;
                     on_screen(&ui, |ui| {
@@ -488,6 +515,7 @@ pub fn heard(event: &Event, ui: &slint::Weak<MainWindow>, runtime: &App) {
                 // The main account was only put aside: it is signed out as well.
                 let main_key = state().main_key.clone();
                 forget().await;
+                crate::home_rows::load("").await;
                 show(&ui, &runtime);
                 on_screen(&ui, |ui| {
                     ui.set_show_stremio_picker(false);
@@ -663,6 +691,10 @@ pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, 
                 if let Ok(another) = &result {
                     tracing::info!(another, "a Stremio profile was opened");
                     state().gate = false;
+                    if *another {
+                        crate::home_rows::load(&id).await;
+                        refresh_rows(ui.clone(), runtime.clone());
+                    }
                 }
                 on_screen(&ui, move |ui| {
                     if result.is_err() {

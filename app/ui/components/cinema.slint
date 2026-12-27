@@ -748,6 +748,10 @@ export component TvCard inherits Rectangle {
     callback remove;
     callback poster-requested(string);
     callback wide-requested(string);
+    // It is held down, where that means something.
+    in property <bool> holds;
+    callback held;
+    private property <bool> was-held;
     // Which row it is in, for the menu of the right mouse button.
     in property <string> place;
     // Its title, below the picture.
@@ -812,8 +816,18 @@ export component TvCard inherits Rectangle {
     // Over the picture and not inside it, so that it stays put while that moves.
     hit := TouchArea {
         mouse-cursor: pointer;
-        clicked => { if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); } }
+        clicked => {
+            if (root.was-held) { return; }
+            if (root.wide && root.item.can-play) { root.play(); } else { root.clicked(); }
+        }
+        // (Moving away while it's down isn't holding it.)
+        Timer {
+            interval: 550ms;
+            running: root.holds && hit.pressed && !root.was-held && abs(hit.mouse-x - hit.pressed-x) < 8px && abs(hit.mouse-y - hit.pressed-y) < 8px;
+            triggered => { root.was-held = true; root.held(); }
+        }
         pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.was-held = false; }
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                 Menus.ask(root.place, root.item.id, root.item.media-type, root.absolute-position.x + self.mouse-x, root.absolute-position.y + self.mouse-y);
             }
@@ -882,6 +896,9 @@ export component TvRow inherits Rectangle {
     out property <length> tall: !root.loading && root.items.length == 0 && root.note != "" ? 84 * u : 34 * u + card-h + (root.titled ? 54 * u : 30 * u);
     // Whether there is a page with the rest.
     in property <bool> more: true;
+    in property <bool> holds;
+    // It was held down (or asked for with the right button).
+    callback held;
     callback see-all;
     callback item-selected(string, string, string);
     callback play(string);
@@ -905,7 +922,18 @@ export component TvRow inherits Rectangle {
         Text { text: root.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
         if (root.more) : VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
     }
-    if (root.more) : TouchArea { x: root.edge; y: 0; width: heading.preferred-width; height: 26 * u; mouse-cursor: pointer; clicked => { root.see-all(); } }
+    if (root.more) : head := TouchArea {
+        private property <bool> was-held;
+        x: root.edge; y: 0; width: heading.preferred-width; height: 26 * u; mouse-cursor: pointer;
+        clicked => { if (!self.was-held) { root.see-all(); } }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) {
+                self.was-held = e.button == PointerEventButton.right;
+                if (e.button == PointerEventButton.right) { root.held(); }
+            }
+        }
+        Timer { interval: 450ms; running: head.pressed && !head.was-held; triggered => { head.was-held = true; root.held(); } }
+    }
 
     if (!root.loading && root.items.length == 0 && root.note != "") : Text {
         x: root.edge; y: 34 * u; width: parent.width - root.edge - root.right-edge; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap;
@@ -952,6 +980,8 @@ export component TvRow inherits Rectangle {
                 item: self.card;
                 wide: root.wide;
                 titled: root.titled;
+                holds: root.holds;
+                held => { root.held(); }
                 place: root.place;
                 clicked => { root.item-selected(self.card.id, self.card.media-type, self.card.video-id); }
                 play => { root.play(self.card.id); }

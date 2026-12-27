@@ -38,6 +38,7 @@ import { ProfileManager } from "components/profile_manager.slint";
 import { StremioProfiles, StremioProfile } from "components/stremio_profiles.slint";
 import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
+import { HomeRows, HomeRow } from "components/home_rows.slint";
 import { LivePage, LiveCard, LiveShow, LiveChannel } from "pages/live.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
 import { SearchPage } from "pages/search.slint";
@@ -92,7 +93,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -470,6 +471,14 @@ export component MainWindow inherits Window {
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
+    in-out property <[HomeRow]> home-rows: [];
+    in-out property <bool> home-rows-open;
+    callback home-rows-wanted();
+    callback home-row-moved(int, int);
+    callback home-row-hidden(int, bool);
+    callback home-row-named(int, string);
+    callback home-rows-reset();
+    callback home-rows-done();
     in property <[string]> live-sources: [];
     in property <string> live-source;
     in property <[string]> live-chips: [];
@@ -1532,6 +1541,7 @@ export component MainWindow inherits Window {
                             root.library-continue-watching-mode = true;
                             board-see-all-continue-watching();
                         }
+                        rows-wanted => { root.home-rows-wanted(); }
                         see-all-clicked(index) => { board-see-all-clicked(index); }
                         catalog-visible(index) => { board-catalog-visible(index); }
                         catalog-retry(index) => { root.board-catalog-retry(index); }
@@ -2671,6 +2681,20 @@ export component MainWindow inherits Window {
             selected-id <=> root.profile-picker-selected-id;
             error-message: root.profile-picker-error;
             selected(id, pin) => { root.profile-picker-selected(id, pin); }
+        }
+
+        HomeRows {
+            width: 100%;
+            height: 100%;
+            z: 1700;
+            unit: root.ui-unit;
+            open: root.home-rows-open;
+            rows: root.home-rows;
+            moved(row, to) => { root.home-row-moved(row, to); }
+            hide(row, hidden) => { root.home-row-hidden(row, hidden); }
+            rename(row, title) => { root.home-row-named(row, title); }
+            reset => { root.home-rows-reset(); }
+            done => { root.home-rows-done(); app-shortcuts.focus(); }
         }
 
         who := StremioProfiles {

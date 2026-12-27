@@ -296,6 +296,11 @@ pub fn setup(
     });
 }
 
+/// Home again, after its rows were put in another order.
+pub fn again(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
+    resync(ui, &ui.as_weak(), runtime);
+}
+
 /// Draws the home page again from what Core holds now, even if it looks unchanged.
 fn resync(
     ui: &MainWindow,
@@ -379,10 +384,11 @@ fn featured_items(
     board: &CatalogsWithExtra,
     library: &std::collections::HashMap<String, LibraryItem>,
 ) -> Vec<crate::FeaturedItem> {
+    let order = crate::home_rows::order(board);
     let first_of = |media_type: &str| {
-        board
-            .catalogs
+        order
             .iter()
+            .filter_map(|(index, _)| board.catalogs.get(*index))
             .filter_map(|catalog| catalog.first())
             .filter(|page| page.request.path.r#type == media_type)
             .find_map(|page| page.content.as_ref().and_then(Loadable::ready))
@@ -636,7 +642,8 @@ pub fn sync(
                 poster_shape: "poster".into(),
             });
         }
-        for (catalog_index, catalog) in board.catalogs.iter().enumerate() {
+        for (catalog_index, own_title) in crate::home_rows::order(board) {
+            let catalog = &board.catalogs[catalog_index];
             let Some(page) = catalog.first() else {
                 continue;
             };
@@ -648,7 +655,10 @@ pub fn sync(
                 ))
                 .copied()
                 .unwrap_or(page.request.path.id.as_str());
-            if let Some(section) = project_catalog_section(catalog_index, catalog, catalog_name, HOME_ROW) {
+            if let Some(mut section) = project_catalog_section(catalog_index, catalog, catalog_name, HOME_ROW) {
+                if let Some(title) = own_title {
+                    section.title = title.into();
+                }
                 board_sections.push(section);
             }
         }

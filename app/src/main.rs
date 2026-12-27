@@ -48,6 +48,7 @@ pub mod diagnostics;
 pub mod downloads;
 mod file_dialog;
 mod gpu_prewarm;
+mod home_rows;
 pub mod image_cache;
 pub mod integrations;
 pub mod local_library;

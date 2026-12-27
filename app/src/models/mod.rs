@@ -341,7 +341,7 @@ pub(crate) fn kind_title(kind: &str) -> String {
 }
 
 /// "Popular" and movies: "Popular Movies". A name that says so itself stays as it is.
-fn row_title(name: &str, kind: &str) -> String {
+pub(crate) fn row_title(name: &str, kind: &str) -> String {
     let lower = name.to_lowercase();
     let said: &[&str] = match kind {
         "movie" => &["movie", "film", "cinema"],
