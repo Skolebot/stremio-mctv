@@ -344,10 +344,14 @@ export component StremioProfiles inherits Rectangle {
     // Still to be seen: whoever was chosen is on the way to their place in the sidebar.
     out property <bool> there: root.shown || root.leaving;
     private property <bool> leaving;
+    // The opening is still playing over it: nobody comes in yet.
+    in property <bool> waits;
+    // A key while it plays: enough of it.
+    callback skip;
     private property <bool> here;
     private property <bool> arrived;
     Timer { interval: 900ms; running: root.here && !root.arrived; triggered => { root.arrived = true; } }
-    Timer { interval: 60ms; running: root.shown && !root.here; triggered => { root.here = true; } }
+    Timer { interval: 60ms; running: root.shown && !root.here && !root.waits; triggered => { root.here = true; } }
     Timer { interval: 560ms; running: root.leaving && !root.shown; triggered => { root.leaving = false; root.here = false; root.arrived = false; root.sent = false; root.asks = ""; root.wrong = false; root.empty(); } }
     changed form-open => { if (!root.form-open) { root.form-pin = ""; keys.focus(); } }
     in property <length> unit: Theme.root-font-size;
@@ -594,6 +598,7 @@ export component StremioProfiles inherits Rectangle {
         width: 0px;
         height: 0px;
         key-pressed(e) => {
+            if (root.waits) { root.skip(); return accept; }
             // (Never in one condition with the key: Slint calls it whatever the key was.)
             if (e.text == Key.Escape) { root.back(); return accept; }
             if (e.text == Key.LeftArrow) { root.go(-1); return accept; }

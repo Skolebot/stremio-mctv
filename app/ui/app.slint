@@ -2563,8 +2563,9 @@ export component MainWindow inherits Window {
         }
 
         // The way in, once each time the app starts.
+        // (Before anything else, also before somebody says who is watching.)
         if (root.opening) : Opening {
-            z: 1900;
+            z: 1960;
             film: root.opening-film;
             frame: root.opening-frame;
             over: root.opening-over;
@@ -2628,6 +2629,8 @@ export component MainWindow inherits Window {
             height: 100%;
             visible: self.there;
             shown: root.show-stremio-picker;
+            skip => { root.opening = false; root.opening-done(); }
+            waits: root.opening && !(root.opening-film && root.opening-over);
             lands: !root.opening && root.effective-active-tab != 10;
             z: 1950;
             unit: root.ui-unit;
