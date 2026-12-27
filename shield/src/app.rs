@@ -596,6 +596,11 @@ impl Tv {
                 self.zone = Zone::Buttons;
                 self.say("You're signed in");
             }
+            // (Stremio has ended the session: there is nobody to choose any more.)
+            if !signed_in && self.page == Page::Who && !self.who_busy() {
+                self.who = Default::default();
+                self.sign_in();
+            }
             self.was_signed_in = signed_in;
         }
         if self.page != Page::Playing && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {

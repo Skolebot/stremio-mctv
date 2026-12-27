@@ -115,6 +115,10 @@ impl Tv {
         }
     }
 
+    pub fn who_busy(&self) -> bool {
+        self.who.busy
+    }
+
     /// It is going away, or there: it wants to be drawn.
     pub fn who_seen(&self) -> bool {
         self.page == Page::Who || self.who.leaves.is_some()
