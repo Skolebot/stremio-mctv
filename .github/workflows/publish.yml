@@ -8,10 +8,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          gh run download 52030937780 -n Stremio-TV-setup -D win
-          find win -type f | xargs ls -la
+          gh run download 52046423560 -n StremioTV-Shield -D apk
           mkdir out
-          [ "$(find win -name '*.exe' | wc -l)" = 1 ] && mv "$(find win -name '*.exe')" out/Stremio-TV-Windows.exe
-          file out/*
-          (cd out && sha256sum * | tee SHA256SUMS.txt)
-          gh release create v1.4.1 out/* --target 84bc0d82a1364e2049961169cb9f1664718bf761 --title "Stremio TV 1.4.1" --notes-file notes.md --latest
+          [ "$(find apk -name '*.apk' | wc -l)" = 1 ] && mv "$(find apk -name '*.apk')" out/Stremio-TV-Shield.apk
+          "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt" dump badging out/Stremio-TV-Shield.apk | grep -E "^package|native-code"
+          cp film/*.mp4 out/
+          (cd out && sha256sum *.apk | tee SHA256SUMS.txt)
+          gh release create shield-v0.3.0 out/* --target 186a2c73ac726eeffda349f07b187fb4195b66dc --title "Stremio TV 0.3.0 for NVIDIA Shield" --notes-file notes.md --latest=false
+          gh release view --json tagName,name
