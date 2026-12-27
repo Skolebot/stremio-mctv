@@ -106,6 +106,8 @@ mod navigation;
 mod next_source;
 mod film_link;
 mod film_parts;
+mod friend_ratings;
+mod friends;
 mod gamepad;
 mod offline;
 mod live_kept;
@@ -572,6 +574,7 @@ async fn finish_startup(
             if let Some(ui) = ui_weak_refresh.upgrade() {
                 models::refresh_cached_media_images(&ui, &completed_urls);
                 playlists::pictures_came(&ui);
+                friends::pictures_came(&ui, &completed_urls);
             }
         });
     }

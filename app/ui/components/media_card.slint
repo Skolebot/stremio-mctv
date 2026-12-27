@@ -18,6 +18,13 @@ export struct MediaCardItem {
     can-play: bool,
     backdrop-url: string,
     backdrop: image,
+    // A friend who recommends it, what they gave it, and how many more do.
+    friend: string,
+    friend-letter: string,
+    friend-stars: float,
+    friend-more: int,
+    friend-picture: image,
+    friend-picture-url: string,
 }
 
 // Reusable MetaItem port. Page navigation and image loading remain callbacks;

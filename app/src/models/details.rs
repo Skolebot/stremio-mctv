@@ -126,6 +126,7 @@ fn show_page(
     id: &str,
 ) {
     ui.set_detail_id(id.into());
+    crate::friends::title(ui, id);
     ui.set_detail_asked(false);
     ui.set_details_failed(false);
     ui.set_details_partial(false);

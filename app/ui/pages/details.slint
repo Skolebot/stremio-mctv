@@ -1,3 +1,4 @@
+import { FriendsSay, Friends } from "../components/friends.slint";
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { Tv, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
@@ -728,6 +729,7 @@ export component DetailsPage inherits Rectangle {
                     if (root.metacritic-rating != "") : Score { u: root.u; label: "Metacritic"; value: root.metacritic-rating; }
                     if (root.anilist-rating != "") : Score { u: root.u; label: "AniList"; value: root.anilist-rating; }
                 }
+                if (Friends.said.length > 0) : FriendsSay { u: root.u; }
             }
         }
 

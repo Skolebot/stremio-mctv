@@ -819,6 +819,15 @@ export component TvBanner inherits Rectangle {
 }
 
 // One card. `wide` is Continue Watching's 16:9 picture with the title inside.
+// How many stars somebody gave.
+export component Stars inherits HorizontalLayout {
+    in property <length> u: 1px;
+    in property <float> stars;
+    spacing: 3 * u;
+    VerticalLayout { alignment: center; Image { width: 11 * u; height: 11 * u; source: @image-url("../assets/images/icons/tv/star-fill.svg"); colorize: #ffd60a; } }
+    Text { text: root.stars; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 700; vertical-alignment: center; }
+}
+
 export component TvCard inherits Rectangle {
     in property <length> u: 1px;
     in property <MediaCardItem> item;
@@ -856,6 +865,26 @@ export component TvCard inherits Rectangle {
         if (!root.wide && root.item.poster.width == 0) : Text {
             width: parent.width - 20 * u;
             text: root.item.title; color: Tv.second; font-family: Tv.font; font-size: 15 * u; font-weight: 600; wrap: word-wrap; horizontal-alignment: center;
+        }
+        // Who recommends it.
+        if (root.item.friend != "") : Rectangle {
+            y: parent.height * 0.62;
+            height: parent.height * 0.38 + 1px;
+            background: @linear-gradient(180deg, #00000000 0%, #000000d9 100%);
+        }
+        if (root.item.friend != "") : HorizontalLayout {
+            x: 9 * u;
+            y: parent.height - 35 * u;
+            width: parent.width - 18 * u;
+            height: 26 * u;
+            spacing: 7 * u;
+            VerticalLayout { alignment: center; Portrait { width: 24 * u; height: 24 * u; letter: root.item.friend-letter; picture: root.item.friend-picture; } }
+            Text {
+                horizontal-stretch: 1;
+                text: root.item.friend + (root.item.friend-more > 0 ? " +" + root.item.friend-more : "");
+                color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; vertical-alignment: center; overflow: elide;
+            }
+            Stars { u: root.u; stars: root.item.friend-stars; }
         }
         if (root.wide) : Rectangle {
             y: parent.height * 0.45;

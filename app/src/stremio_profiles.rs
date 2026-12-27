@@ -267,6 +267,13 @@ impl Account {
     }
 }
 
+/// Everybody on this account: who, their name and their picture.
+pub fn people() -> Vec<(String, String, String)> {
+    let state = state();
+    let Some(account) = &state.account else { return Vec::new() };
+    account.profiles.iter().map(|person| (person.id.clone(), person.name.clone(), picture_link(person).unwrap_or_default())).collect()
+}
+
 fn picture_link(person: &Person) -> Option<String> {
     let own = person.gravatar.as_deref().and_then(gravatar_hash);
     own.map(|hash| format!("https://gravatar.com/avatar/{hash}?s=512&r=g&d=404")).or_else(|| stremio_picture(person.avatar?))
@@ -470,6 +477,7 @@ pub async fn start(ui: &MainWindow, runtime: &App) {
     crate::player_habits::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
     crate::live_kept::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
     crate::playlists::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
+    crate::friends::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
     let still_open = crate::pin_timer::still_open().await;
     let gate = !still_open && here.as_ref().zip(kept.as_ref()).is_some_and(|((id, _), account)| account.several() && account.person(id).is_some());
     {
@@ -519,6 +527,7 @@ pub fn heard(event: &Event, ui: &slint::Weak<MainWindow>, runtime: &App) {
                 crate::player_habits::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
                 crate::live_kept::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
                 crate::playlists::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
+                crate::friends::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
                 refresh_rows(ui.clone(), runtime.clone());
                 if refresh(&ui, &runtime).await.is_ok() && state().account.as_ref().is_some_and(Account::several) {
                     state().gate = true;
@@ -546,6 +555,7 @@ pub fn heard(event: &Event, ui: &slint::Weak<MainWindow>, runtime: &App) {
                 crate::player_habits::load("").await;
                 crate::live_kept::load("").await;
                 crate::playlists::load("").await;
+                crate::friends::load("").await;
                 show(&ui, &runtime);
                 on_screen(&ui, |ui| {
                     ui.set_show_stremio_picker(false);
@@ -742,6 +752,7 @@ pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, 
                         crate::player_habits::load(&id).await;
                         crate::live_kept::load(&id).await;
                         crate::playlists::load(&id).await;
+                        crate::friends::load(&id).await;
                         refresh_rows(ui.clone(), runtime.clone());
                     }
                 }

@@ -1,3 +1,4 @@
+import { FriendsSettings } from "../components/friends.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { Page, Motion, Behind, Choices, Extras } from "../components/motion.slint";
@@ -389,6 +390,7 @@ export component SettingsPage inherits Page {
     background: transparent;
 
     private property <length> profiles-pos: profiles-sec.y;
+    private property <length> friends-pos: friends-sec.y;
     private property <length> integrations-pos: integrations-sec.y;
     private property <length> interface-pos: interface-sec.y;
     private property <length> player-pos: player-sec.y;
@@ -409,12 +411,13 @@ export component SettingsPage inherits Page {
             return;
         }
         root.active-category = (offset < root.profiles-pos - 10px) ? 0 :
-            ((offset < root.integrations-pos - 10px) ? 1 :
+            ((offset < root.friends-pos - 10px) ? 1 :
+            ((offset < root.integrations-pos - 10px) ? 8 :
             ((offset < root.interface-pos - 10px) ? 2 :
             ((offset < root.player-pos - 10px) ? 3 :
             ((offset < root.streaming-pos - 10px) ? 4 :
             ((offset < root.operations-pos - 10px) ? 5 :
-            ((offset < root.shortcuts-pos - 10px) ? 6 : 7))))));
+            ((offset < root.shortcuts-pos - 10px) ? 6 : 7)))))));
     }
 
     // A narrow window: a narrower list, and less around the rows.
@@ -448,6 +451,7 @@ export component SettingsPage inherits Page {
 
             SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_GENERAL" => "General"); selected: root.active-category == 0; clicked => { root.go-to(0, 0px); } }
             SettingsTab { unit: root.unit; label: @tr("PROFILES_TITLE" => "Account & Profiles"); selected: root.active-category == 1; clicked => { root.go-to(1, profiles-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("Friends"); selected: root.active-category == 8; clicked => { root.go-to(8, friends-sec.y); } }
             SettingsTab { unit: root.unit; label: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons"); selected: root.active-category == 2; clicked => { root.go-to(2, integrations-sec.y); } }
             SettingsTab { unit: root.unit; label: @tr("INTERFACE" => "Interface"); selected: root.active-category == 3; clicked => { root.go-to(3, interface-sec.y); } }
             SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_PLAYER" => "Player"); selected: root.active-category == 4; clicked => { root.go-to(4, player-sec.y); } }
@@ -741,6 +745,13 @@ export component SettingsPage inherits Page {
                         create(name, role, pin, owner-pin) => { root.profile-manager-create(name, role, pin, owner-pin); }
                         delete(id, owner-pin) => { root.profile-manager-delete(id, owner-pin); }
                     }
+                }
+
+                friends-sec := SettingsSection {
+                    unit: root.unit;
+                    room: root.room;
+                    title: @tr("Friends");
+                    FriendsSettings { width: 100%; unit: root.unit; }
                 }
 
                 integrations-sec := SettingsSection {

@@ -116,6 +116,7 @@ pub fn setup_ui_callbacks(
     crate::subtitle_sync::setup(ui, runtime);
     models::ideas::setup(ui, runtime, &navigation);
     crate::people::setup(ui, runtime);
+    crate::friends::setup(ui, runtime);
     crate::playlists::setup(ui, runtime, &navigation);
     crate::offline::watch(ui);
     models::live::setup(ui, runtime, &navigation);

@@ -202,10 +202,11 @@ export component BoardPage inherits Rectangle {
                 unit: root.unit;
                 title: section.is-continue-watching
                     ? @tr("Continue Watching")
-                    : section.title;
+                    : section.catalog-index == -2 ? @tr("From Your Friends") : section.title;
                 note: section.error-message;
                 loading: section.loading;
                 wide: section.is-continue-watching;
+                more: section.catalog-index != -2;
                 shape: section.poster-shape != "" ? section.poster-shape : "poster";
                 items: section.items;
                 holds: true;

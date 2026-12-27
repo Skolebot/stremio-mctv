@@ -321,7 +321,7 @@ fn resync(
 }
 
 /// Metahub, where Cinemeta itself keeps its pictures, has them by IMDb id.
-pub(super) fn metahub_picture(kind: &str, id: &str) -> Option<String> {
+pub(crate) fn metahub_picture(kind: &str, id: &str) -> Option<String> {
     let id = id.split(':').next().unwrap_or(id);
     let digits = id.strip_prefix("tt")?;
     (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
@@ -558,6 +558,7 @@ pub fn sync(
         }
     }
     fingerprint_catalog_projection(&mut fingerprint, board, HOME_ROW);
+    fingerprint.u64(crate::friends::turn());
     if !sync_fingerprint_changed(&LAST_SYNC_STATE, fingerprint.finish()) {
         return;
     }
@@ -607,6 +608,7 @@ pub fn sync(
                 can_play,
                 backdrop: image_cache::kept(Size::Wide, &backdrop_url),
                 backdrop_url: backdrop_url.into(),
+                ..Default::default()
             });
         }
         items
@@ -640,6 +642,15 @@ pub fn sync(
                 items: continue_watching_model,
                 is_continue_watching: true,
                 poster_shape: "poster".into(),
+            });
+        }
+        let friends = runtime.model().map(|model| crate::friends::cards(&model)).unwrap_or_default();
+        if !friends.is_empty() {
+            board_sections.push(BoardSection {
+                catalog_index: crate::friends::ROW,
+                items: slint::ModelRc::new(slint::VecModel::from(friends)),
+                poster_shape: "poster".into(),
+                ..Default::default()
             });
         }
         for (catalog_index, own_title) in crate::home_rows::order(board) {
