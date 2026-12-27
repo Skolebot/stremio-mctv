@@ -217,7 +217,7 @@ pub async fn list_jobs(profile_id: &str) -> Result<Vec<DownloadJob>, DownloadErr
         .query(
             "SELECT id, profile_id, title, filename, destination, state, source_kind,
                     credential_ref, bytes_downloaded, bytes_total, error_code, created_at, updated_at
-             FROM download_jobs WHERE profile_id = ? ORDER BY created_at DESC",
+             FROM download_jobs WHERE profile_id = ? ORDER BY created_at DESC, rowid DESC",
             [profile_id],
         )
         .await
@@ -486,7 +486,7 @@ pub async fn project_active_profile(ui_weak: slint::Weak<crate::MainWindow>) {
     }
     .await;
     let (items, error) = match result {
-        Ok(jobs) => (jobs.into_iter().map(shown).collect::<Vec<_>>(), None),
+        Ok(jobs) => (in_order(jobs).into_iter().map(shown).collect::<Vec<_>>(), None),
         Err(error) => (Vec::new(), Some(error.to_string())),
     };
     let _ = ui_weak.upgrade_in_event_loop(move |ui| {
@@ -506,7 +506,31 @@ pub async fn project_active_profile(ui_weak: slint::Weak<crate::MainWindow>) {
         }
         ui.set_downloads_error(error.unwrap_or_default().into());
         ui.set_downloads_loading(false);
+        crate::season_downloads::show(&ui);
     });
+}
+
+/// "Name S1E3 - Episode": the season it's of, and which one.
+fn episode_of(title: &str) -> Option<(&str, u32)> {
+    let end = title.find(" - ").unwrap_or(title.len());
+    let (season, number) = title[..end].rsplit_once('E')?;
+    let digits = season.rsplit_once(" S")?.1;
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some((season, number.parse().ok()?))
+}
+
+/// The newest first, but a season's episodes one after the other.
+fn in_order(mut jobs: Vec<DownloadJob>) -> Vec<DownloadJob> {
+    jobs.chunk_by_mut(|one, next| matches!((episode_of(&one.title), episode_of(&next.title)), (Some((a, _)), Some((b, _))) if a == b))
+        .for_each(|season| season.sort_by_key(|job| episode_of(&job.title).map(|(_, number)| number)));
+    jobs
+}
+
+#[test]
+fn episodes_are_known_by_their_title() {
+    assert_eq!(episode_of("Harbor House S1E12 - Fog"), Some(("Harbor House S1", 12)));
+    assert_eq!(episode_of("Eleven S2E3"), Some(("Eleven S2", 3)));
+    assert_eq!(episode_of("The END - S1E2"), None);
+    assert_eq!(episode_of("Dune: Part Two"), None);
 }
 
 /// A download as its row shows it.

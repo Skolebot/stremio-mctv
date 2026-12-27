@@ -472,6 +472,12 @@ export component MainWindow inherits Window {
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
+    // The season on the page: -1 none, 0 not downloaded, 1 looking for its sources, 2 on its way, 3 all there.
+    in-out property <int> season-state: -1;
+    in-out property <float> season-part;
+    callback season-seen();
+    callback season-download(int);
+    callback season-stop();
     in-out property <[SearchIdea]> search-ideas: [];
     callback search-ideas-wanted(string);
     callback search-idea-picked(int);
@@ -2236,6 +2242,12 @@ export component MainWindow inherits Window {
                 && root.debug-preview-state == "series-season-menu";
             episode-names: detail-episode-names;
             active-episode-idx <=> root.detail-active-episode-idx;
+            season-state: root.season-state;
+            season-part: root.season-part;
+            season-seen => { root.season-seen(); }
+            season-download(most) => { root.season-download(most); }
+            season-stop => { root.season-stop(); }
+            show-downloads => { root.tab-changed(7); }
             episodes: detail-episodes;
             in-stream-view: root.debug-preview-enabled && root.debug-preview-page == 7
                 ? (root.debug-preview-state == "series-streams"

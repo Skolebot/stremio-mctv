@@ -76,6 +76,7 @@ pub mod profiles;
 pub mod ratings;
 pub mod runtime_host;
 pub mod secure_settings;
+mod season_downloads;
 mod shaders;
 mod shortcuts;
 mod shrink;
@@ -727,6 +728,7 @@ async fn finish_startup(
         navigation.clone(),
         download_manager.clone(),
     );
+    season_downloads::setup(&ui, &runtime, &download_manager, &playback_selections);
     downloads::setup_ui_callbacks(
         &ui,
         download_manager.clone(),

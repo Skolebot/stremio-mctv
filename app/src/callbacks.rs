@@ -680,7 +680,7 @@ fn show_download_error(ui_weak: &slint::Weak<MainWindow>, message: String) {
     });
 }
 
-fn download_filename(title: &str, link: &str) -> String {
+pub fn download_filename(title: &str, link: &str) -> String {
     let extension = url::Url::parse(link)
         .ok()
         .and_then(|url| {

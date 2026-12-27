@@ -159,6 +159,44 @@ component SeasonButton inherits ButtonSurface {
     }
 }
 
+// Gets a whole season. While it comes it's a ring that fills, with a square to stop it, as in the App Store.
+component SeasonGet inherits ButtonSurface {
+    in property <length> u: 1px;
+    in property <int> state;
+    in property <float> part;
+    private property <float> full: clamp(root.part, 0, 0.9999);
+    animate full { duration: 900ms; easing: linear; }
+    private property <float> turned: root.state == 1 ? 0.25 : root.full;
+    width: 28 * u;
+    height: 28 * u;
+    border-radius: 14 * u;
+    background: self.has-hover ? #ffffff1f : transparent;
+    accessible-name: root.state == 2 || root.state == 1 ? @tr("Stop") : root.state == 3 ? @tr("DOWNLOADS_TITLE" => "Downloads") : @tr("Download the Season");
+    if (root.state == 0) : Image { width: 18 * u; height: 18 * u; source: @image-url("../assets/images/icons/tv/download.svg"); colorize: Tv.accent; }
+    if (root.state == 3) : Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: Tv.second; }
+    if (root.state == 1 || root.state == 2) : Rectangle { width: 20 * u; height: 20 * u; border-radius: 10 * u; border-width: 2.4 * u; border-color: #ffffff30; }
+    if (root.state == 1 || (root.state == 2 && root.full > 0.002)) : Path {
+        width: 20 * u;
+        height: 20 * u;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        stroke: Tv.accent;
+        stroke-width: 2.4 * u;
+        stroke-line-cap: round;
+        transform-rotation: root.state == 1 ? mod(animation-tick(), 1000ms) / 1000ms * 360deg : 0deg;
+        MoveTo { x: 10; y: 1.2; }
+        ArcTo {
+            radius-x: 8.8;
+            radius-y: 8.8;
+            x: 10 + 8.8 * sin(root.turned * 360deg);
+            y: 10 - 8.8 * cos(root.turned * 360deg);
+            sweep: true;
+            large-arc: root.turned > 0.5;
+        }
+    }
+    if (root.state == 2) : Rectangle { width: 6.5 * u; height: 6.5 * u; border-radius: 1.6 * u; background: Tv.accent; }
+}
+
 // Apple's circle with initials, for someone without a picture.
 component Person inherits Rectangle {
     in property <length> u: 1px;
@@ -298,6 +336,16 @@ export component DetailsPage inherits Rectangle {
     callback copy-stream-link(string);
     callback copy-magnet-link(string);
     callback copy-download-link(string);
+    in property <int> season-state: -1;
+    in property <float> season-part;
+    callback season-seen;
+    callback season-download(int);
+    callback season-stop;
+    callback show-downloads;
+    private property <bool> get-open;
+    private property <length> get-x;
+    private property <string> first-episode: root.episodes.length > 0 ? root.episodes[0].id : "";
+    changed first-episode => { root.get-open = false; root.season-seen(); }
     callback toggle-season-watched(int);
     callback manual-episode-selected(int, int);
     callback open-addons;
@@ -622,13 +670,25 @@ export component DetailsPage inherits Rectangle {
         if (root.is-series && !root.loading && !root.partial) : Rectangle {
             y: root.height - root.shelf;
             height: root.shelf - root.peek;
-            SeasonButton {
+            season-button := SeasonButton {
                 x: root.edge - 8 * u;
                 y: 0;
                 u: root.u;
                 season: root.active-season;
                 enabled: root.available-seasons.length > 1;
                 clicked => { root.season-menu-open = !root.season-menu-open; }
+            }
+            if (root.season-state >= 0) : SeasonGet {
+                x: root.edge - 8 * u + season-button.width + 4 * u;
+                y: 0;
+                u: root.u;
+                state: root.season-state;
+                part: root.season-part;
+                clicked => {
+                    if (root.season-state == 0) { root.get-x = self.x; root.get-open = true; }
+                    else if (root.season-state == 3) { root.show-downloads(); }
+                    else { root.season-stop(); }
+                }
             }
             episodes := TvStrip {
                 // (8 more at the top, for an episode to rise into.)
@@ -724,6 +784,21 @@ export component DetailsPage inherits Rectangle {
         }
     }
 
+    // How large the season is to be.
+    if (root.get-open) : TouchArea { z: 60; clicked => { root.get-open = false; } scroll-event => { root.get-open = false; return accept; } }
+    if (root.get-open) : MenuPanel {
+        z: 61;
+        u: root.u;
+        up: true;
+        x: root.get-x - 6 * u;
+        width: 232 * u;
+        y: root.height - root.shelf - self.height - 6 * u;
+        HorizontalLayout { padding-left: 9 * u; MenuHead { u: root.u; text: root.active-season == 0 ? @tr("Download Specials") : @tr("Download Season {}", root.active-season); } }
+        MenuRow { u: root.u; label: @tr("Best Quality"); value: @tr("Largest"); clicked => { root.get-open = false; root.season-download(4320); } }
+        MenuRow { u: root.u; label: "1080p"; clicked => { root.get-open = false; root.season-download(1080); } }
+        MenuRow { u: root.u; label: "720p"; value: @tr("Smallest"); clicked => { root.get-open = false; root.season-download(720); } }
+    }
+
     if (root.season-menu-open) : TouchArea { z: 60; clicked => { root.season-menu-open = false; } }
     if (root.season-menu-open) : Rectangle {
         z: 61;
@@ -769,6 +844,7 @@ export component DetailsPage inherits Rectangle {
         if (root.stream-context-open) { root.stream-context-open = false; }
         else if (root.share-modal-open) { root.share-modal-open = false; }
         else if (root.season-menu-open) { root.season-menu-open = false; }
+        else if (root.get-open) { root.get-open = false; }
         else if (root.panel-shown) { root.eager = false; root.close-panel(); }
         else { root.close(); }
     }

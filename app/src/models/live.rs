@@ -128,7 +128,7 @@ fn is_sport<'a>(words: impl IntoIterator<Item = &'a String>) -> bool {
 }
 
 /// Safe as a part of an address.
-fn part(text: &str) -> String {
+pub fn part(text: &str) -> String {
     text.bytes().fold(String::new(), |mut all, byte| {
         if byte.is_ascii_alphanumeric() || b"-_.~".contains(&byte) { all.push(byte.into()) } else { all.push_str(&format!("%{byte:02X}")) }
         all
