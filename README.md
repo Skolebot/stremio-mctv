@@ -35,6 +35,16 @@ It installs beside the normal Stremio and keeps its own data, so you can try it 
 
 The profiles of your Stremio account (a part of Stremio Supporter), the same as in Stremio's own apps, each with its own add-ons, library and history. Click the PIN field or pull it down and it runs out into a keypad; typing works too. Hold a profile to edit it, as on an iPhone. Without Supporter you can make profiles that stay on your PC.
 
+### More to find
+
+- **From Your Friends:** link Letterboxd, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends too.
+- **Live TV** with a guide, sports coming up, favourites and reminders, for add-ons with channels.
+- **Playlists**, Surprise Me, and people in the search.
+- **Home your way:** move, rename and hide its rows.
+- **Offline Mode** and whole seasons downloaded with one button.
+- **Filler episodes** of anime have a small mark.
+- **Controllers** work, if you turn them on in Settings.
+
 ### The player
 
 <img src=".github/pictures/player.webp" width="900" alt="The player, with the movie's colours glowing in the black bars">
@@ -43,6 +53,8 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 - **Sharper picture:** Anime4K for anime and FSR for everything else.
 - **Hold the mouse button** on the movie to play it at 1.5x.
 - **Small window** that stays on top, in the movie's own shape.
+- **A timeline of glass:** the knob turns clear while you hold it.
+- **Louder Voices and Night Mode**, chapters with pictures, and a pause screen.
 - **Skip Intro** and **Up Next**, with the next episode ready before this one ends.
 - **Discord** can show what you're watching. You can turn it off.
 
