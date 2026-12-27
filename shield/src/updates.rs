@@ -93,7 +93,9 @@ pub fn begin(wanted: fn() -> bool) {
 /// What is new, once it lies here whole.
 async fn look() -> Result<Option<(String, String)>, String> {
     let plain = |error: reqwest::Error| error.without_url().to_string();
-    let this = version(env!("CARGO_PKG_VERSION")).unwrap_or_default();
+    // (To try it out an older version can be pretended. It can't lead anywhere else than to our own newest one.)
+    let pretended = std::fs::read_to_string(env::home().join("pretend-version")).ok().and_then(|text| version(&text));
+    let this = pretended.or_else(|| version(env!("CARGO_PKG_VERSION"))).unwrap_or_default();
     let answer = env::client().get(LIST).header("Accept", "application/vnd.github+json").send().await.and_then(reqwest::Response::error_for_status).map_err(plain)?;
     let list: Vec<Release> = serde_json::from_slice(&answer.bytes().await.map_err(plain)?).map_err(|error| error.to_string())?;
     let Some(found) = newest(&list, this) else {
