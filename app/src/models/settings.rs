@@ -1135,12 +1135,9 @@ pub fn setup(
 
     // Hardware acceleration toggle callback
     ui.on_settings_change_hardware_acceleration({
-        let config_cloned = config.clone();
         let runtime = runtime.clone();
         move |enabled| {
-            let mut cfg = config_cloned.clone();
-            cfg.hardware_acceleration = enabled;
-            crate::config::save_config(&cfg);
+            crate::config::change_config(|config| config.hardware_acceleration = enabled);
             let rt = runtime.clone();
             tokio::spawn(async move {
                 let _ = crate::db::set_setting("hardware_acceleration", &enabled.to_string()).await;

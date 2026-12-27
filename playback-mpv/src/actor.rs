@@ -431,6 +431,8 @@ pub enum PlaybackCommand {
 pub struct PlayerConfig {
     pub config_dir: Option<PathBuf>,
     pub hardware_decoding: bool,
+    /// How loud it begins; one is the film's own loudness.
+    pub volume: f64,
     pub spatial_audio_sofa_path: Option<PathBuf>,
     pub omniphony_config_path: Option<PathBuf>,
     /// Explicit `yt-dlp` location for MPV's `ytdl_hook`. [`None`] leaves the
@@ -639,6 +641,7 @@ impl PlaybackRuntime {
         let PlayerConfig {
             config_dir,
             hardware_decoding,
+            volume,
             spatial_audio_sofa_path,
             omniphony_config_path,
             ytdl_path,
@@ -665,6 +668,9 @@ impl PlaybackRuntime {
         client.set_option("input-default-bindings", "no")?;
         client.set_option("input-vo-keyboard", "no")?;
         client.set_option("osc", "no")?;
+        // (Without this MPV refuses more than 130.)
+        client.set_option("volume-max", "200")?;
+        client.set_option("volume", &format!("{:.0}", volume.clamp(0.0, 2.0) * 100.0))?;
         client.set_option("vo", "libmpv")?;
         client.set_option("idle", "yes")?;
         client.set_option("keep-open", "no")?;
@@ -1455,6 +1461,9 @@ fn handle_command(
                 spatial_audio_requested,
                 spatial_audio_applied,
                 sound: state.sound,
+                // (MPV keeps these from film to film, and only tells of changes.)
+                volume: state.volume,
+                muted: state.muted,
                 ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
@@ -2040,6 +2049,7 @@ mod tests {
             PlayerConfig {
                 config_dir: None,
                 hardware_decoding: false,
+                volume: 1.0,
                 spatial_audio_sofa_path: None,
                 omniphony_config_path: None,
                 ytdl_path: None,

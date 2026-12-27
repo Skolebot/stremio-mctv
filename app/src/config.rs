@@ -44,6 +44,8 @@ pub struct AppConfig {
     pub mark_fillers: bool,
     /// Actors and directors in the search, from Wikipedia.
     pub find_people: bool,
+    /// How loud films are; one is their own loudness.
+    pub volume: f32,
     /// When a source is slow, the next one is opened beside it.
     pub race_sources: bool,
     /// New versions are looked for, fetched and put in without asking.
@@ -191,6 +193,7 @@ impl Default for AppConfig {
             trailers_behind: true,
             mark_fillers: true,
             find_people: true,
+            volume: 1.0,
             race_sources: true,
             auto_update: true,
             buttons_left: false,
@@ -324,6 +327,16 @@ pub fn with_config<R>(read: impl FnOnce(&AppConfig) -> R) -> R {
         return read(&config);
     }
     read(&AppConfig::default())
+}
+
+/// Changes one thing, without undoing what somebody else changes just now.
+pub fn change_config(change: impl FnOnce(&mut AppConfig)) {
+    let changed = {
+        let Some(Ok(mut guard)) = APP_CONFIG.get().map(|lock| lock.write()) else { return };
+        change(&mut guard);
+        guard.clone()
+    };
+    save_config(&changed);
 }
 
 pub fn save_config(config: &AppConfig) {

@@ -491,10 +491,14 @@ pub fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index:
             ui.invoke_player_seek_relative(ui.get_player_short_seek_step_seconds())
         }
         HotkeyAction::VolumeUp => {
-            let volume = (ui.get_player_volume() + 0.05).min(2.0);
+            // (Muted: first what it was before.)
+            let muted = ui.get_player_muted();
+            let volume = if muted { ui.get_player_volume().max(0.05) } else { (ui.get_player_volume() + 0.05).min(2.0) };
+            ui.set_player_muted(false);
             ui.set_player_volume(volume);
             ui.invoke_player_change_volume(volume);
         }
+        HotkeyAction::VolumeDown if ui.get_player_muted() => {}
         HotkeyAction::VolumeDown => {
             let volume = (ui.get_player_volume() - 0.05).max(0.0);
             ui.set_player_volume(volume);

@@ -1,9 +1,9 @@
+import { GlassTrack } from "../components/glass_track.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { TvPill, Tv, RoundButton, TvTitleBar } from "../components/cinema.slint";
 import { Motion } from "../components/motion.slint";
 import { ButtonSurface, IconAction } from "../components/button.slint";
-import { Slider } from "../components/slider.slint";
 import { PopupMenuSurface } from "../components/overlays.slint";
 import { EpisodeItem, StreamLink, SourceRow, EpisodeMark } from "details.slint";
 import { MenuHead, MenuLine, MenuRow, MenuPanel } from "../components/menu.slint";
@@ -170,9 +170,9 @@ component ListedEpisode inherits Rectangle {
     }
 }
 
-// The film's own line in time: it thickens under the pointer, follows the hand
-// while it's pulled, and waits there until the film has caught up. The wheel
-// goes along it too, a few seconds at a time.
+// The film's own line in time: its knob follows the hand while it's pulled, and
+// waits there until the film has caught up. The wheel goes along it too, a few
+// seconds at a time.
 component Scrubber inherits Rectangle {
     in property <float> progress;
     in property <float> buffered;
@@ -189,10 +189,12 @@ component Scrubber inherits Rectangle {
     private property <float> held: 0;
     private property <int> waited: 0;
     private property <bool> wheeling: false;
-    private property <bool> near: area.has-hover || area.pressed;
-    private property <length> thick: root.near ? 10 * Tv.p : 6 * Tv.p;
-    animate thick { duration: 220ms; easing: cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-    function at(x: length) -> float { return clamp(x / max(1px, root.width), 0, 1); }
+    function at(x: length) -> float { return line.part-at(x); }
+    // Where a part of the film is on it.
+    public pure function place(part: float) -> length { return line.place(part); }
+
+    // (Held still is held too: nothing goes away under the hand.)
+    Timer { interval: 1s; running: area.pressed; triggered => { root.look(root.held); } }
 
     // Let go once the film is there, or after two seconds in any case.
     Timer {
@@ -210,33 +212,14 @@ component Scrubber inherits Rectangle {
         }
     }
 
-    Rectangle {
-        height: root.thick;
-        border-radius: self.height / 2;
-        background: #ffffff47;
-        clip: true;
-        Rectangle { x: 0; width: parent.width * clamp(root.buffered, 0, 1); background: #ffffff3d; }
-        // Up to the pointer, faintly.
-        Rectangle {
-            x: 0;
-            width: area.has-hover && !area.pressed ? area.mouse-x : 0px;
-            background: #ffffff2e;
-        }
-        Rectangle { x: 0; width: parent.width * root.shown; background: white; }
-    }
-    // Golden Gate's wide knob. It's only there while the pointer is.
-    Rectangle {
-        private property <float> size: area.pressed ? 1.2 : root.near || root.holding ? 1 : 0;
-        animate size { duration: 260ms; easing: cubic-bezier(0.25, 1.2, 0.4, 1); }
-        x: clamp(root.width * root.shown - self.width / 2, -4 * Tv.p, root.width - self.width + 4 * Tv.p);
-        width: 27 * Tv.p * self.size;
-        height: 17 * Tv.p * self.size;
-        border-radius: self.height / 2;
-        background: white;
-        opacity: clamp(self.size * 2, 0, 1);
-        drop-shadow-blur: 8 * Tv.p;
-        drop-shadow-offset-y: 1.5 * Tv.p;
-        drop-shadow-color: #00000073;
+    line := GlassTrack {
+        p: Tv.p;
+        at: root.shown;
+        loaded: root.buffered;
+        pointed: area.has-hover ? self.part-at(area.mouse-x) : 0;
+        held: area.pressed;
+        pull: !area.pressed ? 0px : area.mouse-x < 0px ? area.mouse-x : max(0px, area.mouse-x - root.width);
+        @children
     }
     area := TouchArea {
         mouse-cursor: pointer;
@@ -270,6 +253,61 @@ component Scrubber inherits Rectangle {
             root.wheeling = true;
             root.waited = 0;
             root.look(root.held);
+            return accept;
+        }
+    }
+}
+
+// How loud it is. The first three quarters are up to the film's own loudness, where the knob rests for
+// a moment; the rest is up to twice as loud.
+component VolumeBar inherits Rectangle {
+    in property <float> volume;
+    in property <bool> muted;
+    out property <bool> pointed: area.has-hover || area.pressed;
+    out property <length> given: line.given;
+    // What it's set to by hand.
+    callback chosen(float);
+    callback turned(float);
+    callback busy();
+    Timer { interval: 1s; running: area.pressed; triggered => { root.busy(); } }
+    private property <float> held;
+    accessible-role: slider;
+    accessible-label: @tr("Volume");
+    accessible-value: root.muted ? 0 : root.volume;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 2;
+    accessible-value-step: 0.05;
+    accessible-action-increment => { root.chosen(min(2, root.volume + 0.05)); }
+    accessible-action-decrement => { root.chosen(max(0, root.volume - 0.05)); }
+
+    pure function part(volume: float) -> float { return volume <= 1 ? volume * 0.75 : 0.75 + (volume - 1) * 0.25; }
+    pure function loud(part: float) -> float {
+        return abs(part - 0.75) < 0.035 ? 1 : part < 0.75 ? round(part / 0.75 * 100) / 100 : 1 + round((part - 0.75) / 0.25 * 100) / 100;
+    }
+    function follow() {
+        root.held = line.part-at(area.mouse-x);
+        let to = root.loud(root.held);
+        if (to != root.volume || root.muted) { root.chosen(to); }
+    }
+    line := GlassTrack {
+        p: Tv.p;
+        thick: 5 * Tv.p;
+        knob-width: 24 * Tv.p;
+        knob-height: 16 * Tv.p;
+        gives: 9 * Tv.p;
+        at: area.pressed ? (abs(root.held - 0.75) < 0.035 ? 0.75 : root.held) : root.muted ? 0 : root.part(root.volume);
+        held: area.pressed;
+        pull: !area.pressed ? 0px : area.mouse-x < 0px ? area.mouse-x : max(0px, area.mouse-x - root.width);
+        // The film's own loudness.
+        Rectangle { x: line.place(0.75) - self.width / 2; width: max(1px, 2 * Tv.p); height: 5 * Tv.p; background: #00000080; }
+    }
+    area := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(e) => { if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.follow(); } }
+        moved => { if (self.pressed) { root.follow(); } }
+        scroll-event(e) => {
+            let turned = (abs(e.delta-y) > abs(e.delta-x) ? e.delta-y : -e.delta-x) / 60px * 0.05;
+            root.turned(turned);
             return accept;
         }
     }
@@ -394,7 +432,7 @@ export component PlayerPage inherits Rectangle {
     // Playback state bindings
     in property <bool> paused: true;
     in-out property <float> volume: 1.0;
-    in property <bool> muted: false;
+    in-out property <bool> muted: false;
     in-out property <float> progress: 0.0; // 0.0 to 1.0 representation
     in property <string> elapsed-time-str: "00:00";
     in property <string> total-time-str: "00:00";
@@ -632,6 +670,7 @@ export component PlayerPage inherits Rectangle {
         if (!root.controls-visible) {
             root.show-chapters = false;
             root.on-timeline = false;
+            root.at-volume = false;
             root.seek-leave();
             root.show-upscaler-menu = false;
             root.show-subtitles-menu = false;
@@ -816,6 +855,22 @@ export component PlayerPage inherits Rectangle {
 
     // The pointer rests on the timeline: the buttons stay a little longer then.
     out property <bool> on-timeline: false;
+    private property <bool> at-volume: false;
+    // The wheel: when it's muted, up brings back what it was. (Louder than the film itself only on purpose.)
+    function turn-volume(by: float) {
+        if (root.muted) {
+            if (by > 0) { root.set-volume(max(0.05, root.volume)); }
+        } else {
+            root.set-volume(clamp(root.volume + by, 0, max(1, root.volume)));
+        }
+    }
+    // Turned by hand: it's heard again, and shown at once.
+    function set-volume(to: float) {
+        // (The player lifts the mute itself.)
+        if (to > 0) { root.muted = false; }
+        root.volume = to;
+        root.change-volume(to);
+    }
     private property <length> seen-x: -1px;
     private property <length> seen-y: -1px;
     screen-touch := TouchArea {
@@ -834,8 +889,7 @@ export component PlayerPage inherits Rectangle {
         // The wheel turns the sound up and down, as in QuickTime. (Louder than the film itself only on purpose.)
         scroll-event(e) => {
             if (abs(e.delta-y) <= abs(e.delta-x)) { return reject; }
-            let to = clamp(root.volume + e.delta-y / 60px * 0.05, 0, max(1, root.volume));
-            if (to != root.volume) { root.volume = to; root.change-volume(to); }
+            root.turn-volume(e.delta-y / 60px * 0.05);
             return accept;
         }
         changed pressed => { if (!self.pressed) { root.hurry(false); } }
@@ -1027,29 +1081,23 @@ export component PlayerPage inherits Rectangle {
         Capsule {
             x: parent.width - self.width - (root.fullscreen || Tv.lights-left ? 22 : 104) * Tv.p;
             y: (15 * Tv.p);
-            width: (150 * Tv.p);
+            width: (190 * Tv.p);
             height: (32 * Tv.p);
             HorizontalLayout {
-                padding-left: (8 * Tv.p);
+                padding-left: (10 * Tv.p);
                 padding-right: (6 * Tv.p);
-                Slider {
-                    width: (104 * Tv.p);
-                    height: (32 * Tv.p);
-                    unit: (16 * Tv.p);
-                    minimum: 0;
-                    maximum: 2;
-                    step: 0.01;
-                    value: muted ? 0.0 : volume;
-                    track-inset: (6 * Tv.p);
-                    track-size: (4 * Tv.p);
-                    thumb-size: (10 * Tv.p);
-                    track-color: white;
-                    track-opacity: 0.25;
-                    buffered-color: transparent;
-                    progress-color: white;
-                    thumb-color: white;
-                    changed(value) => { change-volume(value); }
+                volume-bar := VolumeBar {
+                    width: 140 * Tv.p;
+                    height: 32 * Tv.p;
+                    volume: root.volume;
+                    muted: root.muted;
+                    chosen(value) => { root.set-volume(value); root.activity(); }
+                    busy => { root.activity(); }
+                    turned(by) => { root.turn-volume(by); root.activity(); }
+                    changed pointed => { root.at-volume = self.pointed; root.on-timeline = self.pointed; }
                 }
+                // (Pushed along when the line gives way.)
+                Rectangle { width: max(0px, volume-bar.given); }
                 PlayerIconButton {
                     icon-source: (muted || volume == 0.0)
                         ? @image-url("../assets/images/icons/tv/volume-x.svg")
@@ -1252,38 +1300,29 @@ export component PlayerPage inherits Rectangle {
             progress: root.progress;
             buffered: buffered-percent / 100;
             duration: root.duration-seconds;
-            changed pointed => { root.on-timeline = self.pointed; }
+            changed pointed => { root.on-timeline = self.pointed || root.at-volume; }
             seek(value) => { root.seek(value); }
             look(value) => { root.activity(); root.seek-hover(value); }
             leave => { root.seek-leave(); }
-        }
 
-        // Where a chapter begins, the line is cut.
-        for chapter[i] in root.live ? [] : root.chapters : Rectangle {
-            visible: i > 0 && chapter.part > 0.004 && chapter.part < 0.996;
-            x: (100 * Tv.p) + (parent.width - (200 * Tv.p)) * chapter.part - self.width / 2;
-            y: (117 * Tv.p);
-            width: max(1px, 2 * Tv.p);
-            height: (6 * Tv.p);
-            background: #000000b3;
-        }
-
-        if (ab-loop-a >= 0 && duration-seconds > 0) : Rectangle {
-            x: (100 * Tv.p) + (parent.width - (200 * Tv.p)) * min(1, ab-loop-a / duration-seconds);
-            y: (111 * Tv.p);
-            width: (3 * Tv.p);
-            height: (18 * Tv.p);
-            border-radius: (2 * Tv.p);
-            background: Theme.primary-accent;
-        }
-
-        if (ab-loop-b >= 0 && duration-seconds > 0) : Rectangle {
-            x: (100 * Tv.p) + (parent.width - (200 * Tv.p)) * min(1, ab-loop-b / duration-seconds);
-            y: (111 * Tv.p);
-            width: (3 * Tv.p);
-            height: (18 * Tv.p);
-            border-radius: (2 * Tv.p);
-            background: Theme.secondary-accent;
+            // Where a chapter begins, the line is cut.
+            for chapter[i] in root.live ? [] : root.chapters : Rectangle {
+                visible: i > 0 && chapter.part > 0.004 && chapter.part < 0.996;
+                x: scrub.place(chapter.part) - self.width / 2;
+                width: max(1px, 2 * Tv.p);
+                height: 6 * Tv.p;
+                background: #000000b3;
+            }
+            if (ab-loop-a >= 0 && duration-seconds > 0) : Rectangle {
+                x: scrub.place(ab-loop-a / duration-seconds) - self.width / 2;
+                width: 3 * Tv.p; height: 16 * Tv.p; border-radius: 1.5 * Tv.p;
+                background: Theme.primary-accent;
+            }
+            if (ab-loop-b >= 0 && duration-seconds > 0) : Rectangle {
+                x: scrub.place(ab-loop-b / duration-seconds) - self.width / 2;
+                width: 3 * Tv.p; height: 16 * Tv.p; border-radius: 1.5 * Tv.p;
+                background: Theme.secondary-accent;
+            }
         }
 
         // What's there, over the pointer: the picture, and the time under it.
@@ -1291,7 +1330,7 @@ export component PlayerPage inherits Rectangle {
             private property <float> out: 0;
             init => { self.out = 1; }
             animate out { duration: 180ms; easing: ease-out; }
-            x: clamp((100 * Tv.p) + (parent.width - (200 * Tv.p)) * thumbnail-hover-x - self.width / 2, 24 * Tv.p, max(24 * Tv.p, parent.width - self.width - (24 * Tv.p)));
+            x: clamp((100 * Tv.p) + scrub.place(thumbnail-hover-x) - self.width / 2, 24 * Tv.p, max(24 * Tv.p, parent.width - self.width - (24 * Tv.p)));
             y: (58 * Tv.p) - self.height + (look.pictured ? 20 * Tv.p : 0px) + (1 - self.out) * 8 * Tv.p;
             z: 5;
             width: root.thumbnail-card-width;

@@ -2420,7 +2420,7 @@ export component MainWindow inherits Window {
                 ? (root.debug-preview-state == "paused" || root.debug-preview-state == "player-error")
                 : player-paused;
             volume <=> player-volume;
-            muted: player-muted;
+            muted <=> player-muted;
             progress: player-progress;
             duration-seconds: player-duration-seconds;
             elapsed-time-str: player-elapsed-time-str;

@@ -62,6 +62,17 @@ const LENS: Look = Look {
     menu: false,
     lens: true,
 };
+/// The knob of a slider while it's held: nothing between you and what's behind, but at its rim the line it's on
+/// runs out up and down.
+const KNOB: Look = Look {
+    tone: [0.97, 0.035, 1.05],
+    frost: 0.0,
+    bend: [12.0, 30.0],
+    rim: [0.5, 0.42, 1.3, 0.1],
+    hair: [0.45, 0.3],
+    menu: false,
+    lens: false,
+};
 const SEARCH: Look = Look { frost: 14.0, ..DOCK };
 const MENU: Look = Look { frost: 8.8, hair: [0.5, 0.2], menu: true, ..DOCK };
 
@@ -199,6 +210,7 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         3 => &SEARCH,
         4 => &MENU,
         5 => &LENS,
+        9 => &KNOB,
         _ => &DOCK,
     };
 
@@ -229,7 +241,8 @@ fn filter(shape: &RRect, look: &Look, cover: [f32; 4], scale: f32) -> Option<Ima
     let half = (bounds.width() / 2., bounds.height() / 2.);
     let corner = shape.simple_radii().x.min(half.0).min(half.1);
     let blur = look.frost * scale;
-    let blurred = image_filters::blur((blur, blur), TileMode::Mirror, None, None)?;
+    // (In focus: what is there itself.)
+    let blurred = if blur > 0. { Some(image_filters::blur((blur, blur), TileMode::Mirror, None, None)?) } else { None };
     EFFECT.with(|effect| {
         let mut shader = RuntimeShaderBuilder::new(effect.clone()?);
         let mut fits = true;

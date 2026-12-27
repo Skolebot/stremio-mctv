@@ -1240,6 +1240,7 @@ impl NativePlayback {
             PlayerConfig {
                 config_dir: Some(config_dir),
                 hardware_decoding,
+                volume: f64::from(crate::config::load_config().volume),
                 spatial_audio_sofa_path,
                 omniphony_config_path: Some(omniphony_config_path),
                 ytdl_path: resolve_ytdl_path(),
@@ -1907,7 +1908,12 @@ impl NativePlaybackBridge {
 
         ui.on_player_change_volume({
             let controller = self.controller.clone();
+            let state = self.state.clone();
             move |volume| {
+                turned_to(volume);
+                if volume > 0.0 && read_state(&state).muted {
+                    log_command(controller.send(PlaybackCommand::SetMuted(false)));
+                }
                 log_command(controller.send(PlaybackCommand::SetVolume(f64::from(volume))))
             }
         });
@@ -3268,6 +3274,29 @@ const LONG_WAIT: Duration = Duration::from_secs(12);
 
 /// Where a link that's opened once more goes on: a little before it broke off, or, when
 /// nothing of it ever came, where it was to start.
+/// When the sound was last turned up or down by hand.
+static TURNED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+/// So long MPV may take to follow.
+const FOLLOWS: std::time::Duration = std::time::Duration::from_millis(400);
+
+fn being_turned() -> bool {
+    TURNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).is_some_and(|when| when.elapsed() < FOLLOWS)
+}
+
+/// Remembers how loud it is, once nobody has turned it for a while.
+fn turned_to(volume: f32) {
+    let now = std::time::Instant::now();
+    let last = |now| *TURNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) == Some(now);
+    *TURNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(now);
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(900)).await;
+        // (Silence isn't kept: a film without sound next time would look broken.)
+        if last(now) && volume > 0.0 {
+            crate::config::change_config(|config| config.volume = volume);
+        }
+    });
+}
+
 fn goes_on_at(last_time: u64, was_on: bool) -> Option<f64> {
     let at = if was_on { last_time.saturating_sub(3) } else { last_time };
     (at > 0).then_some(at as f64)
@@ -4773,7 +4802,10 @@ fn apply_state_to_ui(
         ui.window().request_redraw();
     }
     if previous.is_none_or(|previous| previous.volume != state.volume) {
-        ui.set_player_volume(state.volume as f32);
+        // (While it's being turned, what MPV says is where it was a moment ago.)
+        if !being_turned() {
+            ui.set_player_volume(state.volume as f32);
+        }
     }
     if previous.is_none_or(|previous| previous.muted != state.muted) {
         ui.set_player_muted(state.muted);
