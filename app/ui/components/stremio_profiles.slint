@@ -131,6 +131,8 @@ component PinField inherits Rectangle {
     in property <int> typed;
     in property <bool> wrong;
     in property <bool> asked;
+    // How much of it can be seen. (Not `opacity` for all of it: glass in a group sees nothing behind it, and turns black.)
+    in property <float> seen: 1;
     in property <bool> busy;
     callback number(string);
     callback back;
@@ -214,6 +216,7 @@ component PinField inherits Rectangle {
     // how much it is felt; the flying drop's number, how far it is, its dot.
     Rectangle {
         border-radius: 0.01px;
+        opacity: root.seen;
         background: @linear-gradient(1234deg, rgb(floor(root.far / 256), mod(root.far, 256), clamp(root.gulp, 0, 1) * 255) 0%, rgb(7, root.red * 255, root.give * 255) 30%,
             rgb(root.felt-x / root.width * 255, root.felt-y / root.height * 255, root.felt * 255) 60%, rgb(root.from-key, clamp(root.flies, 0, 1) * 255, root.to-dot) 100%);
     }
@@ -227,6 +230,7 @@ component PinField inherits Rectangle {
         border-radius: self.width / 2;
         // (Hollow until they are filled, as on an iPhone.)
         background: self.full ? white : #ffffff00;
+        opacity: root.seen;
         border-width: 1.3 * u;
         border-color: root.wrong && !self.full ? #ffb0ab : white;
         animate width { duration: 320ms; easing: cubic-bezier(0.3, 2.4, 0.45, 1); }
@@ -240,7 +244,7 @@ component PinField inherits Rectangle {
         height: 2.5 * u;
         border-radius: self.height / 2;
         background: white;
-        opacity: (field.has-hover ? 0.75 : 0.42) * clamp(1 - root.out * 3, 0, 1);
+        opacity: (field.has-hover ? 0.75 : 0.42) * clamp(1 - root.out * 3, 0, 1) * root.seen;
         animate width { duration: 220ms; easing: Motion.spring; }
     }
     for letters[i] in ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", ""] : Rectangle {
@@ -250,7 +254,7 @@ component PinField inherits Rectangle {
         width: 56 * u;
         height: 56 * u;
         visible: self.there > 0;
-        opacity: self.there * (root.busy ? 0.5 : 1);
+        opacity: self.there * (root.busy ? 0.5 : 1) * root.seen;
         transform-scale: (0.7 + 0.3 * self.there) * (root.on-key == i ? 1.06 - 0.12 * root.give : 1);
         animate transform-scale { duration: 140ms; easing: ease-out; }
         accessible-role: button;
@@ -284,7 +288,7 @@ component PinField inherits Rectangle {
         font-family: Tv.text-font;
         font-size: 14 * u;
         font-weight: 500;
-        opacity: root.open && root.typed > 0 && root.rests && !root.busy ? (root.on-key == 10 ? (keys.pressed ? 0.5 : 1) : 0.8) : 0;
+        opacity: root.open && root.typed > 0 && root.rests && !root.busy && root.asked ? (root.on-key == 10 ? (keys.pressed ? 0.5 : 1) : 0.8) : 0;
         animate opacity { duration: 160ms; }
     }
 
@@ -766,7 +770,7 @@ export component StremioProfiles inherits Rectangle {
         x: (parent.width - self.width) / 2 + root.aside;
         y: root.floor-y - root.lift + 34 * u - 34 * u * (1 - self.in);
         visible: self.in > 0.01;
-        opacity: clamp(self.in * 1.3, 0, 1);
+        seen: clamp(self.in * 1.3, 0, 1);
         transform-origin: { x: self.width / 2, y: 20 * u };
         transform-scale: 0.72 + 0.28 * self.in;
         u: root.u;

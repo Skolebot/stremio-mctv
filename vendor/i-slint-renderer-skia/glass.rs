@@ -421,11 +421,10 @@ half4 main(float2 pixel) {
     col = mix(col, float3(0.0), 0.05 * (1.0 - near));
     col = mix(col, float3(1.0), near * (0.15 + 0.12 * a.w) + 0.10 * a.y * (1.0 - key));
     col = mix(col, float3(1.0, 0.36, 0.33), 0.30 * a.z * (1.0 - key));
-    float level = smoothstep(0.95, 0.998, up) * (1.0 - key);
     float half_px = 0.5 / c.w;
     float line = (part(deep + half_px, rim.z) - part(max(deep - half_px, 0.0), rim.z)) / (2.0 * half_px);
     float around = 1.0 - (1.0 - up) * (1.0 - up) * (1.0 - up);
-    col += mix(rim.y * around * (1.0 + 1.4 * key), rim.x, level) * line + mix(0.27 * up, 1.0, level) * rim.w * exp(-deep / 2.0);
+    col += rim.y * around * 2.4 * line + 0.27 * up * rim.w * exp(-deep / 2.0);
     col = clamp(col, 0.0, 1.0);
     return half4(half3(col * covered), half(covered + dark * (1.0 - covered)));
 }
