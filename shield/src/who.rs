@@ -477,8 +477,10 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
     let open = g.glide("who alone", 0, if alone { 1. } else { 0. }, 2.0);
     let front = g.spring("who front", 0, if alone && gone == 0. { 1. } else if gone > 0. { open } else { 0. }, 1.7, 0.86);
     let dimmed = g.glide("who sheet", 0, if who.sheet.is_some() { 1. } else { 0. }, 2.6);
+    // (Everything makes room for a new PIN.)
+    let aside = g.glide("who aside", 0, if who.pin.as_ref().is_some_and(|pin| pin.new) { 1. } else { 0. }, 3.);
     let title = if who.editing { "Edit Profiles" } else { "Who’s Watching?" };
-    let seen = smooth((came - 0.16) / 0.35) * (1. - open * 1.6).max(0.) * there;
+    let seen = smooth((came - 0.16) / 0.35) * (1. - open * 1.6).max(0.) * there * (1. - aside);
     g.text(title, W / 2., 212., font(68., 700).center().color(white(seen)));
 
     // A wrong PIN: the picture shakes its head, and the dots with it.
@@ -494,7 +496,7 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         let chosen = i == who.at;
         // One after the other, the chosen one first.
         let come = arrives((came - 0.07 * i.abs_diff(who.at) as f32) / 0.52);
-        let seen = ((came - 0.07 * i.abs_diff(who.at) as f32) / 0.24).clamp(0., 1.) * there * if chosen { 1. } else { (1. - open * 1.5).max(0.) };
+        let seen = ((came - 0.07 * i.abs_diff(who.at) as f32) / 0.24).clamp(0., 1.) * there * (1. - aside) * if chosen { 1. } else { (1. - open * 1.5).max(0.) };
         if seen <= 0.004 {
             continue;
         }
@@ -541,8 +543,6 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         }
     }
     if dimmed > 0.01 {
-        // (It makes room for a new PIN.)
-        let aside = g.glide("who aside", 0, if tv.who.pin.as_ref().is_some_and(|pin| pin.new) { 1. } else { 0. }, 3.);
         sheet(tv, g, dimmed, 1. - aside);
     }
     if tv.who.pin.is_some() || g.glide("who pad", 0, 0., 3.) > 0.01 {

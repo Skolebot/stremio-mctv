@@ -66,6 +66,15 @@ fn folder() -> PathBuf {
 
 /// Begins to look, now and every six hours. `wanted`: whether the switch is on.
 pub fn begin(wanted: fn() -> bool) {
+    // To see on a computer how it looks: a new version after so many seconds.
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
+    if let Some(wait) = std::env::var("TV_UPDATE").ok().and_then(|wait| wait.parse().ok()) {
+        env::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(wait)).await;
+            app::later(|tv| tv.update_came("0.3.1".to_owned(), String::new()));
+        });
+        return;
+    }
     env::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
