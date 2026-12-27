@@ -34,6 +34,8 @@ pub(crate) struct Keyframes {
     head: Vec<u8>,
     track: u64,
     matroska: bool,
+    /// When the lines of each of its own subtitles show, from and to in seconds.
+    pub subtitles: Vec<Vec<(f64, f64)>>,
 }
 
 impl Keyframes {
@@ -370,6 +372,14 @@ fn matroska(read: &Read, start: &[u8]) -> Result<Keyframes, String> {
         })
         .ok_or("no video")?;
     let cues = whole(cues.ok_or("no list of keyframes")?, 0x1C53_BB6B)?;
+    let written: Vec<u64> = parts(&tracks)
+        .filter(|(id, _)| *id == 0xAE)
+        .filter_map(|(_, entry)| {
+            let of = |wanted| parts(entry).find(|(id, _)| *id == wanted).map(|(_, data)| uint(data));
+            (of(0x83) == Some(0x11)).then(|| of(0xD7))?
+        })
+        .collect();
+    let mut subtitles = vec![Vec::new(); written.len()];
     let mut spots = Vec::new();
     for (_, point) in parts(&cues).filter(|(id, _)| *id == 0xBB) {
         let mut seconds = 0.0;
@@ -378,6 +388,11 @@ fn matroska(read: &Read, start: &[u8]) -> Result<Keyframes, String> {
                 0xB3 => seconds = uint(data) as f64 * unit,
                 0xB7 => {
                     let of = |wanted| parts(data).find(|(id, _)| *id == wanted).map(|(_, data)| uint(data));
+                    if let Some(which) = written.iter().position(|number| of(0xF7) == Some(*number)) {
+                        // (Pictures for subtitles don't say how long: until the next one, but not for ever.)
+                        let long = of(0xB2).map_or(0.0, |long| long as f64 * unit);
+                        subtitles[which].push((seconds, seconds + long));
+                    }
                     if of(0xF7) == Some(track)
                         && let Some(cluster) = of(0xF1)
                     {
@@ -399,7 +414,24 @@ fn matroska(read: &Read, start: &[u8]) -> Result<Keyframes, String> {
             spot.extra = spot.extra.map(|inside| inside + own);
         }
     }
-    Ok(Keyframes { duration: length * unit, spots, head: tiny(entry), track, matroska: true })
+    Ok(Keyframes { duration: length * unit, spots, head: tiny(entry), track, matroska: true, subtitles: paired(subtitles) })
+}
+
+/// Lines without a length come from pictures, which have an entry for showing and one for clearing.
+fn paired(mut subtitles: Vec<Vec<(f64, f64)>>) -> Vec<Vec<(f64, f64)>> {
+    for lines in &mut subtitles {
+        lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+        lines.dedup_by(|a, b| a.0 == b.0);
+        if !lines.is_empty() && lines.iter().all(|line| line.1 <= line.0) {
+            *lines = lines
+                .chunks(2)
+                .filter_map(|pair| Some((pair[0].0, pair.get(1)?.0)))
+                .filter(|(from, to)| to - from < 12.0)
+                .collect();
+        }
+    }
+    subtitles.retain(|lines| !lines.is_empty());
+    subtitles
 }
 
 /// The boxes of an MP4 piece that is here whole.
@@ -568,7 +600,7 @@ fn mp4(read: &Read, start: &[u8]) -> Result<Keyframes, String> {
     let mut video = element(0xB0, &width.to_be_bytes());
     video.extend(element(0xBA, &height.to_be_bytes()));
     entry.extend(element(0xE0, &video));
-    Ok(Keyframes { duration: length as f64 / scale, spots, head: tiny(&entry), track: 1, matroska: false })
+    Ok(Keyframes { duration: length as f64 / scale, spots, head: tiny(&entry), track: 1, matroska: false, subtitles: Vec::new() })
 }
 
 #[cfg(test)]

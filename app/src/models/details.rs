@@ -1290,6 +1290,14 @@ pub fn sync(
                     .released
                     .map(|d| d.format("%Y").to_string())
             });
+            if is_anime && is_series {
+                let episodes = meta_item
+                    .videos
+                    .iter()
+                    .map(|video| crate::filler::Episode { id: video.id.clone(), title: video.title.clone(), released: video.released })
+                    .collect();
+                crate::filler::look_up(ui_weak.clone(), selected_id.to_owned(), episodes);
+            }
             crate::ratings::fetch_and_project(
                 ui_weak.clone(),
                 selected_id.to_owned(),
@@ -1434,6 +1442,7 @@ pub fn sync(
                     is_scheduled,
                     progress,
                     can_play: false,
+                    mark: crate::filler::mark(selected_id, &video.id).into(),
                 });
             }
         }

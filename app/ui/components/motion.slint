@@ -20,6 +20,24 @@ export global Shown {
 export global Choices {
     in-out property <bool> ask-still-watching: true;
     callback change-ask-still-watching(bool);
+    in-out property <bool> mark-fillers: true;
+    callback change-mark-fillers(bool);
+    in-out property <bool> race-sources: true;
+    callback change-race-sources(bool);
+}
+
+// Small things that pages ask for from anywhere.
+export global Extras {
+    // Something from the library, of this kind.
+    callback surprise(string);
+    // Who is searched for, if it's a person.
+    callback show-person(string);
+    in-out property <string> person;
+    in-out property <string> person-note;
+    in-out property <image> person-picture;
+    in-out property <string> person-picture-url;
+    in-out property <bool> find-people: true;
+    callback change-find-people(bool);
 }
 
 // The trailer that plays behind a title's page, or the banner on Home.

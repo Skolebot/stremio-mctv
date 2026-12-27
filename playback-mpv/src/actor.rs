@@ -393,6 +393,8 @@ pub enum PlaybackCommand {
         language: Option<String>,
     },
     SetSubtitleDelay(i64),
+    /// Subtitles for a film that ran faster or slower than this one.
+    SetSubtitleSpeed(f64),
     SetSubtitleScale(f64),
     SetSubtitlePosition(f64),
     SetSubtitleStyle(SubtitleStyle),
@@ -1534,6 +1536,7 @@ fn handle_command(
         PlaybackCommand::SetSubtitleDelay(milliseconds) => {
             client.set_double("sub-delay", milliseconds as f64 / 1_000.0)
         }
+        PlaybackCommand::SetSubtitleSpeed(speed) => client.set_double("sub-speed", speed.clamp(0.5, 2.0)),
         PlaybackCommand::SetSubtitleScale(scale) => {
             client.set_double("sub-scale", scale.clamp(0.25, 4.0))
         }

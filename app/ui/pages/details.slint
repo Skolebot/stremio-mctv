@@ -4,7 +4,7 @@ import { Tv, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../co
 import { MenuHead, MenuLine, MenuPanel, MenuRow } from "../components/menu.slint";
 import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
-import { Motion, Lift, Behind, Shown } from "../components/motion.slint";
+import { Motion, Lift, Behind, Shown, Extras } from "../components/motion.slint";
 import { ButtonSurface, ChevronTextButton, IconAction, PillButton } from "../components/button.slint";
 import { EmptyState, SkeletonBlock } from "../components/feedback.slint";
 import { SelectField, SeasonSelectField } from "../components/select.slint";
@@ -59,6 +59,8 @@ export struct EpisodeItem {
     is-scheduled: bool,
     progress: float,
     can-play: bool,
+    // "Filler" or "Recap", or nothing.
+    mark: string,
 }
 
 // One source. The symbol says how it comes: ready, being fetched, from peers, Usenet or the web.
@@ -220,8 +222,28 @@ component Person inherits Rectangle {
             font-weight: 600;
         }
     }
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-action-default => { Extras.show-person(root.name); }
+    Rectangle {
+        x: 11 * u; y: 0; width: 84 * u; height: 84 * u; border-radius: 42 * u;
+        border-width: hit.has-hover ? 2.5 * u : 0px;
+        border-color: white;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { Extras.show-person(root.name); } }
     Text { y: 92 * u; width: parent.width; text: root.name; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; horizontal-alignment: center; overflow: elide; }
     Text { y: 109 * u; width: parent.width; text: root.role; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; horizontal-alignment: center; }
+}
+
+// Beside the number of an episode that isn't part of the story.
+export component EpisodeMark inherits Rectangle {
+    in property <length> u: 1px;
+    in property <string> text;
+    width: word.preferred-width + 11 * u;
+    height: 15 * u;
+    border-radius: 5 * u;
+    background: #ffffff1f;
+    word := Text { text: root.text; color: #ffffffb3; font-family: Tv.text-font; font-size: 9.5 * u; font-weight: 700; }
 }
 
 component TvEpisode inherits Rectangle {
@@ -233,6 +255,7 @@ component TvEpisode inherits Rectangle {
     in property <image> fallback;
     in property <bool> watched;
     in property <bool> upcoming;
+    in property <string> mark;
     in property <float> progress;
     callback clicked;
     callback pointed(bool);
@@ -256,6 +279,7 @@ component TvEpisode inherits Rectangle {
             Image { width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; }
         }
     }
+    if (root.mark != "") : EpisodeMark { x: parent.width - self.width - 2 * u; y: parent.width * 9 / 16 + 6 * u; u: root.u; text: root.mark; }
     Text { x: 2 * u; y: parent.width * 9 / 16 + 7 * u; text: root.upcoming ? @tr("Episode {}  ·  Coming", root.number) : @tr("Episode {}", root.number); color: Tv.second; font-family: Tv.text-font; font-size: 11 * u; font-weight: 600; }
     Text { x: 2 * u; y: parent.width * 9 / 16 + 22 * u; width: parent.width - 4 * u; text: root.title; color: white; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 600; overflow: elide; }
     Text { x: 2 * u; y: parent.width * 9 / 16 + 40 * u; width: parent.width - 4 * u; text: root.note; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; overflow: elide; }
@@ -745,6 +769,7 @@ export component DetailsPage inherits Rectangle {
                     fallback: root.background-image;
                     watched: self.episode.is-watched;
                     upcoming: self.episode.is-upcoming;
+                    mark: self.episode.mark;
                     progress: self.episode.progress;
                     clicked => {
                         root.eager = false;

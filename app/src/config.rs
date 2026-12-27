@@ -40,6 +40,12 @@ pub struct AppConfig {
     pub ask_still_watching: bool,
     /// Trailers play by themselves behind a title's page and the banner.
     pub trailers_behind: bool,
+    /// A mark on filler episodes of anime.
+    pub mark_fillers: bool,
+    /// Actors and directors in the search, from Wikipedia.
+    pub find_people: bool,
+    /// When a source is slow, the next one is opened beside it.
+    pub race_sources: bool,
     /// New versions are looked for, fetched and put in without asking.
     pub auto_update: bool,
     /// The window's buttons are at the top left.
@@ -183,6 +189,9 @@ impl Default for AppConfig {
             night_sound: false,
             ask_still_watching: true,
             trailers_behind: true,
+            mark_fillers: true,
+            find_people: true,
+            race_sources: true,
             auto_update: true,
             buttons_left: false,
             thumbnail_previews_enabled: true,

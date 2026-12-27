@@ -11,6 +11,8 @@ export struct SearchIdea {
     poster-url: string,
     // It was searched for before.
     before: bool,
+    // Not a title but somebody.
+    person: bool,
 }
 
 export component SearchIdeas inherits MenuPanel {
@@ -30,8 +32,9 @@ export component SearchIdeas inherits MenuPanel {
         accessible-action-default => { root.picked(i); }
         if (idea.before) : Image { x: 10 * root.u; width: 15 * root.u; height: 15 * root.u; source: @image-url("../assets/images/icons/tv/rotate-ccw.svg"); colorize: on ? white : Tv.second; }
         if (!idea.before) : Rectangle {
-            x: 7 * root.u; width: 26 * root.u; height: 38 * root.u; border-radius: 4 * root.u; clip: true; background: #ffffff1f;
-            if (idea.poster.width > 0) : Image { width: 100%; height: 100%; source: idea.poster; image-fit: cover; }
+            x: (idea.person ? 5 : 7) * root.u; width: (idea.person ? 30 : 26) * root.u; height: (idea.person ? 30 : 38) * root.u; border-radius: (idea.person ? 15 : 4) * root.u; clip: true; background: #ffffff1f;
+            if (idea.person && idea.poster.width == 0) : Image { width: 17 * root.u; height: 17 * root.u; source: @image-url("../assets/images/icons/tv/user.svg"); colorize: Tv.second; }
+            if (idea.poster.width > 0) : Image { width: 100%; height: 100%; source: idea.poster; image-fit: cover; vertical-alignment: idea.person ? top : center; }
         }
         Text {
             x: (idea.before ? 35 : 44) * root.u; y: idea.before ? 0px : 7 * root.u; width: parent.width - self.x - 10 * root.u; height: idea.before ? parent.height : 18 * root.u;

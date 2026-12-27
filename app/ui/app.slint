@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Motion, Shown, Behind, Choices } from "components/motion.slint";
+import { Motion, Shown, Behind, Choices, Extras } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
@@ -95,7 +95,7 @@ component GuideSectionTitle inherits Text {
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
 import { ChapterItem } from "components/player_extras.slint";
-export { Behind, Choices, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { Behind, Choices, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -474,6 +474,7 @@ export component MainWindow inherits Window {
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
     callback player-sync-subtitles(float);
+    callback player-stretch-subtitles(float);
     callback player-choose-subtitles(string);
     in-out property <bool> subtitle-sync: true;
     callback subtitle-sync-changed(bool);
@@ -1515,6 +1516,7 @@ export component MainWindow inherits Window {
                         }
                         // What was searched for doesn't belong to the other pages.
                         if (tab != 6) {
+                            Extras.person = "";
                             root.search-query = "";
                             root.search-asked = "";
                             app-shortcuts.focus();

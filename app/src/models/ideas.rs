@@ -64,6 +64,7 @@ fn show(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, query: &s
                     poster: image_cache::wanted(image_cache::Size::Card, poster),
                     poster_url: poster.into(),
                     before: false,
+                    person: false,
                 }
             })
             .collect()
@@ -82,6 +83,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 runtime.dispatch(RuntimeAction { field: Some(AppModelField::LocalSearch), action: Action::Load(ActionLoad::LocalSearch) });
             }
             show(&ui, &runtime, &query);
+            crate::people::while_typing(&ui, &query);
         }
     });
     ui.on_search_idea_picked({
@@ -89,7 +91,9 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         move |index| {
             let Some(ui) = weak.upgrade() else { return };
             let Some(idea) = usize::try_from(index).ok().and_then(|index| ui.get_search_ideas().row_data(index)) else { return };
-            if idea.before {
+            if idea.person {
+                crate::people::show(&ui, &idea.title);
+            } else if idea.before {
                 ui.set_search_query(idea.title.clone());
                 ui.invoke_global_search_submitted(idea.title);
             } else {
@@ -105,6 +109,10 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
 pub fn patch(ui: &MainWindow, cards: &HashMap<&str, slint::Image>) -> usize {
     let ideas = ui.get_search_ideas();
     let mut updated = 0;
+    let extras = ui.global::<crate::Extras>();
+    if let Some(picture) = cards.get(extras.get_person_picture_url().as_str()) {
+        extras.set_person_picture(picture.clone());
+    }
     for i in 0..ideas.row_count() {
         let Some(mut idea) = ideas.row_data(i) else { continue };
         if let Some(poster) = cards.get(idea.poster_url.as_str()) {

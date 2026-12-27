@@ -105,6 +105,11 @@ impl ThumbnailPreview {
                 self.schedule_projection(projection);
             }
             ThumbnailEvent::Frame(frame) => self.handle_frame(frame),
+            ThumbnailEvent::Subtitles { generation, tracks } => {
+                if lock_coordinator(&self.coordinator).generation == generation {
+                    crate::subtitle_match::film_has(tracks);
+                }
+            }
             ThumbnailEvent::Picture { generation, number, width, height, rgba } => {
                 if lock_coordinator(&self.coordinator).generation != generation {
                     return;

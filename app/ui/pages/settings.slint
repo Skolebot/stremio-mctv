@@ -1,6 +1,6 @@
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Page, Motion, Behind, Choices } from "../components/motion.slint";
+import { Page, Motion, Behind, Choices, Extras } from "../components/motion.slint";
 import { Tv, TvHeading, Portrait } from "../components/cinema.slint";
 import { IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { SettingsOption } from "../components/settings_option.slint";
@@ -783,6 +783,18 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
+                        label: @tr("Find people in the search");
+                        description: @tr("Asks Wikipedia who somebody is, with what you type.");
+                        ToggleSwitch { unit: root.unit; checked: Extras.find-people; toggled => { Extras.change-find-people(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Mark filler episodes");
+                        description: @tr("For anime. Asks MyAnimeList (through jikan.moe and arm.haglund.dev) when you open a show.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.mark-fillers; toggled => { Choices.change-mark-fillers(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
                         label: @tr("Trailers play by themselves");
                         description: @tr("Behind a title's page, and in Home's banner while the pointer rests on it.");
                         ToggleSwitch { unit: root.unit; checked: Behind.on; toggled => { Behind.switched(self.on); } }
@@ -868,7 +880,7 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Sync subtitles by themselves");
-                        description: @tr("When they come too early or too late. Stremio does this for its Supporters.");
+                        description: @tr("When they come too early or too late. They are compared with those inside the film, or by Stremio if you support it.");
                         ToggleSwitch { unit: root.unit; checked: root.subtitle-sync; toggled => { root.subtitle-sync-changed(self.on); } }
                     }
                     SettingsOption {
@@ -1408,6 +1420,12 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("AUTO_PLAY" => "Play the next episode automatically");
                         ToggleSwitch { unit: root.unit; checked: root.binge-watching; toggled => { root.change-binge-watching(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Try a second source when the first is slow");
+                        description: @tr("After seven seconds the next one like it is opened too, and whichever is ready first plays.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.race-sources; toggled => { Choices.change-race-sources(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;

@@ -948,6 +948,7 @@ fn apply_player_episode_selector(
                 })
                 .unwrap_or_default();
             EpisodeItem {
+                mark: crate::filler::mark(&projection.meta_id, &episode.id).into(),
                 id: episode.id.into(),
                 title: episode.title.into(),
                 released: episode.released.into(),
@@ -1776,6 +1777,7 @@ impl NativePlaybackBridge {
                 let opened = crate::film_link::for_mpv(&url);
                 session.opened = Some(opened.clone());
                 crate::subtitle_sync::restart();
+                crate::subtitle_match::begin();
                 session.last_time = start_at.unwrap_or_default().round().max(0.0) as u64;
                 session.last_time_dispatch = None;
                 session.last_paused = None;
@@ -1993,6 +1995,10 @@ impl NativePlaybackBridge {
                     ui.set_player_subtitle_delay_seconds(milliseconds / 1_000.0);
                 }
             }
+        });
+        ui.on_player_stretch_subtitles({
+            let controller = self.controller.clone();
+            move |speed| log_command(controller.send(PlaybackCommand::SetSubtitleSpeed(f64::from(speed))))
         });
         ui.on_player_choose_subtitles({
             let controller = self.controller.clone();
@@ -4638,6 +4644,7 @@ fn restore_stream_state(
         .and_then(|state| state.subtitle_offset)
         .or_else(|| Some(f32::from(settings.as_ref()?.subtitles_offset)))
         .unwrap_or(5.0);
+    log_command(controller.send(PlaybackCommand::SetSubtitleSpeed(1.0)));
     log_command(controller.send(PlaybackCommand::SetSubtitleDelay(subtitle_delay)));
     log_command(controller.send(PlaybackCommand::SetAudioDelay(audio_delay)));
     if let Some(settings) = &settings {

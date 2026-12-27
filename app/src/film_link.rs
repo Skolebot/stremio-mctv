@@ -189,6 +189,20 @@ pub(crate) fn once_more(link: &str, came: bool) -> String {
     if came || !led_on(link) { for_mpv(link) } else { link.to_owned() }
 }
 
+/// Finds a film and reads its beginning: whether it could play right now.
+pub(crate) async fn is_there(link: &str) -> bool {
+    let film = match known(link) {
+        Some(film) => film,
+        None => {
+            let film = anew(link);
+            *film.unused.lock().unwrap_or_else(PoisonError::into_inner) = true;
+            film
+        }
+    };
+    let Answer::There(place) = film.place("").await else { return false };
+    crate::film_parts::begins(&place).await
+}
+
 /// Finds a film before it's wanted: the next episode, while this one ends.
 pub(crate) async fn find(link: &str) {
     if stands_in(link).is_none() || known(link).is_some() {

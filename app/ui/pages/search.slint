@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Motion, Page, Lift } from "../components/motion.slint";
+import { Motion, Page, Lift, Extras } from "../components/motion.slint";
 import { Tv, TvHeading, TvRow } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { BoardSection } from "board.slint";
@@ -90,9 +90,31 @@ export component SearchPage inherits Page {
         title: root.catalog-count == 0 ? @tr("None of your addons can search") : @tr("No results for “{}”", root.query);
     }
 
+    // Whom it's about, when somebody was searched for.
+    private property <bool> of-person: root.query != "" && Extras.person != "" && Extras.person == root.query;
+    private property <length> list-top: 14 * u + (root.of-person ? 104 * u : 0px);
+    if (root.of-person) : Rectangle {
+        x: 38 * u;
+        y: 26 * u;
+        width: parent.width - 76 * u - Tv.free-right * u;
+        height: 84 * u;
+        Rectangle {
+            x: 0;
+            width: 84 * u;
+            height: 84 * u;
+            border-radius: 42 * u;
+            clip: true;
+            background: @linear-gradient(180deg, #8e939f 0%, #5d616c 100%);
+            Image { width: 38 * u; height: 38 * u; source: @image-url("../assets/images/icons/tv/user.svg"); colorize: white; }
+            Image { width: 100%; height: 100%; source: Extras.person-picture; image-fit: cover; vertical-alignment: top; opacity: self.source.width > 0 ? 1 : 0; animate opacity { duration: 240ms; } }
+        }
+        Text { x: 104 * u; y: 14 * u; width: parent.width - self.x; text: Extras.person; color: white; font-family: Tv.font; font-size: 26 * u; font-weight: 700; overflow: elide; }
+        Text { x: 104 * u; y: 47 * u; width: parent.width - self.x; text: Extras.person-note; color: Tv.second; font-family: Tv.text-font; font-size: 13.5 * u; overflow: elide; }
+    }
+
     if (root.query != "" && root.sections.length > 0) : ListView {
-        y: 14 * u;
-        height: root.height - 14 * u;
+        y: root.list-top;
+        height: root.height - root.list-top;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         changed viewport-y => { Motion.moved(); }
 

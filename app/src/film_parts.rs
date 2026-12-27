@@ -41,6 +41,11 @@ pub fn fetch(runtime: tokio::runtime::Handle) -> Fetch {
     }))
 }
 
+/// Whether the first part of a film comes.
+pub async fn begins(link: &str) -> bool {
+    ask(link, link, &[], 0, 64 * 1024).await.is_ok_and(|part| part.len() > 4096)
+}
+
 async fn read(link: &str, headers: &[String], from: u64, length: u64) -> Result<Vec<u8>> {
     let known = LED_TO
         .lock()

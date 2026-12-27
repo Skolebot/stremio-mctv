@@ -115,6 +115,7 @@ pub fn setup_ui_callbacks(
     crate::home_rows::setup(ui, runtime);
     crate::subtitle_sync::setup(ui, runtime);
     models::ideas::setup(ui, runtime, &navigation);
+    crate::people::setup(ui, runtime);
     models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);
     models::search::setup(ui, runtime, &navigation);
@@ -179,6 +180,7 @@ pub fn setup_ui_callbacks(
         let navigation = navigation.clone();
         move |selection_id| {
             let by_itself = next_source.picked();
+            next_source.began(selection_id.clone());
             let switching_in_player = navigation.is_player_visible();
             tracing::info!(
                 selection_id = %selection_id,

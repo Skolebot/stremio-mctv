@@ -27,6 +27,9 @@ struct State {
     asked: String,
     /// What we chose ourselves, and by how much it is to be moved.
     chosen: Option<(String, i64)>,
+    /// Those that were compared with the film's own; and that's still going on.
+    own: String,
+    busy: bool,
     /// By how much we have moved those that are on.
     moved: i64,
     turn: u64,
@@ -73,6 +76,36 @@ pub fn restart() {
     *state = State { turn: state.turn + 1, ..State::default() };
 }
 
+/// Compares the subtitles that are on with those inside the film.
+fn match_own(ui: &MainWindow, from: &str) {
+    let turn = state().turn;
+    let (weak, from) = (ui.as_weak(), from.to_owned());
+    tokio::spawn(async move {
+        let found = crate::subtitle_match::compare(&from).await;
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            if state().turn != turn || state().own != from {
+                return;
+            }
+            state().busy = false;
+            let Some(fit) = found else { return };
+            // (Moved by hand while it was looked at.)
+            if (ui.get_player_subtitle_delay_seconds() * 1000.).round() as i64 != state().moved {
+                return;
+            }
+            {
+                let mut state = state();
+                state.asked = from;
+                state.moved = fit.delay;
+            }
+            ui.invoke_player_stretch_subtitles(fit.speed as f32);
+            ui.invoke_player_sync_subtitles(fit.delay as f32);
+            if fit.delay.abs() >= 150 || (fit.speed - 1.0).abs() > 1e-4 {
+                ui.set_player_status_message("Subtitles Synced".into());
+            }
+        });
+    });
+}
+
 #[derive(Debug, PartialEq)]
 struct Match {
     /// Which of the subtitles.
@@ -109,12 +142,36 @@ pub fn on(ui: &MainWindow, from: Option<&str>, duration: f64) {
     }
     // (Whoever moved them by hand knows best.)
     let delay = (ui.get_player_subtitle_delay_seconds() * 1000.).round() as i64;
-    if delay != state().moved || !supporter(runtime) {
+    if delay != state().moved {
+        return;
+    }
+    // The film's own subtitles say when somebody speaks. Without them it's up to Stremio.
+    if state().own != from {
+        if crate::subtitle_match::ready().is_some() {
+            // (What was right for others isn't for these.)
+            if state().moved != 0 {
+                state().moved = 0;
+                ui.invoke_player_sync_subtitles(0.);
+            }
+            ui.invoke_player_stretch_subtitles(1.);
+        }
+        match crate::subtitle_match::ready() {
+            None => return,
+            Some(false) => from.clone_into(&mut state().own),
+            Some(true) => {
+                from.clone_into(&mut state().own);
+                state().busy = true;
+                match_own(ui, from);
+            }
+        }
+    }
+    if state().busy || !supporter(runtime) {
         return;
     }
     if delay != 0 {
         // Those before were moved, these aren't to be.
         state().moved = 0;
+        ui.invoke_player_stretch_subtitles(1.);
         ui.invoke_player_sync_subtitles(0.);
     }
     let turn = {

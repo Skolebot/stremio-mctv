@@ -163,6 +163,12 @@ pub enum ThumbnailEvent {
         reason: ThumbnailUnavailableReason,
     },
     Frame(ThumbnailFrame),
+    /// When the lines of each of the film's own subtitles show, if its index says so. Nothing
+    /// when it doesn't, or has none.
+    Subtitles {
+        generation: u64,
+        tracks: Vec<Vec<(f64, f64)>>,
+    },
     /// A picture that [`ThumbnailController::pictures`] asked for, and its number there.
     Picture {
         generation: u64,
@@ -712,7 +718,12 @@ fn handle_control(
             state.source = None;
             state.cache.clear();
             let _ = client.command(&["stop"]);
-            if let Some(film) = open_film(shared, config, source_revision, &source) {
+            let film = open_film(shared, config, source_revision, &source);
+            sink(ThumbnailEvent::Subtitles {
+                generation: source.generation,
+                tracks: film.as_ref().map(|film| film.keyframes.subtitles.clone()).unwrap_or_default(),
+            });
+            if let Some(film) = film {
                 let _ = client.set_string("vf", "");
                 // (Starting the graphics card's decoder takes longer than one picture.)
                 let _ = client.set_string("hwdec", "no");

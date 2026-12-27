@@ -13,7 +13,7 @@ use slint::{Model, SharedString, Timer};
 use stremio_core::{
     models::player::Selected,
     runtime::{Runtime, RuntimeAction, msg::Action},
-    types::resource::Stream,
+    types::resource::{Stream, StreamSource},
 };
 
 use crate::{
@@ -32,6 +32,8 @@ const PLAYED: Duration = Duration::from_secs(3 * 60);
 const GOOD_FOR: Duration = Duration::from_secs(5 * 60);
 /// Add-ons that ask many others take their time.
 const PATIENCE: Duration = Duration::from_secs(25);
+/// A source that isn't there after this gets company: the next one like it is asked as well.
+const SLOW: Duration = Duration::from_secs(7);
 const LOOK: Duration = Duration::from_millis(300);
 
 const READY: i32 = 1;
@@ -60,6 +62,8 @@ pub(crate) struct NextSource {
     last: Cell<Option<Instant>>,
     gone: RefCell<Vec<SharedString>>,
     by_itself: Cell<bool>,
+    /// Counts the sources that began to play.
+    began: Cell<u64>,
 }
 
 impl NextSource {
@@ -80,6 +84,7 @@ impl NextSource {
             last: Cell::new(None),
             gone: RefCell::default(),
             by_itself: Cell::new(false),
+            began: Cell::new(0),
         })
     }
 
@@ -90,6 +95,67 @@ impl NextSource {
             self.start_over();
         }
         by_itself
+    }
+
+    /// A source begins. If it takes long, the next one is opened beside it, and whichever is
+    /// there first plays.
+    pub(crate) fn began(self: &Rc<Self>, id: SharedString) {
+        let which = self.began.get() + 1;
+        self.began.set(which);
+        if !crate::config::load_config().race_sources {
+            return;
+        }
+        let this = self.clone();
+        Timer::single_shot(SLOW, move || this.company(which, id));
+    }
+
+    /// Whether that source is still on and still not there.
+    fn still_waits(&self, which: u64) -> Option<MainWindow> {
+        let ui = self.ui.upgrade()?;
+        let waits = self.began.get() == which
+            && ui.get_show_player()
+            && !ui.get_player_has_video_frame()
+            && ui.get_player_error().is_empty();
+        waits.then_some(ui)
+    }
+
+    fn company(self: &Rc<Self>, which: u64, id: SharedString) {
+        let Some(ui) = self.still_waits(which) else { return };
+        let Some(playing) = self.playing().filter(|playing| self.list_is_for(&ui, playing)) else {
+            tracing::debug!("slow, but its list of sources isn't there");
+            return;
+        };
+        let list = ui.get_stream_links().iter().collect::<Vec<_>>();
+        // (One that has to be fetched somewhere first takes long, and you knew that.)
+        let link = |id: &str| Some(self.selections.resolve(id)?.0.stream.source);
+        let on = self.selections.find(&playing.stream).map_or(id, SharedString::from);
+        if !list.iter().any(|source| source.id == on && ![WAITING, PEERS].contains(&source.state)) {
+            tracing::debug!("slow, as was to be expected of it");
+            return;
+        }
+        let gone: Vec<SharedString> = self.gone.borrow().iter().cloned().chain([on.clone()]).collect();
+        let Some(next) = next_source(&list, &gone, |a, b| link(a) == link(b)) else { return };
+        let Some(StreamSource::Url { url }) = link(&next) else { return };
+        tracing::info!("the source is slow: the next one is asked as well");
+        let this = slint::spawn_local({
+            let this = self.clone();
+            async move {
+                let (tell, told) = tokio::sync::oneshot::channel();
+                tokio::spawn(async move {
+                    let _ = tell.send(crate::film_link::is_there(url.as_str()).await);
+                });
+                let there = told.await.unwrap_or(false);
+                let Some(ui) = this.still_waits(which).filter(|_| there) else { return };
+                tracing::info!("the next source was there first");
+                this.gone.borrow_mut().push(on);
+                this.by_itself.set(true);
+                ui.invoke_play_stream(next);
+                ui.set_player_status_message("That One Was Slow. Here’s the Next…".into());
+            }
+        });
+        if this.is_err() {
+            tracing::debug!("nobody to wait for the next source");
+        }
     }
 
     fn start_over(&self) {

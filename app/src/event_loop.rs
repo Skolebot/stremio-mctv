@@ -306,6 +306,30 @@ pub fn install_hover_preview_callbacks(
     behind.set_on(crate::config::load_config().trailers_behind);
     let choices = ui.global::<crate::Choices>();
     choices.set_ask_still_watching(crate::config::load_config().ask_still_watching);
+    choices.set_mark_fillers(crate::config::load_config().mark_fillers);
+    choices.set_race_sources(crate::config::load_config().race_sources);
+    choices.on_change_race_sources({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_race_sources(on);
+            }
+            let mut config = crate::config::load_config();
+            config.race_sources = on;
+            crate::config::save_config(&config);
+        }
+    });
+    choices.on_change_mark_fillers({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_mark_fillers(on);
+            }
+            let mut config = crate::config::load_config();
+            config.mark_fillers = on;
+            crate::config::save_config(&config);
+        }
+    });
     choices.on_change_ask_still_watching({
         let ui_weak = ui_weak.clone();
         move |on| {
