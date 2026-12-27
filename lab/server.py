@@ -129,7 +129,7 @@ class H(BaseHTTPRequestHandler):
             r = re.match(r'bytes=(\d+)', self.headers.get('Range', ''))
             if 'headonly' in fl and r and int(r.group(1)) > 3000000 and '/film.mkv' not in path: return self.send(b'no more', 'text/plain', 404)
         if path.startswith('/media/'): return self.media(HERE + path)
-        m = re.match(r'^/(films|slow|broken|silent|subs|many)/(.*)$', path)
+        m = re.match(r'^/(films|slow|broken|silent|subs|many|tv|plaintv)/(.*)$', path)
         if not m: return self.send(b'nothing here', 'text/plain', 404)
         kind, rest = m.groups()
         if rest == 'manifest.json': return self.send(manifest(kind))
