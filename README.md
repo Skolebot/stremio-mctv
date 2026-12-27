@@ -29,9 +29,11 @@ It installs beside the normal Stremio and keeps its own data, so you can try it 
 
 ### Your Stremio profiles
 
-<img src=".github/pictures/profiles.webp" width="900" alt="Who's Watching? with a card for each profile">
+<img src=".github/pictures/profiles.webp" width="900" alt="Who's Watching? with a picture of glass for each profile">
 
-The profiles of your Stremio account (a part of Stremio Supporter), the same as in Stremio's own apps, each with its own add-ons, library and history. With PINs, and you can add and change them here. Without Supporter you can make profiles that stay on your PC.
+<img src=".github/pictures/pin.webp" width="900" alt="A PIN, typed on a keypad of glass">
+
+The profiles of your Stremio account (a part of Stremio Supporter), the same as in Stremio's own apps, each with its own add-ons, library and history. Click the PIN field or pull it down and it runs out into a keypad; typing works too. Hold a profile to edit it, as on an iPhone. Without Supporter you can make profiles that stay on your PC.
 
 ### The player
 
@@ -62,7 +64,7 @@ No, you can go in as a guest. Sign in to get your library and add-ons, the same 
 No. Like Stremio, it only shows what your own add-ons find.
 
 **Does it update by itself?**
-No. Download a newer release and install it over the old one. Your settings stay.
+Yes, from version 1.4.1 on. A row in the sidebar shows a new version; press **Restart**, or just close the app and it goes in by itself. Older versions need 1.4.1 installed by hand once. The app asks GitHub for this; you can turn it off in Settings > General.
 
 **How do I remove it?**
 Like any other program, in Windows' Settings under Apps.
