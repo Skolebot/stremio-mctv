@@ -1,8 +1,9 @@
 //! Looks up where a YouTube trailer really streams from, ahead of time.
 //!
 //! mpv can do that itself, but only once the popup is open, and starting
-//! `yt-dlp` takes seconds. Here it starts the moment the pointer reaches a card
-//! and the answer is kept, so a trailer seen before starts at once.
+//! `yt-dlp` takes seconds. Here YouTube is asked itself, as its own apps ask, the
+//! moment the pointer reaches a card. `yt-dlp` is there for when that changes. The
+//! answer is kept, so a trailer seen before starts at once.
 
 use std::{
     collections::HashMap,
@@ -16,6 +17,8 @@ use tokio::sync::{OnceCell, Semaphore};
 /// YouTube's own links last about six hours.
 const KEPT: Duration = Duration::from_secs(3 * 60 * 60);
 const PATIENCE: Duration = Duration::from_secs(15);
+/// How long YouTube itself has before `yt-dlp` is asked.
+const QUICK: Duration = Duration::from_secs(3);
 const AT_ONCE: usize = 3;
 /// One small file with sound if there is one (it opens fastest), else picture
 /// and sound apart.
@@ -99,6 +102,15 @@ pub fn forget(url: &str) {
 }
 
 async fn ask(url: &str) -> Option<Direct> {
+    let began = Instant::now();
+    if let Ok(Some(direct)) = tokio::time::timeout(QUICK, crate::youtube::find(url)).await {
+        return Some(direct);
+    }
+    tracing::info!(elapsed_ms = began.elapsed().as_millis(), "YouTube gave no trailer itself: asking yt-dlp");
+    ask_ytdlp(url).await
+}
+
+async fn ask_ytdlp(url: &str) -> Option<Direct> {
     let program = stream_server::ytdlp::player_path(crate::paths::get().streaming_server())
         .unwrap_or_else(|| PathBuf::from("yt-dlp"));
     let mut command = tokio::process::Command::new(program);

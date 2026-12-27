@@ -160,6 +160,9 @@ impl ThumbnailPreview {
                 latency_ms,
                 "thumbnail frame decoded"
             );
+            if frame.quality != playback_mpv::ThumbnailQuality::Fast {
+                coordinator.took.push(latency_ms);
+            }
             coordinator.has_frame = true;
             coordinator.loading = false;
             coordinator.aspect_ratio = frame.width as f32 / frame.height.max(1) as f32;
@@ -183,6 +186,7 @@ impl ThumbnailPreview {
     pub fn begin_load(&self, generation: u64) {
         let projection = {
             let mut coordinator = lock_coordinator(&self.coordinator);
+            coordinator.tell_how_long();
             coordinator.generation = generation;
             coordinator.source_state = SourceState::Idle;
             coordinator.warming_started = None;
@@ -225,6 +229,14 @@ impl ThumbnailPreview {
         };
         if should_load && let Some(controller) = self.controller() {
             log_worker_command(controller.load_source(source));
+        }
+    }
+
+    pub fn settled(&self, generation: u64) {
+        if lock_coordinator(&self.coordinator).generation == generation
+            && let Some(controller) = self.controller()
+        {
+            log_worker_command(controller.settled(generation));
         }
     }
 
@@ -293,6 +305,7 @@ impl ThumbnailPreview {
     pub fn unload(&self, generation: u64) {
         let projection = {
             let mut coordinator = lock_coordinator(&self.coordinator);
+            coordinator.tell_how_long();
             coordinator.generation = generation;
             coordinator.source_state = SourceState::Idle;
             coordinator.warming_started = None;
@@ -434,6 +447,8 @@ struct ThumbnailCoordinator {
     last_quality: Option<ThumbnailQuality>,
     /// The film whose failures the log has heard of.
     told_of_failure: Option<u64>,
+    /// How long each picture of this film took, in milliseconds.
+    took: Vec<u128>,
 }
 
 impl ThumbnailCoordinator {
@@ -459,6 +474,7 @@ impl ThumbnailCoordinator {
             },
             last_quality: None,
             told_of_failure: None,
+            took: Vec::new(),
         }
     }
 
@@ -474,6 +490,16 @@ impl ThumbnailCoordinator {
             time_label: self.time_label.clone(),
             status: self.status.clone(),
             clear_image,
+        }
+    }
+
+    /// One line a film: how long the pointer waited for a picture.
+    fn tell_how_long(&mut self) {
+        let mut took = std::mem::take(&mut self.took);
+        took.sort_unstable();
+        if let Some(longest) = took.last() {
+            let usual_ms = took[took.len() / 2];
+            tracing::info!(pictures = took.len(), usual_ms, longest_ms = longest, "timeline pictures of the film");
         }
     }
 

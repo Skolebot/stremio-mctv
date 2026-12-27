@@ -10,6 +10,7 @@
 mod actor;
 mod ambient;
 mod ffi;
+mod keyframes;
 mod own_headers;
 mod preview;
 mod render;
@@ -34,6 +35,7 @@ pub use render::{
     RenderOutcome, RenderSource, VideoShaderSupport, VideoShaderUnsupportedReason, VideoTexture,
 };
 pub use thumbnail::{
+    Fetch,
     ThumbnailConfig, ThumbnailController, ThumbnailEvent, ThumbnailFrame, ThumbnailQuality,
     ThumbnailRequest, ThumbnailRuntime, ThumbnailSource, ThumbnailUnavailableReason,
 };

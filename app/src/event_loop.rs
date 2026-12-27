@@ -328,10 +328,11 @@ pub fn install_hover_preview_callbacks(
         move |meta_id, media_type| {
             crate::models::details::warm_title(&runtime, &meta_id, &media_type);
             if preview.is_enabled()
-                && let Some(url) = resolve_trailer(&runtime, &playback_selections, &meta_id)
-                    .and_then(|trailer| trailer.stream_url)
+                && let Some(trailer) = resolve_trailer(&runtime, &playback_selections, &meta_id)
+                && let Some(url) = trailer.stream_url.clone()
             {
                 crate::trailer_links::warm(url);
+                preview.prepare(&trailer);
             }
         }
     });

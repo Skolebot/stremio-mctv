@@ -1153,6 +1153,7 @@ impl NativePlayback {
         let thumbnail_runtime = match ThumbnailRuntime::start(
             ThumbnailConfig {
                 hardware_decoding,
+                fetch: Some(crate::film_parts::fetch(runtime_handle.clone())),
                 ..ThumbnailConfig::default()
             },
             move |event| {
@@ -3052,6 +3053,7 @@ impl NativePlaybackBridge {
                 generation: session.playback_generation,
                 url: url.clone(),
                 initial_position: session.last_time as f64,
+                wait: false,
             })
         } else {
             None
@@ -3419,6 +3421,7 @@ fn handle_event(
                         generation: session.playback_generation,
                         url: url.clone(),
                         initial_position: session.last_time as f64,
+                        wait: playback_mpv::is_remote(url),
                     }),
                     session.pending_pause_restore.take(),
                     session.on_file_loaded(),
@@ -3426,16 +3429,17 @@ fn handle_event(
             };
             tracing::info!(?load_elapsed_ms, "MPV file loaded");
             if let Some(source) = thumbnail_source {
-                if playback_mpv::is_remote(&source.url) {
-                    // The timeline's pictures open the same link once more. Let
-                    // the film fill its buffer first.
+                let (generation, wait) = (source.generation, source.wait);
+                // Reading where its pictures are takes a few small questions. More of them, or
+                // a second player for a film without such a list, only once the film itself
+                // has filled its buffer.
+                thumbnails.prewarm(source);
+                if wait {
                     let thumbnails = thumbnails.clone();
                     runtime_handle.spawn(async move {
                         tokio::time::sleep(REMOTE_THUMBNAIL_DELAY).await;
-                        thumbnails.prewarm(source);
+                        thumbnails.settled(generation);
                     });
-                } else {
-                    thumbnails.prewarm(source);
                 }
             }
             restore_stream_state(core, controller, ui);

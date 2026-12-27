@@ -275,6 +275,22 @@ type RenderUpdateFn = unsafe extern "C" fn(*mut MpvRenderContext) -> u64;
 type RenderFn = unsafe extern "C" fn(*mut MpvRenderContext, *mut MpvRenderParam) -> c_int;
 type RenderFreeFn = unsafe extern "C" fn(*mut MpvRenderContext);
 
+type StreamAddFn =
+    unsafe extern "C" fn(*mut MpvHandle, *const c_char, *mut c_void, StreamOpenFn) -> c_int;
+pub(crate) type StreamOpenFn =
+    unsafe extern "C" fn(*mut c_void, *mut c_char, *mut MpvStream) -> c_int;
+
+/// `mpv_stream_cb_info`: how MPV reads something this program hands it.
+#[repr(C)]
+pub(crate) struct MpvStream {
+    pub cookie: *mut c_void,
+    pub read: Option<unsafe extern "C" fn(*mut c_void, *mut c_char, u64) -> i64>,
+    pub seek: Option<unsafe extern "C" fn(*mut c_void, i64) -> i64>,
+    pub size: Option<unsafe extern "C" fn(*mut c_void) -> i64>,
+    pub close: Option<unsafe extern "C" fn(*mut c_void)>,
+    pub cancel: Option<unsafe extern "C" fn(*mut c_void)>,
+}
+
 enum MpvRuntimeModule {
     Linked,
     Dynamic { _library: Library },
@@ -331,6 +347,12 @@ unsafe extern "C" {
         name: *const c_char,
         format: c_int,
     ) -> c_int;
+    fn mpv_stream_cb_add_ro(
+        handle: *mut MpvHandle,
+        protocol: *const c_char,
+        context: *mut c_void,
+        open: StreamOpenFn,
+    ) -> c_int;
     fn mpv_wait_event(handle: *mut MpvHandle, timeout: f64) -> *mut MpvEvent;
     fn mpv_set_wakeup_callback(
         handle: *mut MpvHandle,
@@ -374,6 +396,7 @@ pub struct MpvApi {
     abort_async_command: AbortAsyncCommandFn,
     observe_property: ObservePropertyFn,
     request_log_messages: RequestLogMessagesFn,
+    stream_add: StreamAddFn,
     wait_event: WaitEventFn,
     set_wakeup_callback: SetWakeupCallbackFn,
     pub render_create: RenderCreateFn,
@@ -447,6 +470,7 @@ impl MpvApi {
             abort_async_command: mpv_abort_async_command,
             observe_property: mpv_observe_property,
             request_log_messages: mpv_request_log_messages,
+            stream_add: mpv_stream_cb_add_ro,
             wait_event: mpv_wait_event,
             set_wakeup_callback: mpv_set_wakeup_callback,
             render_create: mpv_render_context_create,
@@ -559,6 +583,12 @@ impl MpvApi {
                 path,
                 b"mpv_request_log_messages\0",
                 "mpv_request_log_messages",
+            )?,
+            stream_add: load_runtime_symbol(
+                &library,
+                path,
+                b"mpv_stream_cb_add_ro\0",
+                "mpv_stream_cb_add_ro",
             )?,
             wait_event: load_runtime_symbol(&library, path, b"mpv_wait_event\0", "mpv_wait_event")?,
             set_wakeup_callback: load_runtime_symbol(
@@ -728,6 +758,22 @@ impl MpvClient {
         self.api.result(unsafe {
             (self.api.set_option_string)(self.handle(), name.as_ptr(), value.as_ptr())
         })
+    }
+
+    /// Lets this program answer for links that begin with `protocol://`.
+    ///
+    /// # Safety
+    /// `context` must stay valid for `open` until this client is gone.
+    pub(crate) unsafe fn add_stream(
+        &self,
+        protocol: &str,
+        context: *mut c_void,
+        open: StreamOpenFn,
+    ) -> Result<(), MpvError> {
+        let protocol = CString::new(protocol)?;
+        // SAFETY: MPV copies the name; the caller answers for the context.
+        self.api
+            .result(unsafe { (self.api.stream_add)(self.handle(), protocol.as_ptr(), context, open) })
     }
 
     pub fn initialize(&self) -> Result<(), MpvError> {
