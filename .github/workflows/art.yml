@@ -1,0 +1,11 @@
+name: Look for pictures
+on: { push: { branches: [try] } }
+permissions: { contents: read }
+jobs:
+  art:
+    if: contains(github.event.head_commit.message, '[art]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q requests pillow && python -u art/find.py

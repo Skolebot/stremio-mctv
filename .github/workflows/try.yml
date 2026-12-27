@@ -11,6 +11,7 @@ concurrency:
 jobs:
   try:
     name: Try
+    if: ${{ !contains(github.event.head_commit.message, '[art]') }}
     runs-on: windows-2025
     timeout-minutes: 28
     steps:
