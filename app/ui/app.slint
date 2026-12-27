@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Motion, Shown, Behind, Choices, Extras } from "components/motion.slint";
+import { Motion, Shown, Behind, Choices, Extras, Pad } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
@@ -95,7 +95,7 @@ component GuideSectionTitle inherits Text {
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
 import { ChapterItem } from "components/player_extras.slint";
-export { Live, Behind, Choices, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { Live, Behind, Choices, Pad, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -390,7 +390,7 @@ export component MainWindow inherits Window {
         ? (root.debug-preview-page >= 0 && root.debug-preview-page <= 6
             ? root.debug-preview-page : (root.debug-preview-page == 9 ? 7 : (root.debug-preview-page == 10 ? 10 : 0)))
         : root.active-tab;
-    private property <bool> effective-show-details: root.debug-preview-enabled
+    out property <bool> effective-show-details: root.debug-preview-enabled
         ? root.debug-preview-page == 7
         : root.show-details;
     private property <bool> effective-show-player: root.debug-preview-enabled
@@ -399,7 +399,7 @@ export component MainWindow inherits Window {
     private property <bool> show-auth-page: root.debug-preview-enabled
         ? root.debug-preview-page == -1
         : root.username == "";
-    private property <bool> show-main-shell: root.debug-preview-enabled
+    out property <bool> show-main-shell: root.debug-preview-enabled
         ? (root.debug-preview-page >= 0 && root.debug-preview-page <= 6) || root.debug-preview-page == 9 || root.debug-preview-page == 10
         : root.username != "";
 
@@ -603,7 +603,7 @@ export component MainWindow inherits Window {
 
     function hover-preview-open(id: string, media-type: string, anchor-x: length,
             anchor-y: length, anchor-width: length, anchor-height: length) {
-        if (!root.hover-preview-enabled || root.effective-show-player
+        if (!root.hover-preview-enabled || Pad.on || root.effective-show-player
             || root.effective-show-details) {
             return;
         }
@@ -1384,6 +1384,7 @@ export component MainWindow inherits Window {
     out property <bool> typing: TextInputInterface.text-input-focused;
     // A sheet is open: the page under it gets no keys.
     out property <bool> sheet-open: Menus.sheet;
+    out property <bool> menu-out: Menus.open || Menus.aside;
     // Counted up for the page that it is about, which can't be called from here.
     private property <int> escapes: 0;
     private property <int> finds: 0;
@@ -1413,7 +1414,7 @@ export component MainWindow inherits Window {
         if (Menus.sheet) { Menus.sheet = false; Menus.sheet-dismissed += 1; return true; }
         if (root.effective-show-details) { root.escapes += 1; return true; }
         if (root.addon-details-open) { root.navigation-back(); return true; }
-        if (root.is-fullscreen && root.settings-esc-exit-fullscreen) { root.toggle-fullscreen(); return true; }
+        if (root.is-fullscreen && root.settings-esc-exit-fullscreen && !root.stays-full) { root.toggle-fullscreen(); return true; }
         return false;
     }
 
@@ -1421,6 +1422,16 @@ export component MainWindow inherits Window {
     public function go-back() {
         if (root.show-auth-page || root.show-profile-picker || root.show-stremio-picker || root.onboarding-dialog-open) { return; }
         if (root.effective-show-details) { root.escapes += 1; } else { root.navigation-back(); }
+    }
+
+    // The controller's: the whole screen is left with its own button.
+    private property <bool> stays-full;
+    public function pad-back() {
+        if (root.is-fullscreen) {
+            root.stays-full = true;
+            if (!root.escape()) { root.go-back(); }
+            root.stays-full = false;
+        } else if (!root.escape()) { root.go-back(); }
     }
 
     public function find() {
@@ -2746,6 +2757,21 @@ export component MainWindow inherits Window {
             }
         }
 
+        // What the controller is on.
+        if (Pad.on) : Rectangle {
+            private property <length> out: 3 * root.ui-unit / 14;
+            z: 6000;
+            x: Pad.ring-x - self.out;
+            y: Pad.ring-y - self.out;
+            width: Pad.ring-width + 2 * self.out;
+            height: Pad.ring-height + 2 * self.out;
+            border-radius: Pad.round + self.out;
+            border-width: 2.5 * root.ui-unit / 14;
+            border-color: white;
+            opacity: Pad.ring ? 1 : 0;
+            animate opacity { duration: 160ms; }
+        }
+
         event-dialog := EventModal {
             width: 100%;
             height: 100%;
@@ -2998,11 +3024,13 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             spacing: 0px;
                             GuideSectionTitle { unit: root.ui-unit; text: @tr("GAMEPAD_SECTION_NAVIGATION" => "Navigation"); }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NAVIGATE" => "Navigate"); keys: "L stick"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NAVIGATE" => "Navigate"); keys: "L stick, ✚"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SELECT" => "Select"); keys: "A / ✕"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_BACK" => "Back"); keys: "B / ○"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_FULLSCREEN" => "Full Screen"); keys: "Y / △"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Guide"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("More"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("Scroll"); keys: "R stick"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Guide"); keys: "☰"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PREV_TAB" => "Previous Tab"); keys: "LB / L1"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NEXT_TAB" => "Next Tab"); keys: "RB / R1"; }
                         }
@@ -3011,7 +3039,8 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             spacing: 0px;
                             GuideSectionTitle { unit: root.ui-unit; text: @tr("GAMEPAD_SECTION_PLAYER" => "Player"); }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PLAY_PAUSE" => "Play, Pause"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PLAY_PAUSE" => "Play, Pause"); keys: "A, X / ✕, □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("The player’s buttons"); keys: "L stick ↑ ↓"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_BACK" => "Seek Backward"); keys: "R stick ←"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_FWD" => "Seek Forward"); keys: "R stick →"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_VOL_UP" => "Volume Up"); keys: "R stick ↑"; }

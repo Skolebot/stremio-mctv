@@ -1435,6 +1435,12 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
+                        label: @tr("Controller");
+                        description: @tr("Xbox, PlayStation and others. Its menu button shows what the rest do.");
+                        ToggleSwitch { unit: root.unit; checked: root.gamepad-support; toggled => { root.change-gamepad-support(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
                         label: @tr("SETTINGS_PLAY_IN_BACKGROUND" => "Play in background");
                         ToggleSwitch { unit: root.unit; checked: root.play-in-background; toggled => { root.change-play-in-background(self.on); } }
                     }

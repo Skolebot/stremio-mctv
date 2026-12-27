@@ -467,7 +467,7 @@ fn normalized_key(key: &winit::keyboard::Key) -> Option<String> {
     }
 }
 
-fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mut i32) {
+pub fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mut i32) {
     match action {
         HotkeyAction::ToggleFullscreen => {
             if ui.get_show_player() {

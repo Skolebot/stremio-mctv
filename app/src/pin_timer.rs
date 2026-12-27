@@ -47,7 +47,7 @@ pub async fn still_open() -> bool {
     open
 }
 
-fn seen() {
+pub fn seen() {
     SEEN.store(now(), Relaxed);
 }
 

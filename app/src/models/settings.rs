@@ -1715,6 +1715,7 @@ pub fn sync(
     ui.set_settings_discord_rpc_enabled(settings.discord_rpc_enabled);
     ui.set_settings_hide_spoilers(settings.hide_spoilers);
     ui.set_settings_gamepad_support(settings.gamepad_support);
+    crate::gamepad::switch(ui, settings.gamepad_support);
     ui.set_settings_play_in_background(settings.play_in_background);
     ui.set_settings_subtitles_auto_select(settings.subtitles_auto_select);
     ui.set_settings_subtitles_font(match settings.subtitles_font.as_str() {

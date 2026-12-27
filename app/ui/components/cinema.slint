@@ -4,7 +4,7 @@ import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { MediaCardItem } from "media_card.slint";
 import { Menus } from "menu_state.slint";
-import { Motion, Shown, Lift, Behind, Extras } from "motion.slint";
+import { Motion, Shown, Lift, Behind, Extras, Pad } from "motion.slint";
 
 export struct FeaturedItem {
     id: string,
@@ -243,6 +243,8 @@ export component Portrait inherits Rectangle {
 }
 
 export component TvSidebar inherits Rectangle {
+    init => { Pad.side = self.width; }
+    changed width => { Pad.side = self.width; }
     in property <length> unit: Theme.root-font-size;
     in property <int> active-tab;
     in property <string> username;
@@ -647,7 +649,7 @@ export component TvStrip inherits TouchArea {
     scroll-event(e) => {
         // Up and down belong to the page.
         if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
-        root.to = clamp(root.now - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, root.most);
+        root.to = clamp(root.now - (e.delta-x == 0px ? e.delta-y : e.delta-x) * (Pad.on ? 1 : 2), 0px, root.most);
         return accept;
     }
     strip := Flickable {
@@ -662,14 +664,14 @@ export component TvStrip inherits TouchArea {
         x: 12 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
         background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-        visible: root.now > 0px && root.has-hover;
+        visible: root.now > 0px && root.has-hover && !Pad.on;
         clicked => { root.to = max(0px, root.now - root.step); }
     }
     RoundButton {
         x: parent.width - 48 * u; y: root.card-width * 9 / 32 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
         icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
         background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-        visible: root.now < root.most - 1px && root.has-hover;
+        visible: root.now < root.most - 1px && root.has-hover && !Pad.on;
         clicked => { root.to = min(root.most, root.now + root.step); }
     }
 }
@@ -1003,6 +1005,8 @@ export component TvRow inherits Rectangle {
         if (root.more) : VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
     }
     if (root.more) : head := TouchArea {
+        // (The controller goes from row to row.)
+        enabled: !Pad.on;
         private property <bool> was-held;
         x: root.edge; y: 0; width: heading.preferred-width; height: 26 * u; mouse-cursor: pointer;
         clicked => { if (!self.was-held) { root.see-all(); } }
@@ -1034,7 +1038,7 @@ export component TvRow inherits Rectangle {
         mouse-cursor: default;
         scroll-event(e) => {
             if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
-            root.to = clamp(root.now - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2, 0px, root.most);
+            root.to = clamp(root.now - (e.delta-x == 0px ? e.delta-y : e.delta-x) * (Pad.on ? 1 : 2), 0px, root.most);
             Motion.moved();
             return accept;
         }
@@ -1077,14 +1081,14 @@ export component TvRow inherits Rectangle {
             x: root.lead + 12 * u; y: root.air + root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
             background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-            visible: root.now > 0px && over.has-hover;
+            visible: root.now > 0px && over.has-hover && !Pad.on;
             clicked => { root.to = max(0px, root.now - root.step); }
         }
         right := RoundButton {
             x: parent.width - 48 * u; y: root.air + root.card-h / 2 - 18 * u; width: 36 * u; height: 36 * u; u: root.u; icon-size: 20 * u;
             icon: @image-url("../assets/images/icons/tv/chevron-right.svg");
             background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
-            visible: root.now < root.most - 1px && over.has-hover;
+            visible: root.now < root.most - 1px && over.has-hover && !Pad.on;
             clicked => { root.to = min(root.most, root.now + root.step); }
         }
     }

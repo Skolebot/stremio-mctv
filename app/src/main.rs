@@ -106,6 +106,7 @@ mod navigation;
 mod next_source;
 mod film_link;
 mod film_parts;
+mod gamepad;
 mod offline;
 mod live_kept;
 mod subtitle_match;
@@ -239,6 +240,7 @@ async fn run_app(
     ui.set_loading(true);
     let os_media_session = Arc::new(media_session::MediaSession::for_window(&ui));
     shortcuts::install_platform_shortcuts(&ui, os_media_session.clone());
+    gamepad::setup(&ui);
 
     // Request the native window before scheduling any optional shell service or
     // application-engine work. The event loop below owns first-paint priority.
