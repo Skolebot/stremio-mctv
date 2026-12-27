@@ -443,6 +443,25 @@ pub async fn save_rows(runtime: &App, weights: Value) -> Result<(), String> {
     ask::<Value>("premiumPrefs/saveCatalogWeights", json!({"type": "SaveCatalogWeights", "authKey": key, "catalogWeights": weights})).await.map(drop).map_err(Trouble::words)
 }
 
+/// Everybody on the account that is signed in, and the main one's key. (Nothing before that's known.)
+pub fn main_account(runtime: &App) -> Option<(std::collections::BTreeSet<String>, String)> {
+    let (here, own_key) = signed_in(runtime)?;
+    let state = state();
+    let account = state.account.as_ref()?;
+    let key = state.main_key.clone().or_else(|| (here == account.main).then_some(own_key))?;
+    Some((account.profiles.iter().map(|person| person.id.clone()).chain([account.main.clone()]).collect(), key))
+}
+
+/// The title of one entry in an account's library.
+pub async fn library_entry(key: &str, id: &str) -> Result<Option<String>, String> {
+    let found: Vec<Value> = ask("datastoreGet", json!({"authKey": key, "collection": "libraryItem", "ids": [id], "all": false})).await.map_err(Trouble::words)?;
+    Ok(found.iter().find(|entry| entry["_id"] == id).and_then(|entry| entry["name"].as_str()).map(str::to_owned))
+}
+
+pub async fn save_library_entry(key: &str, entry: &stremio_core::types::library::LibraryItem) -> Result<(), String> {
+    ask::<Value>("datastorePut", json!({"authKey": key, "collection": "libraryItem", "changes": [entry]})).await.map(drop).map_err(Trouble::words)
+}
+
 async fn keep_account(account: &Account) {
     if let (Ok(local), Ok(text)) = (profiles::active_profile_id().await, serde_json::to_string(account))
         && let Err(error) = profiles::set_setting(&local, LIST, &text).await
@@ -463,6 +482,7 @@ async fn refresh(ui: &slint::Weak<MainWindow>, runtime: &App) -> Result<(), Trou
     state().account = Some(account.clone());
     keep_account(&account).await;
     show(ui, runtime);
+    tokio::spawn(crate::friends::share());
     fetch_pictures(ui.clone(), runtime.clone(), false);
     Ok(())
 }

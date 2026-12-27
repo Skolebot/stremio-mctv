@@ -95,7 +95,7 @@ export component FriendsSettings inherits VerticalLayout {
     SettingsOption {
         unit: root.unit;
         label: @tr("Show on Home");
-        description: @tr("What your friends liked and you haven’t seen. The other profiles on this account are friends too, once they have linked theirs.");
+        description: @tr("What your friends liked and you haven’t seen. The other profiles on this account are friends too, once they have linked theirs, on any PC.");
         ToggleSwitch { unit: root.unit; checked: Friends.shown; toggled => { Friends.show(self.on); } }
     }
 }

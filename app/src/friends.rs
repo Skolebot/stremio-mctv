@@ -1,6 +1,9 @@
 //! Friends: what they thought of films, on Home and on a title's page. Each profile says who it is on
 //! Trakt and Letterboxd; whom it follows on Trakt is known from there, on Letterboxd one says it
 //! here. The other profiles of the account are friends too. (`friend_ratings.rs` does the asking.)
+//!
+//! Who is who goes along to other PCs with the main Stremio account: as one entry in its library that is
+//! marked as removed, so that no app shows it, with the names in its title. Ratings aren't in it.
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -12,7 +15,7 @@ use chrono::{DateTime, Utc};
 use core_env::DesktopEnv;
 use serde::{Deserialize, Serialize};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use stremio_core::runtime::Runtime;
+use stremio_core::{runtime::Runtime, types::library::LibraryItem};
 
 use crate::{
     AppModel, FriendRating, Friends, MainWindow, MediaCardItem,
@@ -44,6 +47,30 @@ struct Links {
     follows: Vec<String>,
     /// Not on Home.
     away: bool,
+    /// When this was said, in milliseconds: of two PCs the later one is right. (So what's taken away stays here, empty.)
+    at: i64,
+}
+
+impl Links {
+    fn anybody(&self) -> bool {
+        !(self.trakt.is_empty() && self.letterboxd.is_empty() && self.follows.is_empty())
+    }
+    /// A change, later than what was there even if this PC's clock is behind.
+    fn touch(&mut self) {
+        self.at = Utc::now().timestamp_millis().max(self.at + 1);
+    }
+}
+
+/// Takes over what is newer. Says whether something was.
+fn merge(here: &mut BTreeMap<String, Links>, there: &BTreeMap<String, Links>) -> bool {
+    let mut new = false;
+    for (who, links) in there {
+        if here.get(who).is_none_or(|old| old.at < links.at) {
+            here.insert(who.clone(), links.clone());
+            new = true;
+        }
+    }
+    new
 }
 
 /// What was heard last.
@@ -117,6 +144,7 @@ pub async fn load(who: &str) {
     }
     draw();
     look(false);
+    tokio::spawn(share());
 }
 
 /// Everything that shows friends, again.
@@ -143,7 +171,7 @@ pub fn look(now: bool) {
     }
     state.turn += 1;
     let (who, links, before, turn) = (state.who.clone(), state.links.clone(), state.heard.clone(), state.turn);
-    let nobody = links.is_empty();
+    let nobody = !links.values().any(Links::anybody);
     if nobody {
         state.heard = Heard { at: Some(Utc::now()), ..Heard::default() };
     }
@@ -383,11 +411,72 @@ fn settings(ui: &MainWindow) {
 fn change(who: &str, with: impl FnOnce(&mut Links)) {
     let links = {
         let mut state = state();
-        with(state.links.entry(who.to_owned()).or_default());
-        state.links.retain(|_, links| *links != Links::default());
+        let own = state.links.entry(who.to_owned()).or_default();
+        with(own);
+        own.touch();
         state.links.clone()
     };
-    tokio::spawn(async move { keep(LINKS, &links).await });
+    tokio::spawn(async move {
+        keep(LINKS, &links).await;
+        share().await;
+    });
+}
+
+const SHARED: &str = "stremio-tv-friends";
+
+/// The entry in the account's library. Made by Stremio's own rules: one that breaks them would break the library.
+fn entry(links: &BTreeMap<String, Links>) -> Option<LibraryItem> {
+    Some(LibraryItem {
+        id: SHARED.to_owned(),
+        name: serde_json::to_string(links).ok()?,
+        r#type: "other".to_owned(),
+        poster: None,
+        poster_shape: Default::default(),
+        removed: true,
+        temp: false,
+        ctime: Some(Utc::now()),
+        mtime: Utc::now(),
+        state: Default::default(),
+        behavior_hints: Default::default(),
+    })
+}
+
+/// Brings this PC and the account to the same, both ways.
+pub async fn share() {
+    // One after the other: the second then sees what the first has changed.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    let Some((_, runtime)) = HOME.get() else { return };
+    let Some((account, key)) = crate::stremio_profiles::main_account(runtime) else { return };
+    let there = match crate::stremio_profiles::library_entry(&key, SHARED).await {
+        Ok(entry) => entry,
+        Err(why) => return tracing::info!(%why, "the account doesn't say who the friends are"),
+    };
+    let there: BTreeMap<String, Links> = there.and_then(|name| serde_json::from_str(&name).ok()).unwrap_or_default();
+    // (Signed in as somebody else meanwhile? Then it's none of their business.)
+    if crate::stremio_profiles::main_account(runtime).is_none_or(|(now, _)| now != account) {
+        return;
+    }
+    let (links, ours, new) = {
+        let mut state = state();
+        let new = merge(&mut state.links, &there);
+        // Only who is on this account: this PC may know others.
+        let ours: BTreeMap<String, Links> = state.links.iter().filter(|(who, links)| account.contains(*who) && links.at > 0).map(|(who, links)| (who.clone(), links.clone())).collect();
+        (state.links.clone(), ours, new)
+    };
+    if new {
+        keep(LINKS, &links).await;
+        draw();
+        look(false);
+    }
+    let mut all = there.clone();
+    if merge(&mut all, &ours)
+        && let Some(entry) = entry(&all)
+        && let Err(why) = crate::stremio_profiles::save_library_entry(&key, &entry).await
+    {
+        return tracing::info!(%why, "the account couldn't be told who the friends are");
+    }
+    tracing::info!(profiles = all.len(), new, "who is who is the same on every PC");
 }
 
 /// Where somebody is a member.
@@ -462,6 +551,7 @@ pub fn setup(ui: &MainWindow, runtime: &App) {
         clock.tick().await;
         loop {
             clock.tick().await;
+            share().await;
             look(false);
         }
     });
@@ -495,4 +585,33 @@ fn be(place: Place, typed: &str) {
             Err(words) => note(place, words),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn links(letterboxd: &str, at: i64) -> Links {
+        Links { letterboxd: letterboxd.to_owned(), at, ..Links::default() }
+    }
+
+    #[test]
+    fn the_later_word_counts_whichever_pc_it_was_said_on() {
+        let mut here = BTreeMap::from([("a".to_owned(), links("anna", 5)), ("b".to_owned(), links("ben", 5))]);
+        let there = BTreeMap::from([("a".to_owned(), links("", 9)), ("b".to_owned(), links("old", 2)), ("c".to_owned(), links("cleo", 1))]);
+        assert!(merge(&mut here, &there));
+        assert_eq!(here["a"], links("", 9));
+        assert_eq!(here["b"], links("ben", 5));
+        assert_eq!(here["c"], links("cleo", 1));
+        assert!(!merge(&mut here, &there));
+    }
+
+    #[test]
+    fn the_accounts_entry_is_one_no_app_shows() {
+        let all = BTreeMap::from([("a".to_owned(), links("anna", 5))]);
+        let entry = entry(&all).unwrap();
+        let back: LibraryItem = serde_json::from_value(serde_json::to_value(&entry).unwrap()).unwrap();
+        assert!(back.removed && !back.temp && !back.is_in_continue_watching() && !back.should_pull_notifications());
+        assert_eq!(serde_json::from_str::<BTreeMap<String, Links>>(&back.name).unwrap(), all);
+    }
 }
