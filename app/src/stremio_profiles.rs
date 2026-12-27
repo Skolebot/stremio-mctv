@@ -447,7 +447,8 @@ pub async fn start(ui: &MainWindow, runtime: &App) {
     let main_key = load_main_key(&local).await;
     let here = signed_in(runtime);
     crate::home_rows::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
-    let gate = here.as_ref().zip(kept.as_ref()).is_some_and(|((id, _), account)| account.several() && account.person(id).is_some());
+    let still_open = crate::pin_timer::still_open().await;
+    let gate = !still_open && here.as_ref().zip(kept.as_ref()).is_some_and(|((id, _), account)| account.several() && account.person(id).is_some());
     {
         let mut state = state();
         state.main_key = main_key;
@@ -676,6 +677,21 @@ fn main_session(runtime: &App) -> Result<(String, Account), String> {
 }
 
 pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, leave: Arc<dyn Fn(&MainWindow) + Send + Sync>) {
+    crate::pin_timer::setup(ui, {
+        let (runtime, leave) = (runtime.clone(), leave.clone());
+        move |ui| {
+            // Only a profile that has a PIN can ask for it.
+            let here = signed_in(&runtime).map(|(id, _)| id).unwrap_or_default();
+            let locks = state().account.as_ref().is_some_and(|account| account.several() && account.person(&here).is_some_and(|person| person.has_pin));
+            if locks {
+                state().gate = true;
+                leave(ui);
+                ui.set_stremio_picker_gate(true);
+                ui.set_show_stremio_picker(true);
+            }
+            locks
+        }
+    });
     ui.on_stremio_profile_chosen({
         let (ui, runtime, navigation) = (ui.as_weak(), runtime.clone(), navigation.clone());
         move |id, pin| {
@@ -691,6 +707,7 @@ pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, 
                 if let Ok(another) = &result {
                     tracing::info!(another, "a Stremio profile was opened");
                     state().gate = false;
+                    crate::pin_timer::restart(false);
                     if *another {
                         crate::home_rows::load(&id).await;
                         refresh_rows(ui.clone(), runtime.clone());

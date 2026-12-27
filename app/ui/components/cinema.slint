@@ -267,6 +267,16 @@ export component TvSidebar inherits Rectangle {
     callback tab-double-clicked(int);
     callback search-edited(string);
     callback search-accepted(string);
+    // What drops down under the field: whether it's wanted, how many lines, and the marked one.
+    out property <bool> ideas-out: field.has-focus && !root.ideas-shut;
+    out property <length> field-x: 10 * u;
+    out property <length> field-y: 16 * u + root.down;
+    in property <int> ideas;
+    in-out property <int> marked: -1;
+    private property <bool> ideas-shut;
+    callback ideas-wanted(string);
+    callback idea-picked(int);
+    public function leave-field() { root.ideas-shut = true; root.marked = -1; field.clear-focus(); }
     callback profile-clicked;
     callback zoom-window;
     callback drag-window;
@@ -334,11 +344,30 @@ export component TvSidebar inherits Rectangle {
             single-line: true;
             vertical-alignment: center;
             selection-background-color: Tv.accent.with-alpha(0.6);
-            changed has-focus => { if (self.has-focus && root.active-tab != 6) { root.change-tab(6); } }
-            edited => { root.search-edited(root.query); }
-            accepted => { root.search-accepted(root.query); }
+            changed has-focus => {
+                if (!self.has-focus) { return; }
+                root.ideas-shut = false;
+                root.marked = -1;
+                if (root.active-tab != 6) { root.change-tab(6); }
+                root.ideas-wanted(root.query);
+            }
+            edited => {
+                root.ideas-shut = false;
+                root.marked = -1;
+                root.search-edited(root.query);
+                root.ideas-wanted(root.query);
+            }
+            accepted => {
+                root.ideas-shut = true;
+                if (root.marked >= 0) { root.idea-picked(root.marked); } else { root.search-accepted(root.query); }
+                root.marked = -1;
+            }
             // As in a Mac's: the first Escape empties it, the second leaves it.
             key-pressed(e) => {
+                if (root.ideas-out && root.ideas > 0) {
+                    if (e.text == Key.DownArrow) { root.marked = min(root.marked + 1, root.ideas - 1); return accept; }
+                    if (e.text == Key.UpArrow) { root.marked = max(root.marked - 1, -1); return accept; }
+                }
                 if (e.text != Key.Escape) { return reject; }
                 if (root.query != "") {
                     root.query = "";
@@ -358,7 +387,7 @@ export component TvSidebar inherits Rectangle {
             transform-scale: wipe.pressed ? 0.85 : 1;
             animate transform-scale { duration: 220ms; easing: Motion.spring; }
             Image { width: 9 * u; height: 9 * u; source: @image-url("../assets/images/icons/close.svg"); colorize: #1e1e1e; }
-            wipe := TouchArea { clicked => { root.query = ""; root.search-edited(""); field.focus(); } }
+            wipe := TouchArea { clicked => { root.query = ""; root.search-edited(""); field.focus(); root.ideas-wanted(""); } }
         }
     }
 
@@ -495,6 +524,8 @@ export component TvSidebar inherits Rectangle {
         gear := TouchArea { clicked => { root.change-tab(4); } double-clicked => { root.tab-double-clicked(4); } }
     }
     in property <string> initial: "";
+
+    @children
 }
 
 export component RoundButton inherits ButtonSurface {

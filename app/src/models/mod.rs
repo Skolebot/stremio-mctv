@@ -5,6 +5,7 @@ pub mod calendar;
 pub mod details;
 pub mod discover;
 pub mod events;
+pub mod ideas;
 pub mod library;
 pub mod live;
 pub mod onboarding;
@@ -729,6 +730,9 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
                 updated += patch_calendar_items(&cell.items, &pictures.cards);
             }
         }
+    }
+    if !pictures.cards.is_empty() {
+        updated += ideas::patch(ui, &pictures.cards);
     }
     if !(pictures.wide.is_empty() && pictures.icons.is_empty()) {
         updated += live::patch(ui, &pictures.wide, &pictures.icons);

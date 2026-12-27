@@ -343,6 +343,14 @@ export component SettingsPage inherits Page {
     in property <[StremioProfile]> stremio-profiles: [];
     in property <bool> stremio-profiles-editable;
     in property <bool> stremio-profiles-switchable;
+    in property <[string]> pin-waits;
+    in property <string> pin-wait;
+    callback pin-wait-chosen(string);
+    private property <bool> pin-wait-open;
+    in property <string> subtitles-second;
+    in property <[string]> subtitles-second-options;
+    callback change-subtitles-second(string);
+    private property <bool> subtitles-second-open;
     in property <bool> stremio-profiles-room;
     callback choose-stremio-profile(bool);
     in-out property <[ProfileItem]> local-profiles: [];
@@ -705,6 +713,21 @@ export component SettingsPage inherits Page {
                             if (root.stremio-profiles-editable) : PillButton { width: 8 * root.unit; unit: root.unit; label: root.stremio-profiles.length == 0 ? @tr("Add") : @tr("Edit"); outlined: true; clicked => { root.choose-stremio-profile(true); } }
                         }
                     }
+                    if (root.stremio-profiles-switchable) : SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Ask for the PIN");
+                        description: @tr("How long this PC stays open without anybody there.");
+                        SelectField {
+                            width: 16 * root.unit;
+                            unit: root.unit;
+                            field-width: 16 * root.unit;
+                            value: root.pin-wait;
+                            options: root.pin-waits;
+                            open: root.pin-wait-open;
+                            toggle => { root.pin-wait-open = !root.pin-wait-open; }
+                            selected(value) => { root.pin-wait-open = false; root.pin-wait-chosen(value); }
+                        }
+                    }
                     // Without profiles at Stremio there are those of this PC.
                     if (root.stremio-profiles.length < 2 || root.local-profiles.length > 1) : ProfileManager {
                         width: 100%;
@@ -812,6 +835,21 @@ export component SettingsPage inherits Page {
                                 root.subtitles-language = value;
                                 root.change-subtitles-language(value);
                             }
+                        }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Second subtitle language");
+                        description: @tr("For when there are none in the first.");
+                        SelectField {
+                            width: 16 * root.unit;
+                            unit: root.unit;
+                            field-width: 16 * root.unit;
+                            value: root.subtitles-second;
+                            options: root.subtitles-second-options;
+                            open: root.subtitles-second-open;
+                            toggle => { root.subtitles-second-open = !root.subtitles-second-open; }
+                            selected(value) => { root.subtitles-second-open = false; root.change-subtitles-second(value); }
                         }
                     }
                     SettingsOption {

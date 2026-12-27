@@ -1469,6 +1469,7 @@ impl NativePlaybackBridge {
         ui.set_player_title(title.into());
         ui.set_player_heading(title.into());
         ui.set_player_line("".into());
+        crate::models::live::playing(ui, None);
         ui.set_player_of_title(false);
         ui.set_player_poster_image(slint::Image::default());
         ui.set_player_stream_name("Local media".into());
@@ -4283,6 +4284,17 @@ fn dispatch_state_to_core(
     }
 }
 
+/// The time of day, and when this is over at this speed.
+pub(crate) fn say_times(ui: &MainWindow, left: f64, speed: f64) {
+    let now = chrono::Local::now();
+    ui.set_player_clock(now.format("%H:%M").to_string().into());
+    let ends = (left.is_finite() && left > 0.0 && left < 86_400.0)
+        .then(|| now + chrono::Duration::seconds((left / speed.max(0.1)) as i64))
+        .map(|end| end.format("%H:%M").to_string())
+        .unwrap_or_default();
+    ui.set_player_ends(ends.into());
+}
+
 fn expand_language_code(code: &str) -> String {
     let code_lower = code.to_lowercase();
     match code_lower.as_str() {
@@ -4368,7 +4380,12 @@ fn restore_stream_state(
             && sub_lang != "none"
             && !sub_lang.is_empty()
         {
-            let slang_expanded = expand_language_code(sub_lang);
+            let mut slang_expanded = expand_language_code(sub_lang);
+            // (The second one is for when there are none in the first.)
+            if let Some(second) = settings.secondary_subtitles_language.as_deref().filter(|second| *second != "none" && !second.is_empty()) {
+                slang_expanded.push(',');
+                slang_expanded.push_str(&expand_language_code(second));
+            }
             log_command(controller.send(PlaybackCommand::SetSubtitleLanguage(slang_expanded)));
         }
     }
@@ -4566,6 +4583,7 @@ fn apply_state_to_ui(
     let elapsed_second = state.time.round().max(0.0) as u64;
     if previous.is_none_or(|previous| previous.time.round().max(0.0) as u64 != elapsed_second) {
         ui.set_player_elapsed_time_str(format_time(state.time).into());
+        say_times(ui, state.duration - state.time, state.speed);
     }
     let duration_second = state.duration.round().max(0.0) as u64;
     if previous.is_none_or(|previous| previous.duration.round().max(0.0) as u64 != duration_second)

@@ -66,6 +66,7 @@ mod paths;
 mod performance;
 mod playback;
 mod player_features;
+mod pin_timer;
 mod position;
 #[cfg(feature = "plugins")]
 mod plugins;

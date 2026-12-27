@@ -624,6 +624,11 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
     CLOCK.with_borrow(|timer| {
         timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(30), move || {
             if let Some(ui) = weak.upgrade()
+                && ui.get_show_player()
+            {
+                programme(&ui);
+            }
+            if let Some(ui) = weak.upgrade()
                 && ui.get_active_tab() == PAGE
                 && !ui.global::<crate::Shown>().get_away()
             {
@@ -631,6 +636,32 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
             }
         });
     });
+}
+
+/// The channel that is being watched, if it is one.
+static ON: Mutex<Option<String>> = Mutex::new(None);
+
+/// Something else plays now: a channel, or not.
+pub fn playing(ui: &MainWindow, channel: Option<&str>) {
+    *ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = channel.map(str::to_owned);
+    ui.set_player_live(channel.is_some());
+    programme(ui);
+}
+
+/// What the channel shows at this moment, where the player says what is on.
+fn programme(ui: &MainWindow) {
+    let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let Some(on) = on else { return };
+    let now = Utc::now();
+    let show = state().channels.iter().find(|channel| channel.id == on).and_then(|channel| channel.shows.iter().find(|show| show.from <= now && show.to > now)).cloned();
+    let (title, from, to, part) = show.map_or_else(Default::default, |show| {
+        let part = (now - show.from).num_seconds() as f32 / (show.to - show.from).num_seconds().max(1) as f32;
+        (show.title, clock(show.from), clock(show.to), part)
+    });
+    ui.set_player_line(title.into());
+    ui.set_player_live_from(from.into());
+    ui.set_player_live_to(to.into());
+    ui.set_player_live_part(part);
 }
 
 /// Pictures that have come.

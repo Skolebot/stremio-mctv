@@ -351,6 +351,13 @@ export component PlayerPage inherits Rectangle {
     // The show's or the movie's name, and "S1, E3 · Low Water".
     in property <string> heading: "";
     in property <string> line: "";
+    in property <string> clock-now;
+    in property <string> ends;
+    // Live television: its programme's times stand where the film's would.
+    in property <bool> live;
+    in property <string> live-from;
+    in property <string> live-to;
+    in property <float> live-part;
     // Which source is on; whether the list is this episode's; and whether there is one at all.
     in property <string> source-id;
     in property <bool> sources-fit: true;
@@ -1150,7 +1157,7 @@ export component PlayerPage inherits Rectangle {
             y: (108 * Tv.p);
             width: (62 * Tv.p);
             height: (24 * Tv.p);
-            text: scrub.holding ? root.clock(scrub.shown * root.duration-seconds) : elapsed-time-str;
+            text: root.live ? root.live-from : scrub.holding ? root.clock(scrub.shown * root.duration-seconds) : elapsed-time-str;
             color: scrub.holding ? white : #ffffffb3;
             font-size: (12.5 * Tv.p);
             font-weight: 600;
@@ -1158,7 +1165,19 @@ export component PlayerPage inherits Rectangle {
             vertical-alignment: center;
         }
 
+        if (root.live) : Rectangle {
+            x: (100 * Tv.p);
+            y: (117 * Tv.p);
+            width: max((40 * Tv.p), parent.width - (200 * Tv.p));
+            height: 6 * Tv.p;
+            border-radius: 3 * Tv.p;
+            background: #ffffff47;
+            clip: true;
+            Rectangle { x: 0; width: parent.width * (root.live-to == "" ? 1 : clamp(root.live-part, 0, 1)); background: white; }
+        }
+
         scrub := Scrubber {
+            visible: !root.live;
             x: (100 * Tv.p);
             y: (106 * Tv.p);
             width: max((40 * Tv.p), parent.width - (200 * Tv.p));
@@ -1264,12 +1283,34 @@ export component PlayerPage inherits Rectangle {
             y: (108 * Tv.p);
             width: (62 * Tv.p);
             height: (24 * Tv.p);
-            text: scrub.holding ? "-" + root.clock((1 - scrub.shown) * root.duration-seconds) : root.duration-seconds > 0 ? root.left-time() : total-time-str;
+            text: root.live ? root.live-to : scrub.holding ? "-" + root.clock((1 - scrub.shown) * root.duration-seconds) : root.duration-seconds > 0 ? root.left-time() : total-time-str;
             color: #ffffffb3;
             font-size: (12.5 * Tv.p);
             font-weight: 600;
             horizontal-alignment: right;
             vertical-alignment: center;
+        }
+
+        Text {
+            x: parent.width - self.width - (40 * Tv.p);
+            y: (132 * Tv.p);
+            height: (18 * Tv.p);
+            text: root.live || root.ends == "" ? root.clock-now : root.clock-now + "  ·  " + @tr("Ends at {}", root.ends);
+            color: #ffffff80;
+            font-family: Tv.text-font;
+            font-size: (12 * Tv.p);
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+
+        if (root.live) : Rectangle {
+            x: (40 * Tv.p) + name-of.preferred-width + (12 * Tv.p);
+            y: (76 * Tv.p);
+            width: (42 * Tv.p);
+            height: (19 * Tv.p);
+            border-radius: (6 * Tv.p);
+            background: #ff3b30;
+            Text { text: @tr("LIVE"); color: white; font-family: Tv.text-font; font-size: (10.5 * Tv.p); font-weight: 700; letter-spacing: 0.5 * Tv.p; }
         }
 
         if (root.line != "") : Text {
@@ -1286,7 +1327,7 @@ export component PlayerPage inherits Rectangle {
             overflow: elide;
         }
 
-        Text {
+        name-of := Text {
             x: (40 * Tv.p);
             y: (68 * Tv.p);
             width: max((80 * Tv.p), parent.width - (460 * Tv.p));

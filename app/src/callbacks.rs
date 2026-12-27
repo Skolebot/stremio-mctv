@@ -113,6 +113,7 @@ pub fn setup_ui_callbacks(
     models::discover::setup(ui, runtime, &navigation);
     models::events::setup(ui, runtime);
     crate::home_rows::setup(ui, runtime);
+    models::ideas::setup(ui, runtime, &navigation);
     models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);
     models::search::setup(ui, runtime, &navigation);
@@ -278,6 +279,8 @@ pub fn setup_ui_callbacks(
                             .unwrap_or_default();
                         ui.set_player_heading(detail_title.as_str().into());
                         ui.set_player_line(line.into());
+                        let channel = selected.stream_request.as_ref().filter(|request| request.path.r#type == "tv").map(|request| request.path.id.as_str());
+                        models::live::playing(&ui, channel);
                         ui.set_player_of_title(true);
                         ui.set_player_stream_name(stream_name.into());
                         ui.set_player_source_id(selection_id.clone());

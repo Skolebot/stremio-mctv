@@ -38,6 +38,7 @@ import { ProfileManager } from "components/profile_manager.slint";
 import { StremioProfiles, StremioProfile } from "components/stremio_profiles.slint";
 import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
+import { SearchIdeas, SearchIdea } from "components/search_ideas.slint";
 import { HomeRows, HomeRow } from "components/home_rows.slint";
 import { LivePage, LiveCard, LiveShow, LiveChannel } from "pages/live.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
@@ -93,7 +94,7 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -471,6 +472,22 @@ export component MainWindow inherits Window {
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
+    in-out property <[SearchIdea]> search-ideas: [];
+    callback search-ideas-wanted(string);
+    callback search-idea-picked(int);
+    in property <[string]> pin-waits: [];
+    in-out property <string> pin-wait;
+    callback pin-wait-chosen(string);
+    // What the clock says, and when what is on is over; for live television its programme instead.
+    in property <string> player-clock;
+    in property <string> player-ends;
+    in-out property <bool> player-live;
+    in property <string> player-live-from;
+    in property <string> player-live-to;
+    in property <float> player-live-part;
+    in-out property <string> settings-subtitles-second: "None";
+    in property <[string]> settings-subtitles-second-options: [];
+    callback settings-change-subtitles-second(string);
     in-out property <[HomeRow]> home-rows: [];
     in-out property <bool> home-rows-open;
     callback home-rows-wanted();
@@ -1481,11 +1498,23 @@ export component MainWindow inherits Window {
                         }
                         root.tab-changed(tab);
                     }
+                    ideas: root.search-ideas.length;
+                    ideas-wanted(value) => { root.search-ideas-wanted(value); }
+                    idea-picked(line) => { root.search-idea-picked(line); }
                     search-edited(value) => { global-search-edited(value); }
                     search-accepted(value) => { global-search-submitted(value); }
                     profile-clicked => { root.profile-menu-open = !root.profile-menu-open; }
                     zoom-window => { root.window-zoom(); }
                     drag-window => { root.window-drag(); }
+
+                    if (side.ideas-out && root.search-ideas.length > 0 && root.effective-active-tab == 6) : SearchIdeas {
+                        x: side.field-x;
+                        y: side.field-y + 36 * self.u;
+                        u: root.ui-unit / 14;
+                        ideas: root.search-ideas;
+                        marked <=> side.marked;
+                        picked(line) => { root.search-idea-picked(line); side.leave-field(); app-shortcuts.focus(); }
+                    }
                 }
 
                 // Inner content area
@@ -1867,6 +1896,12 @@ export component MainWindow inherits Window {
 
                         stremio-profiles: root.stremio-profiles;
                         stremio-profiles-editable: root.stremio-profiles-editable;
+                        pin-waits: root.pin-waits;
+                        pin-wait: root.pin-wait;
+                        pin-wait-chosen(value) => { root.pin-wait-chosen(value); }
+                        subtitles-second: root.settings-subtitles-second;
+                        subtitles-second-options: root.settings-subtitles-second-options;
+                        change-subtitles-second(value) => { root.settings-change-subtitles-second(value); }
                         stremio-profiles-switchable: root.stremio-profiles-switchable;
                         stremio-profiles-room: root.stremio-profiles-room;
                         choose-stremio-profile(editing) => { root.choose-stremio-profile(editing); }
@@ -2294,6 +2329,12 @@ export component MainWindow inherits Window {
             
             item-title: player-title;
             heading: root.player-heading;
+            clock-now: root.player-clock;
+            ends: root.player-ends;
+            live: root.player-live;
+            live-from: root.player-live-from;
+            live-to: root.player-live-to;
+            live-part: root.player-live-part;
             line: root.player-line;
             source-id: root.player-source-of == root.player-active-video-id ? root.player-source-id : "";
             has-sources: root.player-of-title;
