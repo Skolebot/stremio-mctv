@@ -4,7 +4,7 @@
 
 **Stremio on Windows, made to look and feel like the TV app on a Mac.**
 
-[Download](#download) · [What's in it](#whats-in-it) · [Questions](#questions) · [Build it yourself](#build-it-yourself)
+[Download](#download) · [What's in it](#whats-in-it) · [NVIDIA Shield](#nvidia-shield) · [Questions](#questions) · [Build it yourself](#build-it-yourself)
 
 <img src=".github/pictures/home.webp" width="900" alt="The Home page: a large banner, a glass sidebar and Continue Watching">
 
@@ -54,6 +54,14 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 2. Run it. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
 **You need** Windows 11, a processor with AVX2 (most from 2013 or later) and a graphics card with OpenGL 3.3.
+
+## NVIDIA Shield
+
+<a href="https://github.com/Skolebot/stremio-mctv/releases/download/shield-v0.3.0/Stremio-TV-Shield-video.mp4"><img src=".github/pictures/shield.webp" width="900" alt="Who's Watching? on the television, with a picture of glass for each profile"></a>
+
+The same look for the television, made for the remote: glass, profiles with PINs, cards that lean where you go, and Android's own player for the films. **[Watch the video](https://github.com/Skolebot/stremio-mctv/releases/download/shield-v0.3.0/Stremio-TV-Shield-video.mp4)**, or **[download it](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v0.3.0)** and see how to install it.
+
+It's an early version for Android 9 or newer, tried on an emulator and not yet on a real Shield. The code is on the [`shield`](https://github.com/Skolebot/stremio-mctv/tree/shield) branch.
 
 ## Questions
 
