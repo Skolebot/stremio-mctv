@@ -2,7 +2,8 @@
 
 use zeno::{Cap, Format, Join, Mask, Stroke, Transform};
 
-const FULL: [(&str, &str); 8] = [
+const FULL: [(&str, &str); 9] = [
+    ("lock", "M12 3a4.600 4.600 0 0 0-4.600 4.600V10H7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-.4V7.600A4.600 4.600 0 0 0 12 3z M12 5a2.600 2.600 0 0 0-2.600 2.600V10h5.200V7.600A2.600 2.600 0 0 0 12 5z"),
     ("cog", "M9.97 4.68L10.33 2.24L13.67 2.24L14.03 4.68L15.75 5.39L17.72 3.92L20.08 6.28L18.61 8.25L19.32 9.97L21.76 10.33L21.76 13.67L19.32 14.03L18.61 15.75L20.08 17.72L17.72 20.08L15.75 18.61L14.03 19.32L13.67 21.76L10.33 21.76L9.97 19.32L8.25 18.61L6.28 20.08L3.92 17.72L5.39 15.75L4.68 14.03L2.24 13.67L2.24 10.33L4.68 9.97L5.39 8.25L3.92 6.28L6.28 3.92L8.25 5.39z M12 8.6a3.400 3.400 0 1 0 0 6.800a3.400 3.400 0 1 0 0-6.800z"),
     ("play", "M8 5.2v13.6c0 .9 1 1.4 1.7 .9l10-6.800c.7-.4 .7-1.400 0-1.800l-10-6.800C9 3.800 8 4.300 8 5.200z"),
     ("pause", "M7 4h3.200v16H7z M13.800 4H17v16h-3.200z"),
@@ -13,7 +14,8 @@ const FULL: [(&str, &str); 8] = [
     ("bolt", "M13.500 2.500L5 13.600c-.3 .4 0 .9 .4 .9H11L10 21.300c-.1 .6 .6 .9 1 .5l8.400-11.200c.3-.4 0-.9-.4-.9h-5.500l1-6.700c.1-.6-.6-.9-1-.5z"),
 ];
 
-const LINES: [(&str, &str); 40] = [
+const LINES: [(&str, &str); 41] = [
+    ("ring", "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18"),
     ("plus", "M12 4.500v15 M4.500 12h15"),
     ("tick", "M5 12.500l4.500 4.500L19 7"),
     ("cross", "M6 6L18 18 M18 6L6 18"),
@@ -62,7 +64,7 @@ pub fn draw(name: &str, px: u32) -> Vec<u8> {
     let scale = Some(Transform::scale(k, k));
     let mut ink = vec![0u8; (px * px) as usize];
     if let Some((_, path)) = FULL.iter().find(|(sign, _)| *sign == name) {
-        Mask::new(*path).format(Format::Alpha).size(px, px).transform(scale).render_into(&mut ink, None);
+        Mask::new(*path).format(Format::Alpha).size(px, px).transform(scale).style(zeno::Fill::EvenOdd).render_into(&mut ink, None);
     } else if let Some((_, path)) = LINES.iter().find(|(sign, _)| *sign == name) {
         let mut stroke = Stroke::new(2.1);
         stroke.cap(Cap::Round).join(Join::Round);

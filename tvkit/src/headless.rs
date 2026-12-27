@@ -1,9 +1,10 @@
-//! Runs an app without a screen, told what to do in lines: `down right`, `wait 1.5`, `shot name`, `hold ok 0.8`, `type words`.
+//! Runs an app without a screen, told what to do in lines: `down right`, `wait 1.5`, `shot name`, `hold ok 0.8`, `type words`,
+//! `film name.mp4` until `cut`: every picture on time, sixty a second, however long each takes here (with ffmpeg).
 
-use crate::{App, Gfx, Press, idle, work};
+use crate::{App, Gfx, Press, idle, run, work};
 use khronos_egl as egl;
 use std::{
-    io::BufRead,
+    io::{BufRead, Write},
     path::Path,
     time::{Duration, Instant},
 };
@@ -29,7 +30,21 @@ pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
     let mut last = Instant::now();
     let mut dirty = true;
     let (mut frames, mut spent) = (0, Duration::ZERO);
+    let camera: std::cell::RefCell<Option<std::process::Child>> = std::cell::RefCell::new(None);
     let mut wait = |app: &mut Box<dyn App>, g: &mut Gfx, seconds: f32| {
+        if let Some(camera) = camera.borrow_mut().as_mut() {
+            for _ in 0..(seconds * 60.).round() as u32 {
+                run::film(Duration::from_nanos(16_666_667));
+                work(&mut **app);
+                g.begin(size, 1. / 60.);
+                app.frame(g);
+                g.end();
+                let (_, _, bytes) = g.shot();
+                camera.stdin.as_mut().expect("a way in").write_all(&bytes).expect("ffmpeg takes it");
+            }
+            last = Instant::now();
+            return (frames, spent);
+        }
         let end = Instant::now() + Duration::from_secs_f32(seconds);
         loop {
             dirty |= work(&mut **app);
@@ -59,6 +74,20 @@ pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
         match words.next() {
             Some("wait") => {
                 wait(&mut app, &mut g, words.next().and_then(|s| s.parse().ok()).unwrap_or(1.));
+            }
+            Some("film") => {
+                let name = pictures.join(words.next().unwrap_or("film.mp4"));
+                let of = format!("{}x{}", size.0, size.1);
+                run::film(Duration::ZERO);
+                *camera.borrow_mut() = Some(std::process::Command::new("ffmpeg")
+                    .args(["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgba", "-s", &of, "-r", "60", "-i", "-", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "15", "-pix_fmt", "yuv420p"])
+                    .arg(name).stdin(std::process::Stdio::piped()).spawn().expect("ffmpeg"));
+            }
+            Some("cut") => {
+                if let Some(mut film) = camera.borrow_mut().take() {
+                    drop(film.stdin.take());
+                    let _ = film.wait();
+                }
             }
             Some("shot") => {
                 let name = words.next().unwrap_or("shot");

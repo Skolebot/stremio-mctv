@@ -29,6 +29,23 @@ pub trait App: 'static {
     fn shown(&mut self, _shown: bool) {}
 }
 
+static FILMED: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The time as the app sees it. (While it is filmed without a screen each picture takes just as long as it should.)
+pub fn now() -> Instant {
+    FILMED.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(Instant::now)
+}
+
+pub fn since(when: Instant) -> Duration {
+    now().saturating_duration_since(when)
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn film(step: Duration) {
+    let next = now() + step;
+    *FILMED.lock().unwrap_or_else(|e| e.into_inner()) = Some(next);
+}
+
 type Work = Box<dyn FnOnce(&mut dyn Any) + Send>;
 type Own = Box<dyn FnOnce(&mut dyn Any)>;
 static QUEUE: Mutex<Vec<Work>> = Mutex::new(Vec::new());
@@ -59,7 +76,7 @@ pub fn after<A: App>(name: &'static str, wait: Duration, work: impl FnOnce(&mut 
     cancel(name);
     TIMERS.with_borrow_mut(|timers| {
         timers.push((
-            Instant::now() + wait,
+            now() + wait,
             name,
             Box::new(move |app| {
                 if let Some(app) = app.downcast_mut::<A>() {
@@ -82,7 +99,7 @@ pub(crate) fn work(app: &mut dyn App) -> bool {
         work(app.any());
         did = true;
     }
-    let now = Instant::now();
+    let now = now();
     loop {
         let due = TIMERS.with_borrow_mut(|timers| {
             let place = timers.iter().position(|(when, ..)| *when <= now)?;
@@ -96,7 +113,7 @@ pub(crate) fn work(app: &mut dyn App) -> bool {
 
 /// How long nothing has to be done.
 pub(crate) fn idle(rest: Option<Duration>) -> Option<Duration> {
-    let timer = TIMERS.with_borrow(|timers| timers.iter().map(|(when, ..)| when.saturating_duration_since(Instant::now())).min());
+    let timer = TIMERS.with_borrow(|timers| timers.iter().map(|(when, ..)| when.saturating_duration_since(now())).min());
     match (timer, rest) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),

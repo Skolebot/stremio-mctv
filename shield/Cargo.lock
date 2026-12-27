@@ -2354,7 +2354,7 @@ dependencies = [
 
 [[package]]
 name = "stremio-tv-shield"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "chrono",
  "futures",
@@ -2365,6 +2365,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "stream-ranking",
  "stremio-core",
  "tokio",

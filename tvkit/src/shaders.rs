@@ -76,11 +76,13 @@ void main() {{
 pub fn shadow() -> String {
     with_head(&format!(
         r#"{SHAPE}
-uniform vec4 box; uniform float r, wide, strong;
+uniform vec4 box; uniform float r, wide, strong; uniform vec3 ink;
 void main() {{
     vec2 p = px - box.xy; float d = sd(p, box.zw, r);
     float f = clamp(1. - (d + wide * .35) / (wide * 1.35), 0., 1.);
-    o = vec4(0., 0., 0., strong * f * f * (3. - 2. * f));
+    f = strong * f * f * (3. - 2. * f);
+    float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
+    o = vec4(ink * f + grain * step(.004, f), f);
 }}"#
     ))
 }
@@ -203,6 +205,114 @@ void main() {
     }
     c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
     o = vec4(c, 1.);
+}"#,
+    )
+}
+
+/// A room full of slow light: four colours that flow into each other over a dark ground. (Painted small.)
+pub fn room() -> String {
+    with_head(
+        r#"uniform vec3 a, b, c, d; uniform vec2 when;
+float near(vec2 p, vec2 q, float r) { vec2 v = p - q; return exp(-dot(v, v) / (r * r)); }
+void main() {
+    vec2 wide = vec2(16. / 9., 1.), at = uv, q = at * wide; float t = when.x * 6.2831853;
+    // Bent by slow waves, so that nothing in it is round.
+    q += .13 * vec2(sin(q.y * 2.6 + t * 2.) + .5 * sin(q.y * 5.1 - t * 3. + q.x * 1.3), cos(q.x * 2.2 - t * 2.) + .5 * cos(q.x * 4.3 + t + q.y));
+    // Seven lights of four colours, each on a way of its own. The same colour is never beside itself.
+    vec3 sum = vec3(0.); float share = .0001, all = 0., w;
+    w = near(q, wide * vec2(.20 + .10 * sin(t), .26 + .14 * cos(t * 2.)), .52); all += w; w = pow(w, 1.5); share += w; sum += a * w;
+    w = near(q, wide * vec2(.98, .50 + .20 * sin(t + 1.)), .40); all += w; w = pow(w, 1.5); share += w; sum += a * w;
+    w = near(q, wide * vec2(.80 + .08 * cos(t * 2.), .22 + .12 * sin(t)), .46); all += w; w = pow(w, 1.5); share += w; sum += b * w;
+    w = near(q, wide * vec2(.02, .55 + .20 * cos(t)), .36); all += w; w = pow(w, 1.5); share += w; sum += b * w;
+    w = near(q, wide * vec2(.74 + .12 * sin(t * 2. + 1.), .78 + .10 * cos(t)), .56); all += w; w = pow(w, 1.5); share += w; sum += c * w;
+    w = near(q, wide * vec2(.50 + .16 * cos(t), .52 + .14 * sin(t * 2.)), .42); all += w; w = pow(w, 1.5); share += w; sum += c * w;
+    w = near(q, wide * vec2(.24 + .10 * cos(t + 2.), .84 + .08 * sin(t * 2.)), .46); all += w; w = pow(w, 1.5); share += w; sum += d * w;
+    vec2 away = (at - vec2(mix(.5, when.y, .6), .50)) * wide, rest = at - .5;
+    float light = .38 + .22 * exp(-dot(away, away) * 2.);
+    light *= clamp(.55 + all * .4, .5, 1.05) * (1. - .8 * dot(rest, rest));
+    // (Kept brighter than it is shown: the small picture has only 256 steps.)
+    o = vec4(clamp((vec3(.050, .050, .056) + sum / share * light) * 1.6, 0., 1.), 1.);
+}"#,
+    )
+}
+
+/// That small picture, as large as the screen, without steps to be seen.
+pub fn spread() -> String {
+    with_head(
+        r#"uniform sampler2D tex; uniform float alpha;
+void main() {
+    // (Softer than the chip does it by itself, which shows the small picture's points.)
+    vec2 size = vec2(textureSize(tex, 0)), p = vec2(uv.x, 1. - uv.y) * size + .5, i = floor(p), f = fract(p); f = f * f * f * (f * (f * 6. - 15.) + 10.);
+    vec3 c = texture(tex, (i + f - .5) / size).rgb / 1.6;
+    c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 160.;
+    o = vec4(c, 1.) * alpha;
+}"#,
+    )
+}
+
+/// The light on clear glass that lies over a picture, and the shade of what isn't looked at.
+pub fn lens() -> String {
+    with_head(
+        r#"uniform vec4 box, light; uniform float r, alpha;
+vec3 outline(vec2 off) {
+    vec2 reach = box.zw; float most = min(reach.x, reach.y), e = max(min(r * 1.5287, most), .001);
+    vec2 q = abs(off) - reach + e, way = vec2(off.x >= 0. ? 1. : -1., off.y >= 0. ? 1. : -1.);
+    if (min(q.x, q.y) <= 0.) { if (q.y > q.x) return vec3(q.y - e, 0., way.y); return vec3(q.x - e, way.x, 0.); }
+    float n = -1. / log2(1. - .29156 * min(r / e, 1.)); vec2 v = q / e;
+    float f = pow(pow(v.x, n) + pow(v.y, n), 1. / n); vec2 g = pow(v / f, vec2(n - 1.)); float st = length(g);
+    return vec3(e * (f - 1.) / st, g / st * way);
+}
+void main() {
+    vec2 off = (uv - .5) * 2. * box.zw; float s = min(box.z, box.w) / 100.;
+    vec3 sh = outline(off); float covered = clamp(.5 - sh.x / max(fwidth(sh.x), .0001), 0., 1.);
+    if (covered <= 0.) discard;
+    float deep = max(-sh.x, 0.) / s, edge = clamp(1. - deep / 14., 0., 1.);
+    float faces = dot(sh.yz, light.xy / max(length(light.xy), .001));
+    float lit = pow(max(faces, 0.), 2.) + .55 * pow(max(-faces, 0.), 3.);
+    float line = smoothstep(0., .5, deep) * (1. - smoothstep(1., 2.6, deep));
+    float dark = .08 * edge * edge * (1. - lit); vec2 at = off / box.zw - light.xy * .75;
+    float white = .72 * ((.07 + .42 * lit * light.z) * line + .16 * lit * light.z * exp(-deep / 5.)) + .09 * light.z * exp(-dot(at, at) * 1.6);
+    white = clamp(white, 0., 1.);
+    o = vec4(vec3(white), 1. - (1. - dark) * (1. - light.w) * (1. - white)) * covered * alpha;
+}"#,
+    )
+}
+
+/// Where a PIN is typed: a capsule that runs down into the ten keys of a phone, all of it one liquid. The same glass as a button's.
+pub fn drops() -> String {
+    with_head(
+        r#"uniform sampler2D near_; uniform vec4 box, a; uniform float k_, alpha, res;
+float bright(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
+vec3 at_(vec2 p) { return texture(near_, vec2(p.x / 1920., 1. - p.y / 1080.)).rgb; }
+float part(float x, float w) { return x < w ? x - x * x / (2. * w) : .5 * w; }
+float melt(float x, float y, float k) { float h = max(k - abs(x - y), 0.) / k; return min(x, y) - h * h * k * .25; }
+float liquid(vec2 p) {
+    float op = a.x; vec2 q = abs(p - vec2(150., 20.)) - vec2(64. + 5. * a.y, 0.);
+    float d = length(max(q, 0.)) - (20. + 2.2 * a.y);
+    // Thick while it runs down, and thin again once the keys have found their places.
+    float held = clamp(op, 0., 1.), k = 3. + 130. * held * (1. - held), apart = smoothstep(.10, .96, op) * max(op, 1.);
+    float size = 28. * clamp(.32 + .68 * op, 0., 1.03);
+    for (int i = 0; i < 10; i++) {
+        vec2 c = i > 8 ? vec2(0., 3.) : vec2(float(i - (i / 3) * 3) - 1., float(i / 3));
+        float fall = clamp(op * (1. + (.16 - .14 * abs(c.x)) * (1. - held)), 0., 1.3);
+        d = melt(d, length(p - vec2(150. + c.x * 71. * apart, 20. + (72. + 69. * c.y) * fall)) - size, k);
+    }
+    return d;
+}
+void main() {
+    vec2 p = (px - (box.xy - box.zw)) / k_; float d = liquid(p), real = k_ * res;
+    float covered = clamp(.5 - d * real, 0., 1.);
+    if (covered <= 0.) { float f = max(d * k_, 0.); o = vec4(0., 0., 0., .20 * exp(-f * f / 620.) * alpha); return; }
+    vec2 way = vec2(liquid(p + vec2(.6, 0.)) - liquid(p - vec2(.6, 0.)), liquid(p + vec2(0., .6)) - liquid(p - vec2(0., .6))); way /= max(length(way), .001);
+    float key = smoothstep(44., 56., p.y), deep = max(-d, 0.) * k_ / 2., up = abs(way.y), edge = clamp(1. - deep / 17., 0., 1.);
+    float far = min(144., .8 * mix(20., 28., key) * k_);
+    vec3 seen = at_(px - way * far * (1. - sqrt(max(1. - edge * edge, 0.))));
+    float l = bright(seen); vec3 c = vec3(.70 * l + .075) + (seen - l) * 1.18;
+    c = mix(c, vec3(1.), .10 * a.y * (1. - key)); c = mix(c, vec3(1., .36, .33), .30 * a.z * (1. - key));
+    float h = .25 / res, line = (part(deep + h, 1.31) - part(max(deep - h, 0.), 1.31)) / (2. * h), ar = 1. - pow(1. - up, 3.);
+    c += .13 * ar * 2.4 * line + .27 * up * .15 * exp(-deep / 2.);
+    c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
+    o = vec4(clamp(c, 0., 1.), 1.) * covered * alpha;
 }"#,
     )
 }

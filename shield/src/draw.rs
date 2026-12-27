@@ -1,7 +1,7 @@
 //! How it looks: Apple's TV app, on a television of 1920 × 1080 points.
 
 use crate::{
-    app::{At, Item, LETTERS, Lean, Page, TABS, Tab, Tv, Zone, clock, share},
+    app::{At, Item, LETTERS, Lean, Page, SIDE_UPDATE, SIDE_WHO, TABS, Tab, Tv, Zone, clock, share},
     pictures::{self, Size},
 };
 use tvkit::*;
@@ -30,17 +30,29 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         g.put("press", 0, 1.);
     }
     tv.turn_by_itself();
-    match tv.page {
+    // (Nobody sees the pages while the profiles lie over them.)
+    let page = if tv.opening && tv.opened.is_none() { Page::Who } else { tv.page };
+    match page {
+        Page::Who => {}
         Page::SignIn => sign_in(tv, g),
         Page::Rows => rows(tv, g),
         Page::Film => film(tv, g),
         Page::Playing => playing(tv, g),
     }
-    if tv.page == Page::Rows {
+    if page == Page::Rows {
         sidebar(tv, g);
     }
     if tv.out || g.glide("sources", 0, 0., 3.) > 0.01 {
         sources(tv, g);
+    }
+    if tv.who_seen() && !(tv.opening && tv.opened.is_none_or(|when| since(when).as_secs_f32() < 1.6)) {
+        crate::who::frame(tv, g);
+    }
+    if tv.opening {
+        match tv.opened {
+            Some(when) => tv.opening = crate::who::opening(g, since(when).as_secs_f32()),
+            None => {}
+        }
     }
     let there = g.glide("note", 0, if tv.note.is_empty() { 0. } else { 1. }, 3.);
     if there > 0.01 && !tv.note.is_empty() {
@@ -55,7 +67,7 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
 // ------------------------------------------------------------------------------- pieces
 
 /// Eight dots, the light going round.
-fn busy(g: &mut Gfx, x: f32, y: f32) {
+pub fn busy(g: &mut Gfx, x: f32, y: f32) {
     g.moving = true;
     let turn = (g.now % 1.) as f32;
     for i in 0..8 {
@@ -108,7 +120,7 @@ fn title(g: &mut Gfx, name: &str, logo: &str, x: f32, y: f32, alpha: f32, most: 
 }
 
 /// How a card leans when the remote comes to it: away from where it came from, then back.
-fn lean(g: &mut Gfx, which: usize, on: bool, lean: Lean) -> (f32, f32) {
+pub fn lean(g: &mut Gfx, which: usize, on: bool, lean: Lean) -> (f32, f32) {
     if on && lean.new {
         g.put("lean x", which, -lean.x * 0.62);
         g.put("lean y", which, -lean.y * 0.46);
@@ -149,7 +161,7 @@ fn card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, card: Card, d
 }
 
 /// A button of glass that turns white where the remote is.
-fn button(g: &mut Gfx, which: usize, to: Rect, on: bool, sign: &'static str, words: &str) {
+pub fn button(g: &mut Gfx, which: usize, to: Rect, on: bool, sign: &'static str, words: &str) {
     let lit = g.spring("button", which, if on { 1. } else { 0. }, 3.2, 0.75);
     let press = g.glide("press", 0, 0., 5.) * if on { 1. } else { 0. };
     let now = to.times(1. + 0.075 * lit - 0.05 * press);
@@ -375,6 +387,7 @@ fn settings(tv: &Tv, g: &mut Gfx) {
         "Glass that bends what is behind it. Off: plain and lighter.",
         "Which subtitles come on by themselves.",
         "Which sound a film starts with, when it has several.",
+        "Asks GitHub now and then, and tells you in the sidebar. Off: it never asks.",
         if tv.account().is_empty() { "Your library and add-ons from your Stremio account." } else { "Your library stays in your account." },
     ];
     g.text(hints[tv.set_at], 470., 660., font(27., 500).center().within(560., 3).color(white(0.62)));
@@ -383,7 +396,7 @@ fn settings(tv: &Tv, g: &mut Gfx) {
     for (i, (name, value)) in tv.settings().iter().enumerate() {
         let on = tv.zone == Zone::Settings && tv.set_at == i && tv.side.is_none();
         let lit = g.spring("setting", i, if on { 1. } else { 0. }, 3.2, 0.8);
-        let to = rect(930., 250. + i as f32 * 102., 850., 86.).times(1. + 0.025 * lit);
+        let to = rect(930., 220. + i as f32 * 102., 850., 86.).times(1. + 0.025 * lit);
         if lit > 0.02 {
             g.shadow(to.moved(0., 10. * lit), 24., 44., 0.3 * lit);
         }
@@ -424,19 +437,47 @@ fn sidebar(tv: &Tv, g: &mut Gfx) {
         return;
     }
     g.clip(Some(to));
-    let who = tv.account();
-    let letter = who.chars().next().map_or("S".to_owned(), |c| c.to_uppercase().collect());
-    let (x, y) = (to.x + 74., to.y + 82.);
-    g.gradient(rect(x - 34., y - 34., 68., 68.), 34., [0.55, 0.45, 0.95, shown], [0.30, 0.20, 0.72, shown], (0., 1.));
-    g.text(&letter, x, y, font(33., 700).center().color(white(shown)));
-    let name = if who.is_empty() { "Stremio".to_owned() } else { who.split('@').next().unwrap_or_default().to_owned() };
-    g.text(&name, x + 54., y, font(29., 700).within(260., 1).color(white(shown)));
     let at = tv.side.unwrap_or_else(|| TABS.iter().position(|(tab, ..)| *tab == tv.tab).unwrap_or(0));
-    let place = |i: usize| to.y + 190. + i as f32 * 84. + if i == 5 { to.h - 190. - 6. * 84. - 40. } else { 0. };
+    let place = |i: usize| match i {
+        SIDE_WHO => to.y + 82.,
+        SIDE_UPDATE => to.y + to.h - 214.,
+        i => to.y + 190. + i as f32 * 84. + if i == 5 { to.h - 190. - 6. * 84. - 40. } else { 0. },
+    };
     let mark = g.spring("side at", 0, place(at) - to.y, 3.2, 0.86) + to.y;
-    let pill = rect(to.x + 22., mark - 36., to.w - 44., 72.);
-    g.shadow(pill.moved(0., 8.), 36., 36., 0.22 * shown);
-    g.rect(pill, 36., white(0.95 * shown));
+    let tall = g.spring("side tall", 0, if at == SIDE_WHO { 92. } else { 72. }, 3.2, 0.86);
+    let pill = rect(to.x + 22., mark - tall / 2., to.w - 44., tall);
+    g.shadow(pill.moved(0., 8.), tall / 2., 36., 0.22 * shown);
+    g.rect(pill, tall / 2., white(0.95 * shown));
+    // Who is watching.
+    let person = tv.person();
+    let who = person.as_ref().map_or_else(|| tv.account().split('@').next().unwrap_or_default().to_owned(), |person| person.name.clone());
+    let who = if who.is_empty() { "Stremio".to_owned() } else { who };
+    let near = (1. - (place(SIDE_WHO) - mark).abs() / 60.).clamp(0., 1.);
+    let (x, y) = (to.x + 74., place(SIDE_WHO));
+    let round = rect(x - 34., y - 34., 68., 68.);
+    match person.as_ref().and_then(|person| pictures::get(g, &person.picture(), Size::Face)) {
+        Some((tex, there)) => g.picture(&tex, round, Look { radius: 34., tint: white(shown * there), ..Default::default() }),
+        None => {
+            g.gradient(round, 34., [0.55, 0.45, 0.95, shown], [0.30, 0.20, 0.72, shown], (0., 1.));
+            let letter: String = who.chars().next().map_or(String::new(), |c| c.to_uppercase().collect());
+            g.text(&letter, x, y, font(33., 700).center().color(white(shown)));
+        }
+    }
+    let ink = fade(mix(white(0.94), INK, near), shown);
+    let switch = crate::profiles::can_switch();
+    g.text(&who, x + 54., y - if switch { 13. } else { 0. }, font(29., 700).within(260., 1).color(ink));
+    if switch {
+        g.text("Switch Profile", x + 54., y + 19., font(21., 600).color(fade(ink, 0.6)));
+    }
+    if let Some((name, _)) = &tv.update {
+        let y = place(SIDE_UPDATE);
+        let near = (1. - (y - mark).abs() / 60.).clamp(0., 1.);
+        g.rect(rect(to.x + 22., y - 36., to.w - 44., 72.), 36., white(0.10 * shown * (1. - near)));
+        g.rect(rect(to.x + 74. - 23., y - 23., 46., 46.), 23., [0.04, 0.52, 1., shown]);
+        g.sign("wait", to.x + 74., y - 1., 28., white(shown));
+        g.text("Update", to.x + 118., y - 13., font(28., 600).color(fade(mix(white(0.94), INK, near), shown)));
+        g.text(&format!("Version {name} is ready"), to.x + 118., y + 17., font(20., 600).color(fade(mix(white(0.94), INK, near), 0.6 * shown)));
+    }
     for (i, (_, name, sign)) in TABS.iter().enumerate() {
         let y = place(i);
         let near = (1. - (y - mark).abs() / 60.).clamp(0., 1.);

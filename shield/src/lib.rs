@@ -6,10 +6,14 @@ mod draw;
 mod env;
 mod pictures;
 mod player;
+mod profile_card;
+mod profiles;
 #[path = "../../app/src/stream_badges.rs"]
 #[allow(dead_code)]
 mod stream_badges;
 mod subs;
+mod updates;
+mod who;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -31,6 +35,7 @@ pub fn begin(home: std::path::PathBuf) -> Box<dyn tvkit::App> {
             tracing::error!(error = error.message(), "the core doesn't start");
         }
         app::later(Tv::ready);
+        updates::begin(app::wants_updates);
         let _ = tokio::task::spawn_blocking(pictures::tidy).await;
     });
     Box::new(tv)

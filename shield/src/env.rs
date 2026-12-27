@@ -6,7 +6,7 @@ use http::Request;
 use serde::{Deserialize, Serialize};
 use std::{
     path::PathBuf,
-    sync::{OnceLock, mpsc},
+    sync::{Mutex, OnceLock, mpsc},
     time::Duration,
 };
 use stremio_core::{
@@ -19,6 +19,36 @@ static HOME: OnceLock<PathBuf> = OnceLock::new();
 static RUNTIME: OnceLock<Handle> = OnceLock::new();
 static ONE_BY_ONE: OnceLock<mpsc::Sender<future::BoxFuture<'static, ()>>> = OnceLock::new();
 static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+/// A session Stremio has just opened for us, for the core to find when it asks who that is.
+static OPENED: Mutex<Option<(String, serde_json::Value)>> = Mutex::new(None);
+
+pub fn open_session(key: &str, user: serde_json::Value) {
+    let answer = serde_json::json!({ "result": { "authKey": key, "user": user } });
+    *OPENED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((key.to_owned(), answer));
+}
+
+fn opened<IN: Serialize>(link: &http::Uri, body: &IN) -> Option<serde_json::Value> {
+    if !link.path().ends_with("/loginWithToken") {
+        return None;
+    }
+    let body = serde_json::to_value(body).ok()?;
+    let token = body.get("token")?.as_str()?;
+    OPENED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take_if(|(key, _)| key == token).map(|(_, answer)| answer)
+}
+
+/// For trying the app out on a computer: a pretended Stremio instead of the real one.
+pub fn way(link: &str) -> String {
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
+    if let Ok(lab) = std::env::var("TV_LAB") {
+        if let Some(rest) = link.strip_prefix("https://api.strem.io") {
+            return format!("{lab}{rest}");
+        }
+        if let Some(rest) = link.strip_prefix("https://www.stremio.com/images/avatars/avatar-") {
+            return format!("{lab}/art/b{}", rest.replace(".png", ".jpg"));
+        }
+    }
+    link.to_owned()
+}
 
 /// Where everything is kept, and what runs the work.
 pub fn install(home: PathBuf, runtime: Handle) {
@@ -82,9 +112,12 @@ impl Env for TvEnv {
         OUT: for<'de> Deserialize<'de> + Send + 'static,
     {
         let (parts, body) = request.into_parts();
+        if let Some(answer) = opened(&parts.uri, &body) {
+            return future::ready(serde_json::from_value(answer).map_err(|error| EnvError::Serde(error.to_string()))).boxed();
+        }
         let body = (parts.method != http::Method::GET).then(|| serde_json::to_vec(&body));
         async move {
-            let link = parts.uri.to_string();
+            let link = way(&parts.uri.to_string());
             let mut ask = client()
                 .request(parts.method, &link)
                 .header("Origin", "https://app.strem.io")

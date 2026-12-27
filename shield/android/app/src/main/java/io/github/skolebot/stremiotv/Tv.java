@@ -1,7 +1,9 @@
 package io.github.skolebot.stremiotv;
 
+import android.app.PendingIntent;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageInstaller;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -48,6 +50,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.HashMap;
@@ -161,6 +166,7 @@ public class Tv extends GameActivity implements Player.Listener {
         String what = order.getString("do");
         if (what.equals("load")) { load(order); return; }
         if (what.equals("going")) { copier.post(() -> going(order.optJSONArray("all"))); return; }
+        if (what.equals("install")) { copier.post(() -> install(new File(order.optString("file")))); return; }
         if (what.equals("leave")) { moveTaskToBack(true); return; }
         if (what.equals("frames")) {
             frames = order.getBoolean("on");
@@ -210,6 +216,45 @@ public class Tv extends GameActivity implements Player.Listener {
         }
     }
 
+    private static final String PUT_IN = "io.github.skolebot.stremiotv.PUT_IN";
+
+    /** Hands a new version of this app to Android, which asks whether it may go in. */
+    private void install(File file) {
+        PackageInstaller all = getPackageManager().getPackageInstaller();
+        try {
+            var how = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+            how.setAppPackageName(getPackageName());
+            int id = all.createSession(how);
+            try (PackageInstaller.Session session = all.openSession(id)) {
+                try (OutputStream to = session.openWrite("app", 0, file.length()); FileInputStream from = new FileInputStream(file)) {
+                    byte[] part = new byte[1 << 16];
+                    for (int n; (n = from.read(part)) > 0; ) to.write(part, 0, n);
+                    session.fsync(to);
+                }
+                Intent back = new Intent(this, Tv.class).setAction(PUT_IN);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (android.os.Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                session.commit(PendingIntent.getActivity(this, id, back, flags).getIntentSender());
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "the new version can't be put in: " + e.getClass().getSimpleName());
+            say("kept", "why", "The new version couldn’t be put in.");
+        }
+    }
+
+    /** What Android says to that. */
+    private boolean putIn(Intent intent) {
+        if (!PUT_IN.equals(intent.getAction())) return false;
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent ask = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (ask != null) startActivity(ask);
+        } else if (status != PackageInstaller.STATUS_SUCCESS && status != PackageInstaller.STATUS_FAILURE_ABORTED) {
+            Log.w(TAG, "not put in: " + status);
+            say("kept", "why", "Android didn’t put the new version in.");
+        }
+        return true;
+    }
+
     private void wanted(Intent intent) {
         String kind = intent.getStringExtra("kind"), id = intent.getStringExtra("id");
         if (kind != null && id != null) here.postDelayed(() -> say("open", "kind", kind, "id", id), 300);
@@ -218,6 +263,7 @@ public class Tv extends GameActivity implements Player.Listener {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (putIn(intent)) return;
         wanted(intent);
     }
 

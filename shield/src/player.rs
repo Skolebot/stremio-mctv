@@ -19,6 +19,8 @@ pub enum Order {
     /// film's picture are wanted, for the glass over it.
     Frames { on: bool, out: bool },
     Stop,
+    /// A new version of the app: Android asks, and puts it in.
+    Install { file: String },
     /// Back to the television's own home.
     Leave,
     /// What is being watched, for Android's own list: home screens show it.
@@ -59,6 +61,8 @@ pub enum Said {
     Key { name: String },
     /// One of those was chosen on the home screen.
     Open { kind: String, id: String },
+    /// Android didn't put the new version in.
+    Kept { why: String },
     /// The app was left: nothing plays unseen.
     Away,
 }

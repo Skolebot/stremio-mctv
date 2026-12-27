@@ -12,7 +12,7 @@ pub mod android;
 pub mod headless;
 
 pub use gfx::*;
-pub use run::{App, Press, after, cancel, later};
+pub use run::{App, Press, after, cancel, later, now, since};
 pub(crate) use run::{idle, work};
 
 pub fn hash(words: &str) -> usize {

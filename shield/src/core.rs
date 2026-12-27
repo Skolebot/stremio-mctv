@@ -128,6 +128,20 @@ pub async fn start(changed: impl Fn(Vec<StremioField>) + Send + 'static) -> Resu
 
 fn said(event: &stremio_core::runtime::msg::Event) {
     use stremio_core::runtime::msg::Event;
+    let token = |request: &AuthRequest| match request {
+        AuthRequest::LoginWithToken { token } => Some(token.clone()),
+        _ => None,
+    };
+    match event {
+        Event::UserAuthenticated { auth_request } => crate::profiles::signed_in(token(auth_request).as_deref()),
+        Event::UserLoggedOut { .. } => crate::profiles::signed_out(),
+        Event::Error { source, .. } => {
+            if let Event::UserAuthenticated { auth_request } = source.as_ref() {
+                crate::profiles::not_signed_in(token(auth_request).as_deref());
+            }
+        }
+        _ => {}
+    }
     // (Only that something went wrong and what kind: the rest can hold names of films.)
     if let Event::Error { error, .. } = event {
         tracing::warn!(error = %serde_json::to_value(error).map(|e| e["type"].to_string()).unwrap_or_default(), "core");
@@ -200,6 +214,10 @@ pub fn ask_if_linked() {
 
 pub fn sign_in(token: String) {
     act(None, Action::Ctx(ActionCtx::Authenticate(AuthRequest::LoginWithToken { token })));
+}
+
+pub fn set(settings: stremio_core::types::profile::Settings) {
+    act(None, Action::Ctx(ActionCtx::UpdateSettings(settings)));
 }
 
 pub fn sign_out() {

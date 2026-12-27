@@ -2,7 +2,11 @@
 
 use crate::{shaders, text::Text};
 use glow::HasContext;
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{OnceCell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 pub const W: f32 = 1920.;
 pub const H: f32 = 1080.;
@@ -179,6 +183,12 @@ pub struct Gfx {
     copy: Program,
     glass: Program,
     scene: Program,
+    /// Only made where they are used: each takes a moment.
+    room: OnceCell<Program>,
+    spread: OnceCell<Program>,
+    lens: OnceCell<Program>,
+    drops: OnceCell<Program>,
+    low: Option<Target>,
     stage: Option<Target>,
     near: [Option<Target>; 2],
     far: [Option<Target>; 3],
@@ -284,6 +294,11 @@ impl Gfx {
             copy: make(shaders::copy()),
             glass: make(shaders::glass()),
             scene: make(shaders::scene()),
+            room: OnceCell::new(),
+            spread: OnceCell::new(),
+            lens: OnceCell::new(),
+            drops: OnceCell::new(),
+            low: None,
             stage: None,
             near: [None, None],
             far: [None, None, None],
@@ -526,6 +541,12 @@ impl Gfx {
     }
 
     pub fn shadow(&self, of: Rect, radius: f32, wide: f32, strong: f32) {
+        self.glow(of, radius, wide, black(strong));
+    }
+
+    /// A shadow of light: all of `of` in one colour, and around it less and less.
+    pub fn glow(&self, of: Rect, radius: f32, wide: f32, color: Color) {
+        let strong = color[3];
         if strong < 0.01 {
             return;
         }
@@ -536,6 +557,7 @@ impl Gfx {
             ("r", Is::F(radius.min(of.w.min(of.h) / 2.))),
             ("wide", Is::F(wide)),
             ("strong", Is::F(strong)),
+            ("ink", Is::F3([color[0], color[1], color[2]])),
         ]);
     }
 
@@ -563,6 +585,70 @@ impl Gfx {
             ("s", Is::F(glass.scale)),
             ("alpha", Is::F(glass.alpha)),
             ("clear", Is::F(glass.clear)),
+            ("res", Is::F(self.size.0 as f32 / W)),
+        ]);
+    }
+
+    /// Slowly flowing light over the whole screen. `when`: how far round (0 to 1), `at`: where it is brightest.
+    pub fn room(&mut self, colors: &[[f32; 3]; 4], when: f32, at: f32, alpha: f32) {
+        if alpha < 0.004 {
+            return;
+        }
+        let low = self.low.take().unwrap_or_else(|| self.target(160, 90));
+        self.onto(&low);
+        unsafe { self.gl.disable(glow::BLEND) }
+        let whole = || [("box", Is::F4([W / 2., H / 2., W / 2., H / 2.])), ("grow", Is::F(0.)), ("tilt", Is::F2([0., 0.]))];
+        let [a, b, c, d] = *colors;
+        let room = self.room.get_or_init(|| program(&self.gl, &shaders::room()));
+        self.draw(room, &whole().into_iter().chain([("a", Is::F3(a)), ("b", Is::F3(b)), ("c", Is::F3(c)), ("d", Is::F3(d)), ("when", Is::F2([when, at]))]).collect::<Vec<_>>());
+        unsafe { self.gl.enable(glow::BLEND) }
+        self.onto(self.stage.as_ref().expect("begun"));
+        let spread = self.spread.get_or_init(|| program(&self.gl, &shaders::spread()));
+        self.draw(spread, &whole().into_iter().chain([("tex", Is::T(0, &low.tex.id)), ("alpha", Is::F(alpha))]).collect::<Vec<_>>());
+        self.low = Some(low);
+    }
+
+    /// Clear glass over a picture: only its light, from `light`, so strong, and how dark what is below it gets.
+    pub fn lens(&self, to: Rect, radius: f32, light: (f32, f32), strong: f32, shade: f32, tilt: (f32, f32), alpha: f32) {
+        if alpha < 0.004 {
+            return;
+        }
+        let lens = self.lens.get_or_init(|| program(&self.gl, &shaders::lens()));
+        self.draw(lens, &[
+            ("box", Is::F4(to.middle())),
+            ("grow", Is::F(0.)),
+            ("tilt", Is::F2([tilt.0, tilt.1])),
+            ("r", Is::F(radius)),
+            ("light", Is::F4([light.0, light.1, strong, shade])),
+            ("alpha", Is::F(alpha)),
+        ]);
+    }
+
+    /// The field a PIN is typed in (300 × 336, `k` times as large), `open` so far into its keys.
+    pub fn drops(&self, x: f32, y: f32, k: f32, open: f32, gulp: f32, wrong: f32, alpha: f32) {
+        if alpha < 0.004 {
+            return;
+        }
+        let to = rect(x, y, 300. * k, 336. * k);
+        let [_, Some(near)] = &self.near else { return };
+        if !self.real_glass {
+            self.rect(rect(x + 66. * k, y, 168. * k, 40. * k), 20. * k, [0.24 + 0.4 * wrong, 0.24, 0.27, 0.62 * alpha]);
+            for i in 0..10 {
+                let (c, r) = if i == 9 { (1, 3) } else { (i % 3, i / 3) };
+                let (cx, cy, half) = (x + (79. + 71. * c as f32) * k, y + (92. + 69. * r as f32) * k, 28. * k);
+                self.rect(rect(cx - half, cy - half, 2. * half, 2. * half), half, [0.24, 0.24, 0.27, 0.62 * alpha * open.clamp(0., 1.)]);
+            }
+            return;
+        }
+        let drops = self.drops.get_or_init(|| program(&self.gl, &shaders::drops()));
+        self.draw(drops, &[
+            ("box", Is::F4(to.middle())),
+            ("grow", Is::F(30.)),
+            ("tilt", Is::F2([0., 0.])),
+            ("near_", Is::T(0, &near.tex.id)),
+            ("a", Is::F4([open, gulp, wrong, 0.])),
+            ("k_", Is::F(k)),
+            ("alpha", Is::F(alpha)),
             ("res", Is::F(self.size.0 as f32 / W)),
         ]);
     }
@@ -652,6 +738,25 @@ impl Gfx {
 
     pub fn lines(&mut self, words: &str, font: Font) -> usize {
         self.text.count(words, font, self.size.0 as f32 / W)
+    }
+
+    /// A sign that changes its size all the time: one large picture of it, drawn as large as needed.
+    pub fn large_sign(&mut self, name: &'static str, x: f32, y: f32, size: f32, color: Color) {
+        if color[3] < 0.004 {
+            return;
+        }
+        if !self.signs.contains_key(&(name, 512)) {
+            let tex = self.upload(512, 512, &crate::signs::draw(name, 512), true);
+            self.signs.insert((name, 512), tex);
+        }
+        let Some(tex) = self.signs.get(&(name, 512)) else { return };
+        self.draw(&self.words, &[
+            ("box", Is::F4([x, y, size / 2., size / 2.])),
+            ("grow", Is::F(0.)),
+            ("tilt", Is::F2([0., 0.])),
+            ("tex", Is::T(0, &tex.id)),
+            ("tint", Is::F4(color)),
+        ]);
     }
 
     /// A small drawn sign, in the middle of `x`, `y`.

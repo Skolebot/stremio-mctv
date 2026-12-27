@@ -1,6 +1,6 @@
 //! Posters and backgrounds: fetched once, kept on the disk, and on the graphics chip while they are shown.
 
-use crate::{app::Tv, env};
+use crate::{app::Tv, env, profile_card};
 use std::{
     cell::RefCell,
     collections::{HashMap, hash_map::DefaultHasher},
@@ -17,6 +17,10 @@ pub enum Size {
     Wide,
     Logo,
     Full,
+    /// Somebody's picture, as it is.
+    Face,
+    /// The same as a card (`profile_card.rs`), and its colours: [`tones`].
+    Card,
 }
 
 impl Size {
@@ -26,6 +30,8 @@ impl Size {
             Self::Wide => (480, 270),
             Self::Logo => (760, 260),
             Self::Full => (1280, 720),
+            Self::Face => (160, 160),
+            Self::Card => (profile_card::SIDE as u32, profile_card::SIDE as u32),
         }
     }
 }
@@ -42,6 +48,7 @@ const MOST: u64 = 96 << 20;
 
 thread_local! {
     static ALL: RefCell<HashMap<(String, Size), Is>> = RefCell::default();
+    static TONES: RefCell<HashMap<String, [[f32; 3]; 4]>> = RefCell::default();
     static CLOCK: RefCell<(u64, u64, u32)> = const { RefCell::new((0, 0, 0)) };
 }
 
@@ -119,6 +126,11 @@ pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
     })
 }
 
+/// The four colours of a card that has come.
+pub fn tones(link: &str) -> Option<[[f32; 3]; 4]> {
+    TONES.with_borrow(|tones| tones.get(link).copied())
+}
+
 /// It was asked for, and there is none.
 pub fn missing(link: &str, size: Size) -> bool {
     link.is_empty() || ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Missing)))
@@ -143,8 +155,16 @@ fn ask(key: (String, Size)) {
         static ROOM: OnceLock<Arc<Semaphore>> = OnceLock::new();
         let room = ROOM.get_or_init(|| Arc::new(Semaphore::new(6))).clone();
         let _place = room.acquire_owned().await;
-        let came = fetch(&key.0, key.1).await;
+        let mut came = fetch(&key.0, key.1).await;
+        // (A card has its colours behind it.)
+        let tones = came.as_mut().filter(|_| key.1 == Size::Card).map(|(w, h, bytes)| {
+            let colours = bytes.split_off((*w * *h * 4) as usize);
+            std::array::from_fn(|i| std::array::from_fn(|c| f32::from(colours[i * 3 + c]) / 255.))
+        });
         tvkit::later(move |_: &mut Tv| {
+            if let Some(tones) = tones {
+                TONES.with_borrow_mut(|all| all.insert(key.0.clone(), tones));
+            }
             ALL.with_borrow_mut(|all| all.insert(key, came.map_or(Is::Missing, |(w, h, bytes)| Is::Came(w, h, bytes))));
         });
     });
@@ -154,10 +174,19 @@ async fn fetch(link: &str, size: Size) -> Option<(u32, u32, Vec<u8>)> {
     let mut hash = DefaultHasher::new();
     link.hash(&mut hash);
     let file = env::home().join("pictures").join(format!("{:016x}", hash.finish()));
+    // A card takes a while to make, so it is kept as it is.
+    let card = env::home().join("pictures").join(format!("{:016x}-card", hash.finish()));
+    let side = profile_card::SIDE;
+    if size == Size::Card
+        && let Ok(bytes) = tokio::fs::read(&card).await
+        && bytes.len() == side * side * 4 + 12
+    {
+        return Some((side as u32, side as u32, bytes));
+    }
     let bytes = match tokio::fs::read(&file).await {
         Ok(bytes) => bytes,
         Err(_) => {
-            let answer = env::client().get(link).send().await.ok()?;
+            let answer = env::client().get(env::way(link)).send().await.ok()?;
             if !answer.status().is_success() {
                 return None;
             }
@@ -167,6 +196,11 @@ async fn fetch(link: &str, size: Size) -> Option<(u32, u32, Vec<u8>)> {
         }
     };
     let made = tokio::task::spawn_blocking(move || prepare(&bytes, size)).await.ok()?;
+    if size == Size::Card
+        && let Some((_, _, bytes)) = &made
+    {
+        let _ = env::write_whole(&card, bytes);
+    }
     if made.is_none() {
         let _ = tokio::fs::remove_file(&file).await;
     }
@@ -177,6 +211,13 @@ fn prepare(bytes: &[u8], size: Size) -> Option<(u32, u32, Vec<u8>)> {
     use image::imageops::FilterType::Triangle;
     let picture = image::load_from_memory(bytes).ok()?;
     let (w, h) = size.fits();
+    if size == Size::Card {
+        let picture = picture.into_rgba8();
+        let made = profile_card::make(&picture, picture.width() as usize, picture.height() as usize);
+        let mut bytes: Vec<u8> = made.card.chunks_exact(4).flat_map(|p| [0, 1, 2, 3].map(|i| if i == 3 { p[3] } else { (u16::from(p[i]) * u16::from(p[3]) / 255) as u8 })).collect();
+        bytes.extend(made.tones.as_flattened());
+        return Some((w, h, bytes));
+    }
     let mut picture = match size {
         Size::Logo => {
             // The empty edges of a drawn title would push it out of line.

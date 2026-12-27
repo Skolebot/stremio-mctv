@@ -22,10 +22,13 @@ use stremio_core::{
         resource::{MetaItem, MetaItemPreview, Stream, StreamSource, Video},
     },
 };
-use tvkit::{Gfx, Press, Tex, after, cancel};
+use tvkit::{Gfx, Press, Tex, after, cancel, now, since};
 
 const HIDE_AFTER: Duration = Duration::from_secs(4);
 const HOLD: Duration = Duration::from_millis(480);
+/// Places in the sidebar besides the pages.
+pub const SIDE_WHO: usize = 100;
+pub const SIDE_UPDATE: usize = 101;
 pub const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzæøå";
 const DEVICE: &str = "shield";
 const TURN: Duration = Duration::from_secs(9);
@@ -33,6 +36,7 @@ const TURN: Duration = Duration::from_secs(9);
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Page {
     SignIn,
+    Who,
     Rows,
     Film,
     Playing,
@@ -166,6 +170,7 @@ pub enum Pick {
 #[serde(default)]
 pub struct Settings {
     pub glass: bool,
+    pub updates: bool,
     pub best: bool,
     subs: String,
     audio: String,
@@ -173,7 +178,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { glass: true, best: true, subs: String::new(), audio: String::new() }
+        Self { glass: true, updates: true, best: true, subs: String::new(), audio: String::new() }
     }
 }
 
@@ -187,6 +192,12 @@ pub struct Lean {
 
 pub struct Tv {
     pub page: Page,
+    pub who: crate::who::Who,
+    /// When the way in began to play.
+    pub opened: Option<Instant>,
+    pub opening: bool,
+    /// A newer version of the app lies here: its number, and the file.
+    pub update: Option<(String, String)>,
     pub zone: Zone,
     pub tab: Tab,
     /// The sidebar is out, and where the remote is in it.
@@ -264,6 +275,11 @@ pub fn later(work: impl FnOnce(&mut Tv) + Send + 'static) {
     tvkit::later(work);
 }
 
+/// Whether the app may look for new versions: the switch as it was kept last.
+pub fn wants_updates() -> bool {
+    std::fs::read(env::home().join("settings.json")).ok().and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok()).unwrap_or_default().updates
+}
+
 pub fn changed(fields: Vec<Field>) {
     later(move |tv| tv.changed(&fields));
 }
@@ -290,6 +306,21 @@ fn addons() -> Vec<String> {
 
 impl tvkit::App for Tv {
     fn key(&mut self, key: &str, press: Press) -> bool {
+        // The way in: enough of it.
+        if self.opening {
+            if press == Press::Down {
+                self.opening = false;
+            }
+            return true;
+        }
+        if self.page == Page::Who {
+            if press != Press::Up {
+                let x = match key { "left" => -1., "right" => 1., _ => 0. };
+                self.lean = Lean { x, y: 0., new: x != 0. };
+            }
+            self.who_key(key, press);
+            return true;
+        }
         if press == Press::Up {
             if key == "ok" {
                 self.let_go();
@@ -328,7 +359,7 @@ impl tvkit::App for Tv {
             // (The line moves a point about twice a second; subtitles want to be on time.)
             Page::Playing if self.shown => Some(Duration::from_millis(250)),
             Page::Playing if !self.cues.is_empty() && !self.paused => Some(Duration::from_millis(100)),
-            Page::Rows if self.turning() => Some(TURN.saturating_sub(self.turned.elapsed()).max(Duration::from_millis(50))),
+            Page::Rows if self.turning() => Some(TURN.saturating_sub(since(self.turned)).max(Duration::from_millis(50))),
             _ => None,
         }
     }
@@ -344,9 +375,13 @@ impl Tv {
     pub fn new() -> Self {
         let file = env::home().join("settings.json");
         let set = std::fs::read(file).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
-        let now = Instant::now();
+        let now = now();
         Self {
             page: Page::Rows,
+            who: Default::default(),
+            opened: None,
+            opening: true,
+            update: None,
             zone: Zone::Buttons,
             tab: Tab::Home,
             side: None,
@@ -420,15 +455,62 @@ impl Tv {
         self.was_signed_in = core::signed_in();
         self.addons = addons();
         core::load_home();
+        self.opened = Some(now());
         if self.was_signed_in {
             self.fill();
+            if crate::profiles::start() {
+                self.ask_who(true);
+            }
         } else {
             self.sign_in();
         }
         self.tell_going();
+        self.after_who();
+    }
+
+    /// Whoever is watching is known: what was chosen on the home screen goes on now.
+    pub fn after_who(&mut self) {
+        if self.page == Page::Who {
+            if self.who.gate {
+                return;
+            }
+            self.page = Page::Rows;
+        }
         if let Some((kind, id)) = self.wanted.take() {
             self.open_wanted(kind, id);
         }
+    }
+
+    /// Another profile was opened: nothing of the one before stays on the screen.
+    pub fn start_over(&mut self) {
+        self.tab = Tab::Home;
+        self.zone = Zone::Buttons;
+        (self.row, self.button, self.turn, self.asked_rows) = (0, 0, 0, 0);
+        self.lines.clear();
+        self.featured.clear();
+        self.words.clear();
+        self.film = Film::default();
+        self.sources.clear();
+        self.last_group = None;
+        self.addons = addons();
+        self.was_signed_in = true;
+        self.busy = true;
+        core::load_home();
+        self.fill();
+        self.tell_going();
+    }
+
+    pub fn update_came(&mut self, name: String, file: String) {
+        if self.update.as_ref().is_none_or(|update| update.0 != name) && self.page != Page::Playing {
+            self.say(&format!("Version {name} is ready. It’s in the sidebar."));
+        }
+        self.update = Some((name, file));
+    }
+
+    /// Which pictures of people the sidebar shows.
+    pub fn person(&self) -> Option<crate::profiles::Person> {
+        let (id, _) = crate::profiles::here()?;
+        crate::profiles::account().filter(|account| account.several())?.person(&id).cloned()
     }
 
     /// Android keeps a list of what is being watched, and home screens show it.
@@ -483,14 +565,14 @@ impl Tv {
 
     /// The next of the big ones, by itself.
     pub fn turn_by_itself(&mut self) {
-        if self.page == Page::Rows && self.turning() && self.turned.elapsed() >= TURN {
+        if self.page == Page::Rows && self.turning() && since(self.turned) >= TURN {
             self.turn_to((self.turn + 1) % self.featured.len());
         }
     }
 
     fn turn_to(&mut self, to: usize) {
         self.turn = to;
-        self.turned = Instant::now();
+        self.turned = now();
         if let Some(next) = self.featured.get((to + 1) % self.featured.len().max(1)) {
             crate::pictures::soon(&next.back, crate::pictures::Size::Full);
             crate::pictures::soon(&next.logo, crate::pictures::Size::Logo);
@@ -710,7 +792,7 @@ impl Tv {
         core::read(|tv| tv.ctx.profile.auth.as_ref().map(|auth| auth.user.email.clone())).flatten().unwrap_or_default()
     }
 
-    pub fn settings(&self) -> [(&'static str, String); 5] {
+    pub fn settings(&self) -> [(&'static str, String); 6] {
         let on = |on: bool| if on { "On" } else { "Off" }.to_owned();
         [
             ("Play the Best Source by Itself", on(self.set.best)),
@@ -720,6 +802,7 @@ impl Tv {
                 code => language(code),
             }),
             ("Audio Language", if self.set.audio.is_empty() { "Original".to_owned() } else { language(&self.set.audio) }),
+            ("Look for New Versions", on(self.set.updates)),
             (if core::signed_in() { "Sign Out" } else { "Sign In" }, String::new()),
         ]
     }
@@ -749,7 +832,7 @@ impl Tv {
         };
         self.lean = Lean { x, y, new: x != 0. || y != 0. };
         self.pushed = key == "ok";
-        self.turned = Instant::now();
+        self.turned = now();
         if self.side.is_some() {
             return self.press_side(key);
         }
@@ -762,6 +845,7 @@ impl Tv {
                     self.fill();
                 }
             }
+            Page::Who => {}
             Page::Rows => self.press_rows(key),
             Page::Film if self.out => self.press_sources(key),
             Page::Film => self.press_film(key),
@@ -776,8 +860,23 @@ impl Tv {
     fn press_side(&mut self, key: &str) {
         let Some(at) = self.side else { return };
         match key {
+            // Over the pages: who is watching. Over the settings: a new version, when there is one.
+            "up" if at == SIDE_WHO => {}
+            "up" if at == 0 && crate::profiles::can_switch() => self.side = Some(SIDE_WHO),
+            "up" if at == SIDE_UPDATE => self.side = Some(TABS.len() - 2),
+            "up" if at + 1 == TABS.len() && self.update.is_some() => self.side = Some(SIDE_UPDATE),
             "up" => self.side = Some(at.saturating_sub(1)),
+            "down" if at == SIDE_WHO => self.side = Some(0),
+            "down" if at == SIDE_UPDATE => self.side = Some(TABS.len() - 1),
+            "down" if at + 2 == TABS.len() && self.update.is_some() => self.side = Some(SIDE_UPDATE),
             "down" => self.side = Some((at + 1).min(TABS.len() - 1)),
+            "ok" if at == SIDE_WHO => self.ask_who(false),
+            "ok" if at == SIDE_UPDATE => {
+                if let Some((_, file)) = self.update.clone() {
+                    player::tell(Order::Install { file });
+                }
+            }
+            "left" | "right" if at >= TABS.len() => self.side = None,
             "back" if self.tab == Tab::Home => player::tell(Order::Leave),
             "back" => {
                 self.go_to(Tab::Home);
@@ -866,7 +965,7 @@ impl Tv {
                 }
                 self.look();
             }
-            (Zone::Settings, "down") => self.set_at = (self.set_at + 1).min(4),
+            (Zone::Settings, "down") => self.set_at = (self.set_at + 1).min(5),
             (Zone::Settings, "up") if self.set_at > 0 => self.set_at -= 1,
             (Zone::Settings, "ok" | "right") => self.change_setting(key),
             (_, "up" | "back" | "left") => self.open_side(),
@@ -888,6 +987,7 @@ impl Tv {
                 self.set.subs = if to.is_empty() { "off" } else { to }.to_owned();
             }
             3 => self.set.audio = step(&self.set.audio).to_owned(),
+            4 => self.set.updates = !self.set.updates,
             _ if key != "ok" => return,
             _ if core::signed_in() => {
                 core::sign_out();
@@ -956,7 +1056,7 @@ impl Tv {
         self.sources.clear();
         self.sources_for.clear();
         self.tried.clear();
-        self.auto = play.then(Instant::now);
+        self.auto = play.then(now);
         core::load_film(&item.kind, &item.id, None);
         if play {
             self.wait_to_play();
@@ -1277,7 +1377,7 @@ impl Tv {
         if !self.set.best {
             return self.open_sources();
         }
-        self.auto = Some(Instant::now());
+        self.auto = Some(now());
         self.wait_to_play();
         self.try_to_play();
     }
@@ -1293,7 +1393,7 @@ impl Tv {
 
     /// Not the very first that comes, unless it is as good as it gets: all have answered, or enough time went by.
     fn try_to_play(&mut self) {
-        let Some(since) = self.auto else { return };
+        let Some(asked) = self.auto else { return };
         if self.film.video.is_empty() || self.sources_for != self.film.video {
             if self.film.answered && self.film.preview.is_none() {
                 self.auto = None;
@@ -1302,8 +1402,8 @@ impl Tv {
             return;
         }
         let good = self.sources.iter().position(|source| source.good && !self.tried.contains(&source.url));
-        let patient = since.elapsed() < Duration::from_secs(5);
-        if self.loading > 0 && (patient || good.is_none()) && since.elapsed() < Duration::from_secs(35) {
+        let patient = since(asked) < Duration::from_secs(5);
+        if self.loading > 0 && (patient || good.is_none()) && since(asked) < Duration::from_secs(35) {
             return;
         }
         self.auto = None;
@@ -1359,7 +1459,7 @@ impl Tv {
         self.ms = self.film.at;
         self.len = 0;
         self.ready = 0;
-        self.when = Instant::now();
+        self.when = now();
         self.speed = 1.;
         self.fast = false;
         self.audio.clear();
@@ -1408,7 +1508,7 @@ impl Tv {
         if self.paused || self.waiting {
             return self.ms;
         }
-        self.ms + (self.when.elapsed().as_secs_f32() * 1000. * self.speed) as u64
+        self.ms + (since(self.when).as_secs_f32() * 1000. * self.speed) as u64
     }
 
     /// What is said now, from an add-on's subtitles.
@@ -1418,7 +1518,7 @@ impl Tv {
 
     /// Called with every picture: the buttons go by themselves.
     pub fn tick(&mut self) {
-        if self.shown && !self.paused && self.pick.is_empty() && !self.info && self.hide.elapsed() > HIDE_AFTER {
+        if self.shown && !self.paused && self.pick.is_empty() && !self.info && since(self.hide) > HIDE_AFTER {
             self.show_buttons(false);
         }
     }
@@ -1504,12 +1604,15 @@ impl Tv {
             return self.media_key(name);
         }
         if let Said::Open { kind, id } = said {
-            if core::started() && !self.addons.is_empty() {
+            if self.page != Page::Who && core::started() && !self.addons.is_empty() {
                 self.open_wanted(kind, id);
             } else {
                 self.wanted = Some((kind, id));
             }
             return;
+        }
+        if let Said::Kept { why } = &said {
+            return self.say(why);
         }
         if self.page != Page::Playing {
             return;
@@ -1517,7 +1620,7 @@ impl Tv {
         match said {
             Said::State { playing, waiting } => {
                 self.ms = self.clock();
-                self.when = Instant::now();
+                self.when = now();
                 if self.waiting && !waiting {
                     tracing::info!("the film goes");
                 }
@@ -1531,13 +1634,13 @@ impl Tv {
                 let first = self.len == 0 && len > 0;
                 self.ms = ms;
                 self.len = len;
-                self.when = Instant::now();
+                self.when = now();
                 self.ready = ready;
                 if first {
                     self.words_by_themselves();
                 }
-                if len > 0 && !self.waiting && self.told.elapsed() > Duration::from_secs(1) {
-                    self.told = Instant::now();
+                if len > 0 && !self.waiting && since(self.told) > Duration::from_secs(1) {
+                    self.told = now();
                     core::player(ActionPlayer::TimeChanged { time: ms, duration: len, device: DEVICE.into() });
                 }
             }
@@ -1566,7 +1669,7 @@ impl Tv {
                 self.film.at = if self.len > 0 { self.clock() } else { self.film.at };
                 if self.tried.len() < 4 {
                     self.say("That one didn't play. Trying the next…");
-                    self.auto = Some(Instant::now() - Duration::from_secs(5));
+                    self.auto = Some(now() - Duration::from_secs(5));
                     self.try_to_play();
                 } else {
                     self.stop();
@@ -1579,7 +1682,7 @@ impl Tv {
                     self.pause(true);
                 }
             }
-            Said::Key { .. } | Said::Open { .. } => {}
+            Said::Kept { .. } | Said::Key { .. } | Said::Open { .. } => {}
         }
     }
 
@@ -1596,7 +1699,7 @@ impl Tv {
         self.show_buttons(false);
         player::tell(Order::Stop);
         core::load_film(&self.film.kind, &self.film.id, Some(&next.id));
-        self.auto = Some(Instant::now());
+        self.auto = Some(now());
         self.wait_to_play();
         self.say(&format!("Next: {}", next.title));
         true
@@ -1604,7 +1707,7 @@ impl Tv {
 
     fn pause(&mut self, pause: bool) {
         self.ms = self.clock();
-        self.when = Instant::now();
+        self.when = now();
         self.paused = pause;
         player::tell(if pause { Order::Pause } else { Order::Play });
         core::player(ActionPlayer::PausedChanged { paused: pause });
@@ -1613,7 +1716,7 @@ impl Tv {
     fn jump(&mut self, by: i64) {
         let most = if self.len > 0 { self.len.saturating_sub(1500) } else { u64::MAX };
         self.ms = self.clock().saturating_add_signed(by * 1000).min(most);
-        self.when = Instant::now();
+        self.when = now();
         player::tell(Order::Seek { ms: self.ms });
         if self.len > 0 {
             core::player(ActionPlayer::Seek { time: self.ms, duration: self.len, device: DEVICE.into() });
@@ -1641,7 +1744,7 @@ impl Tv {
     }
 
     fn come_out(&mut self) {
-        self.hide = Instant::now();
+        self.hide = now();
         self.show_buttons(true);
     }
 
@@ -1654,7 +1757,7 @@ impl Tv {
     }
 
     fn press_playing(&mut self, key: &str, again: bool) {
-        self.hide = Instant::now();
+        self.hide = now();
         if self.out {
             self.press_sources(key);
             return;
@@ -1729,7 +1832,7 @@ impl Tv {
 
     fn speed(&mut self, to: f32) {
         self.ms = self.clock();
-        self.when = Instant::now();
+        self.when = now();
         self.speed = to;
         player::tell(Order::Speed { to });
     }

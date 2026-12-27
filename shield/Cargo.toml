@@ -1,6 +1,6 @@
 [package]
 name = "stremio-tv-shield"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false
@@ -29,6 +29,7 @@ futures = "0.3"
 http = "1"
 url = "2"
 chrono = "0.4"
+sha2 = "0.10"
 image = { version = "0.25.10", default-features = false, features = ["webp", "png", "jpeg"] }
 qrcode = { version = "0.14", default-features = false }
 tracing = { version = "0.1", features = ["release_max_level_info"] }
