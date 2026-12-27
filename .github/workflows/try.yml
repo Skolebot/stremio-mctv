@@ -19,7 +19,7 @@ jobs:
         with:
           name: Stremio-TV-setup
           path: setup
-          run-id: 52166926050
+          run-id: 52183442980
           github-token: ${{ github.token }}
       - name: A software graphics card
         shell: bash
@@ -30,6 +30,16 @@ jobs:
           7z x -y mesa.7z -omesa > /dev/null
           ls mesa mesa/x64 | head -40
           python -m pip install -q pillow
+      - name: Whoever has 1.4.2
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.4.2 -p 'Stremio-TV-Windows.exe' -D old
+          $p = Start-Process -PassThru old/Stremio-TV-Windows.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+          $p.WaitForExit(120000); "1.4.2: installer ended with $($p.ExitCode)"
+          Start-Sleep 15; Get-Process stremio-native -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2
+          Get-ChildItem "$env:LOCALAPPDATA\stremio-mctv" | Format-Table Length,Name
       - name: Install
         shell: pwsh
         run: |
