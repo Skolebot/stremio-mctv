@@ -84,11 +84,11 @@ export component GlassTrack inherits Rectangle {
         // (Pressed against an end it is squeezed, too.)
         let far = root.held ? abs(root.pull / root.p) : 0;
         let long = max(clamp(speed / 1500, 0, 1), clamp(far / 60, 0, 0.7));
-        root.stretch-speed += ((long - root.stretch) * 420 - root.stretch-speed * 21) * dt;
+        root.stretch-speed += ((long - root.stretch) * 420 - root.stretch-speed * 14) * dt;
         root.stretch += root.stretch-speed * dt;
-        root.size-speed += (((root.held ? 1 : 0) - root.size) * 380 - root.size-speed * 25) * dt;
+        root.size-speed += (((root.held ? 1 : 0) - root.size) * 620 - root.size-speed * 30) * dt;
         root.size += root.size-speed * dt;
-        root.melted += (root.held ? 1 : -1) * min(dt / (root.held ? 0.2 : 0.3), root.held ? 1 - root.melted : root.melted);
+        root.melted += (root.held ? 1 : -1) * min(dt / (root.held ? 0.16 : 0.28), root.held ? 1 - root.melted : root.melted);
         let give = sign(root.pull / 1px) * (1 - 1 / (far * 0.012 + 1)) * (root.gives / 1px);
         root.over-speed += ((give - root.over) * 330 - root.over-speed * 26) * dt;
         root.over += root.over-speed * dt;
@@ -137,15 +137,15 @@ export component GlassTrack inherits Rectangle {
 
         // The knob.
         private property <float> large: clamp(root.size, 0, 1.3);
-        private property <length> wide: root.knob-width * (1 + 0.42 * self.large) * (1 + 0.3 * clamp(root.stretch, -0.5, 1.2));
-        private property <length> high: root.knob-height * (1 + 0.62 * self.large) * (1 - 0.17 * clamp(root.stretch, -0.5, 1.2));
+        private property <length> wide: root.knob-width * (1 + 0.4 * self.large) * (1 + 0.14 * clamp(root.stretch, -0.8, 1.4));
+        private property <length> high: root.knob-height * (1 + 0.5 * self.large) * (1 - 0.12 * clamp(root.stretch, -0.8, 1.4));
         // (Slow at both ends.)
         private property <float> clear: root.melted * root.melted * (3 - 2 * root.melted);
         Glow {
             x: moved.spot - self.width / 2; y: (parent.height - self.height) / 2 + (1.5 + 5 * moved.clear) * root.p;
             width: moved.wide; height: moved.high; border-radius: self.height / 2;
             blur: (8 + 18 * moved.clear) * root.p;
-            tone: #000000.mix(root.fill, 1 - moved.clear).with-alpha(0.38 + 0.02 * moved.clear);
+            tone: #000000.mix(root.fill, 1 - moved.clear).with-alpha(0.38 - 0.14 * moved.clear);
         }
         Rectangle {
             x: moved.spot - self.width / 2; y: (parent.height - self.height) / 2;

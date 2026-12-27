@@ -62,14 +62,16 @@ const LENS: Look = Look {
     menu: false,
     lens: true,
 };
-/// The knob of a slider while it's held: nothing between you and what's behind, but at its rim the line it's on
-/// runs out up and down.
-const KNOB: Look = Look {
-    tone: [0.97, 0.035, 1.05],
-    frost: 0.0,
-    bend: [12.0, 30.0],
-    rim: [0.5, 0.42, 1.3, 0.1],
-    hair: [0.45, 0.3],
+/// The knob of a slider, measured from Apple's own film of one: it's white at rest (that's what is laid over it),
+/// and as it clears, what's behind comes into focus. Then there's nothing between you and the line, but at the
+/// rim the line's colour runs out up and down, and all round it. Here `tone` is: how white, how dark at the top;
+/// `bend`: how deep the rim is at the round ends and along the flat ones, in halves of the height.
+static KNOB: Look = Look {
+    tone: [0.12, 0.05, 0.0],
+    frost: 5.0,
+    bend: [0.52, 0.12],
+    rim: [0.0; 4],
+    hair: [0.0, 0.0],
     menu: false,
     lens: false,
 };
@@ -79,7 +81,7 @@ const MENU: Look = Look { frost: 8.8, hair: [0.5, 0.2], menu: true, ..DOCK };
 const SHADER: &str = r#"
 uniform shader behind;
 uniform float4 box;     // middle, half of the size
-uniform float4 form;    // corner radius, pixels to a point, is it a menu, is it a circle
+uniform float4 form;    // corner radius, pixels to a point, is it a menu (2: a knob), is it a circle
 uniform float3 tone;
 uniform float2 bend;
 uniform float2 hair;
@@ -126,7 +128,33 @@ half4 main(float2 p) {
     float deep = max(-shape.x, 0.0) / s;
     float up = abs(shape.z);
     float3 c;
-    if (form.z > 0.5) {
+    if (form.z > 1.5) {
+        float2 at = off / box.zw;
+        // Clear in the middle; the last points before the rim look in towards the middle, ever farther.
+        // (Most where the line comes in, less where it goes out, hardly along the flat edges. All of it grows with the knob.)
+        float small = min(box.z, box.w);
+        float zone = small * mix(bend.y, bend.x, smoothstep(0.0, 0.75, abs(shape.y)) * (shape.y > 0.0 ? 0.5 : 1.0));
+        float edge = clamp(1.0 - deep * s / zone, 0.0, 1.0);
+        float turn = edge * edge;
+        float2 from = p - shape.yz * small * 1.05 * turn;
+        // (Red bends least and blue most, but only right at the rim.)
+        float2 apart = shape.yz * 0.9 * s * turn;
+        c = float3(look(from + apart).r, look(from).g, look(from - apart).b);
+        // White over it, less at the top, where it's in its own shade.
+        c += (1.0 - c) * tone.x * smoothstep(-1.0, 0.1, at.y);
+        c *= 1.0 - tone.y * (1.0 - smoothstep(-1.0, -0.2, at.y));
+        // The rim has the colour of the line in it: deep above, bright at the sides, white below.
+        float3 dye = look(box.xy - float2(0.45 * box.z, 0.0));
+        float3 sea = float3(dye.r, max(dye.g, 0.86 * dye.b), dye.b);
+        float below = smoothstep(0.35, 0.95, shape.z);
+        float above = smoothstep(0.5, 0.98, -shape.z);
+        float3 hue = mix(mix(sea, dye * 0.86, above), float3(1.0), below);
+        float half_px = 0.5 / s;
+        float line = (part(deep + half_px, 1.5) - part(max(deep - half_px, 0.0), 1.5)) / (2.0 * half_px);
+        c = mix(c, hue, clamp(line * 1.15, 0.0, 1.0) * mix(0.88, 1.0, below));
+        c += hue * 0.16 * exp(-deep / 1.8) * (1.0 - above);
+        c = mix(c, cover.rgb, cover.a);
+    } else if (form.z > 0.5) {
         // A menu: a near picture, bent at the edge, and light spilling in from
         // all round it. Brightness is held in, so white text can be read.
         float sheet = form.x < 0.5 ? 0.0 : 1.0; // a sidebar: no bend, no line
@@ -240,16 +268,17 @@ fn filter(shape: &RRect, look: &Look, cover: [f32; 4], scale: f32) -> Option<Ima
     let bounds = shape.rect();
     let half = (bounds.width() / 2., bounds.height() / 2.);
     let corner = shape.simple_radii().x.min(half.0).min(half.1);
-    let blur = look.frost * scale;
+    let knob = std::ptr::eq(look, &KNOB);
+    let blur = look.frost * scale * if knob { cover[3] } else { 1. };
     // (In focus: what is there itself.)
-    let blurred = if blur > 0. { Some(image_filters::blur((blur, blur), TileMode::Mirror, None, None)?) } else { None };
+    let blurred = if blur > 0.05 { Some(image_filters::blur((blur, blur), TileMode::Mirror, None, None)?) } else { None };
     EFFECT.with(|effect| {
         let mut shader = RuntimeShaderBuilder::new(effect.clone()?);
         let mut fits = true;
         let mut set = |name: &str, value: &[f32]| fits &= shader.set_uniform_float(name, value).is_ok();
         set("box", &[bounds.center_x(), bounds.center_y(), half.0, half.1]);
         let circle = (half.0 - half.1).abs() < scale && corner > 0.97 * half.0.min(half.1);
-        set("form", &[corner, scale, f32::from(u8::from(look.menu)), f32::from(u8::from(circle))]);
+        set("form", &[corner, scale, if knob { 2. } else { f32::from(u8::from(look.menu)) }, f32::from(u8::from(circle))]);
         set("tone", &look.tone);
         set("bend", &look.bend);
         set("hair", &look.hair);
