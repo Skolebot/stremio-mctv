@@ -42,6 +42,12 @@ for i in range(160):
         m['videos'] = vs
     (shows if show else films).append(m)
 byid = {m['id']: m for m in films + shows}
+try:
+    # A real show, whose fillers are known.
+    import urllib.request
+    _n = json.loads(urllib.request.urlopen(urllib.request.Request('https://v3-cinemeta.strem.io/meta/series/tt0409591.json', headers={'User-Agent': 'Mozilla/5.0'}), timeout=20).read())['meta']
+    shows.append(_n); byid[_n['id']] = _n; print('naruto', len(_n['videos']), _n['videos'][0], flush=True)
+except Exception as e: print('no naruto', e, flush=True)
 def small(m): return {k: v for k, v in m.items() if k != 'videos'}
 CH = [('Arena Sport 1','s'),('Arena Sport 2','s'),('Pitch Live','s'),('North One','n'),('Harbor News','n'),('Velvet Cinema','m'),('Little Fox','k'),('Atlas','d'),('Court & Course','s'),('Wheel TV','s'),('Tonight','n'),('Channel Sixteen','m'),('Kitchen Table','d'),('Copper Music','k')] + [(f'Local {i}', 'nmkd'[i % 4]) for i in range(1, 30)]
 SH = dict(s=[('Football: Northport – Saltholm','Football',120),('Handball: Vester – Holm','Handball',90),('Tennis: Open Final','Tennis',150),('Matchday Studio','Sports',30),('Cycling: Stage 4','Cycling',180),('Ice Hockey: Foxes – Bears','Hockey',135),('Golf: The Coast Masters','Golf',210)], n=[('Morning Report','News',60),('The Hour','News',60),('Weather','News',15),('World Tonight','News',45)], m=[('Midnight Ferry','Movies',115),('Copper Road','Movies',95),('The Last Lantern','Movies',130)], k=[('Fox & Friends of the Forest','Kids',20),('Number Garden','Kids',25),('Songs','Kids',30)], d=[('Deep Coast','Documentary',50),('How Bridges Stand','Documentary',55),('One Pan','Food',30)])
