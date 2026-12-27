@@ -1,13 +1,18 @@
 **Download `Stremio-TV-Windows.exe` below and run it**, also over an older version: your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
-### New in 1.3.1
+### New in 1.4.1
 
-- **Your Stremio profiles.** If your account has profiles (a part of Stremio Supporter), they are here too: the same ones as in Stremio's own apps, each with its own add-ons, library and history.
-- **"Who's Watching?"** at the start, with a card of glass for each profile. Arrow keys, the mouse wheel or a click choose one; a PIN can be typed straight away.
-- **Add, edit and delete profiles** from the main one: name, picture, PIN, and whether it may change add-ons. Deleting one removes it in all Stremio apps.
-- Profiles that may not change add-ons can't do it here either.
+- **The app updates itself.** A small row in the sidebar shows when a new version is on its way. Press **Restart** to put it in at once, or just close the app and it goes in by itself. Never in the middle of a film.
+- **A new "Who's Watching?"** The pictures rise under the pointer and glow in their own colours, and those colours flow slowly through the room.
+- **PINs on a keypad of glass.** Click the field or pull it down. Typing on the keyboard works too, straight away.
+- **Hold a profile to edit it**, as on an iPhone: they shake, click one to change it, hold again to stop. (In the main profile.)
+- **Window buttons on the side you like.** Settings > Interface > Window buttons: right, or left in a Mac's order.
 
-Profiles are new and were tried with a stand-in for Stremio's service, so tell me if something is off.
+Coming from 1.3.1 or older? Install this one by hand, once. After that they come by themselves.
+
+To find new versions, the app asks GitHub when it starts and every six hours. You can turn that off: Settings > General > Update automatically.
+
+Profiles were tried with a stand-in for Stremio's service, so tell me if something is off.
 
 ### Good to know
 
