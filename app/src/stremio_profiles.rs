@@ -468,6 +468,7 @@ pub async fn start(ui: &MainWindow, runtime: &App) {
     let here = signed_in(runtime);
     crate::home_rows::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
     crate::player_habits::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
+    crate::live_kept::load(here.as_ref().map_or("", |(id, _)| id.as_str())).await;
     let still_open = crate::pin_timer::still_open().await;
     let gate = !still_open && here.as_ref().zip(kept.as_ref()).is_some_and(|((id, _), account)| account.several() && account.person(id).is_some());
     {
@@ -515,6 +516,7 @@ pub fn heard(event: &Event, ui: &slint::Weak<MainWindow>, runtime: &App) {
                 forget().await;
                 crate::home_rows::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
                 crate::player_habits::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
+                crate::live_kept::load(&signed_in(&runtime).map(|(id, _)| id).unwrap_or_default()).await;
                 refresh_rows(ui.clone(), runtime.clone());
                 if refresh(&ui, &runtime).await.is_ok() && state().account.as_ref().is_some_and(Account::several) {
                     state().gate = true;
@@ -540,6 +542,7 @@ pub fn heard(event: &Event, ui: &slint::Weak<MainWindow>, runtime: &App) {
                 forget().await;
                 crate::home_rows::load("").await;
                 crate::player_habits::load("").await;
+                crate::live_kept::load("").await;
                 show(&ui, &runtime);
                 on_screen(&ui, |ui| {
                     ui.set_show_stremio_picker(false);
@@ -734,6 +737,7 @@ pub fn setup(ui: &MainWindow, runtime: &App, navigation: &NavigationController, 
                     if *another {
                         crate::home_rows::load(&id).await;
                         crate::player_habits::load(&id).await;
+                        crate::live_kept::load(&id).await;
                         refresh_rows(ui.clone(), runtime.clone());
                     }
                 }

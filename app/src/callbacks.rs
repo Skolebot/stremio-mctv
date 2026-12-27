@@ -116,6 +116,7 @@ pub fn setup_ui_callbacks(
     crate::subtitle_sync::setup(ui, runtime);
     models::ideas::setup(ui, runtime, &navigation);
     crate::people::setup(ui, runtime);
+    crate::offline::watch(ui);
     models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);
     models::search::setup(ui, runtime, &navigation);
@@ -193,7 +194,10 @@ pub fn setup_ui_callbacks(
                 }
                 return;
             }
-            let Some((selected, stream_name)) = playback_selections.resolve(selection_id.as_str())
+            let saved = selection_id.strip_prefix(crate::offline::SAVED).and_then(|video| crate::offline::selection(&runtime, video));
+            let Some((selected, stream_name)) = saved
+                .map(|selected| (selected, "This PC".to_owned()))
+                .or_else(|| playback_selections.resolve(selection_id.as_str()))
             else {
                 tracing::warn!(selection_id = %selection_id, "playback selection expired");
                 if let Some(ui) = ui_weak.upgrade() {
@@ -551,7 +555,10 @@ pub fn setup_ui_callbacks(
                             )
                             .await
                         {
-                            Ok(_) => {
+                            Ok(job) => {
+                                if let Some(request) = &selected.stream_request {
+                                    crate::season_downloads::remember(job.id, request.path.id.clone()).await;
+                                }
                                 crate::downloads::project_active_profile(ui_weak.clone()).await;
                                 let _ = ui_weak.upgrade_in_event_loop(|ui| {
                                     good_news(&ui, "Downloading. It’s in Downloads.");

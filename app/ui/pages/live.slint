@@ -26,6 +26,12 @@ export struct LiveCard {
 }
 
 export struct LiveShow {
+    id: string,
+    // The time it begins at, for a reminder.
+    begins: string,
+    reminded: bool,
+    // It's over, and the add-on may still have it.
+    kept: bool,
     title: string,
     text: string,
     time: string,
@@ -44,7 +50,48 @@ export struct LiveChannel {
     logo: image,
     logo-url: string,
     tone: color,
+    favorite: bool,
     shows: [LiveShow],
+}
+
+export global Live {
+    callback love(string);
+    // Channel, kind, the channel's name, the programme, when it begins.
+    callback remind(string, string, string, string, string);
+    callback replay(string, string, string);
+    // Something begins that somebody wanted to be reminded of.
+    in-out property <bool> due;
+    in-out property <string> due-title;
+    in-out property <string> due-channel;
+    in-out property <string> due-time;
+    in-out property <string> due-id;
+    in-out property <string> due-kind;
+    callback watch-due();
+}
+
+export component LiveReminder inherits Rectangle {
+    in property <length> u;
+    private property <float> out: 0;
+    init => { root.out = 1; }
+    animate out { duration: 420ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    width: 330 * u;
+    height: 92 * u;
+    border-radius: 20 * u;
+    background: Tv.glass-panel;
+    drop-shadow-blur: 34 * u;
+    drop-shadow-offset-y: 10 * u;
+    drop-shadow-color: #00000080;
+    opacity: root.out;
+    TouchArea { }
+    Timer { interval: 45s; running: true; triggered => { Live.due = false; } }
+    Rectangle {
+        x: 14 * u; width: 40 * u; height: 40 * u; border-radius: 20 * u; background: #ff3b30;
+        Image { width: 20 * u; height: 20 * u; source: @image-url("../assets/images/icons/tv/bell.svg"); colorize: white; }
+    }
+    Text { x: 66 * u; y: 14 * u; width: parent.width - 100 * u; text: Live.due-time + "  ·  " + Live.due-channel; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; font-weight: 600; overflow: elide; }
+    Text { x: 66 * u; y: 30 * u; width: parent.width - 80 * u; text: Live.due-title; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 700; overflow: elide; }
+    TvPill { x: 66 * u; y: 54 * u; height: 28 * u; u: root.u; label: @tr("Watch"); clicked => { Live.watch-due(); } }
+    RoundButton { x: parent.width - 32 * u; y: 8 * u; width: 22 * u; height: 22 * u; u: root.u; icon-size: 11 * u; icon: @image-url("../assets/images/icons/close.svg"); accessible-name: @tr("Dismiss"); clicked => { Live.due = false; } }
 }
 
 component Chip inherits ButtonSurface {
@@ -233,6 +280,24 @@ export component LivePage inherits Page {
             label: @tr("Watch This Channel");
             clicked => { root.about-open = false; root.watch(root.about-on.id, root.about-on.media-type); }
         }
+        if (root.about.kept) : MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/history.svg");
+            label: @tr("Watch This Programme");
+            clicked => { root.about-open = false; Live.replay(root.about-on.id, root.about-on.media-type, root.about.id); }
+        }
+        if (!root.about.live && !root.about.past && root.about.begins != "") : MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/bell.svg");
+            label: root.about.reminded ? @tr("Don’t Remind Me") : @tr("Remind Me");
+            clicked => { root.about-open = false; Live.remind(root.about-on.id, root.about-on.media-type, root.about-on.name, root.about.title, root.about.begins); }
+        }
+        MenuRow {
+            u: root.u;
+            icon: @image-url("../assets/images/icons/tv/heart.svg");
+            label: root.about-on.favorite ? @tr("Remove Channel from Favorites") : @tr("Add Channel to Favorites");
+            clicked => { root.about-open = false; Live.love(root.about-on.id); }
+        }
     }
 
     Rectangle {
@@ -366,6 +431,8 @@ export component LivePage inherits Page {
                         }
                         Text { x: 2 * u; y: parent.height + 8 * u; width: parent.width - 4 * u; text: channel.name; color: tap.has-hover ? white : Tv.second; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; overflow: elide; }
                         tap := TouchArea { mouse-cursor: pointer; clicked => { root.watch(channel.id, channel.media-type); } }
+                        if (channel.favorite || tap.has-hover || like.has-hover) : Image { x: parent.width - 26 * u; y: 10 * u; width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/heart.svg"); colorize: channel.favorite ? #ff375f : #ffffffb3; }
+                        like := TouchArea { x: parent.width - 36 * u; y: 0; width: 36 * u; height: 34 * u; mouse-cursor: pointer; clicked => { Live.love(channel.id); } }
                     }
                 }
 
@@ -395,7 +462,9 @@ export component LivePage inherits Page {
                             transform-scale: own.pressed ? 0.97 : 1;
                             animate transform-scale { duration: 240ms; easing: Motion.spring; }
                             Sign { u: root.u; width: parent.width - 28 * u; height: 38 * u; logo: channel.logo; name: channel.name; }
+                            if (channel.favorite || own.has-hover || love.has-hover) : Image { x: parent.width - 18 * u; y: 6 * u; width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/heart.svg"); colorize: channel.favorite ? #ff375f : #ffffff80; }
                             own := TouchArea { mouse-cursor: pointer; clicked => { root.watch(channel.id, channel.media-type); } }
+                            love := TouchArea { x: parent.width - 28 * u; y: 0; width: 28 * u; height: 26 * u; mouse-cursor: pointer; clicked => { Live.love(channel.id); } }
                         }
                         Rectangle {
                             x: 38 * u + root.side;
@@ -422,6 +491,7 @@ export component LivePage inherits Page {
                                         x: tile.cut + 13 * u; y: 34 * u; width: max(0px, parent.width - self.x - 8 * u);
                                         text: self.width < 40 * u ? "" : show.time; color: show.past ? Tv.third : Tv.second; font-family: Tv.text-font; font-size: 12 * u; overflow: elide;
                                     }
+                                    if (show.reminded) : Image { x: parent.width - 19 * u; y: 7 * u; width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/bell.svg"); colorize: #ff9f0a; }
                                     over := TouchArea {
                                         function tell() {
                                             root.about = show;
@@ -460,7 +530,7 @@ export component LivePage inherits Page {
                         if (root.across > 1px) : Chip { u: root.u; label: root.today ? @tr("Now") : @tr("Start"); clicked => { root.to = 0px; } }
                         RoundButton { u: root.u; width: 30 * u; height: 30 * u; enabled: root.across > 0px; opacity: self.enabled ? 1 : 0.4; icon: @image-url("../assets/images/icons/tv/chevron-left.svg"); accessible-name: @tr("Earlier"); clicked => { root.to = max(0px, root.across - 120 * root.minute); } }
                         RoundButton { u: root.u; width: 30 * u; height: 30 * u; icon: @image-url("../assets/images/icons/tv/chevron-right.svg"); accessible-name: @tr("Later"); clicked => { root.to = min(max(0px, root.wide - root.seen), root.across + 120 * root.minute); } }
-                        if (!root.today) : Chip { u: root.u; label: @tr("Previous Day"); clicked => { root.other-day(-1); } }
+                        Chip { u: root.u; label: @tr("Previous Day"); clicked => { root.other-day(-1); } }
                         Chip { u: root.u; label: @tr("Next Day"); clicked => { root.other-day(1); } }
                     }
                     Rectangle {

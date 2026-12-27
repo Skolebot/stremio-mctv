@@ -999,6 +999,7 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
     }
     facts.show(ui);
     ui.set_detail_is_series(kind == "series");
+    crate::offline::show(ui);
     ui.set_detail_is_channel(kind == "tv");
     ui.set_detail_is_in_library(is_in_library);
     ui.set_detail_is_watched(item.is_some_and(|item| item.watched()));
@@ -1443,6 +1444,7 @@ pub fn sync(
                     progress,
                     can_play: false,
                     mark: crate::filler::mark(selected_id, &video.id).into(),
+                    saved: crate::offline::is_saved(&video.id),
                 });
             }
         }

@@ -36,6 +36,9 @@ export global Extras {
     in-out property <string> person-note;
     in-out property <image> person-picture;
     in-out property <string> person-picture-url;
+    // No internet; and: the film whose page is open is on this PC.
+    in-out property <bool> offline;
+    in-out property <bool> film-saved;
     in-out property <bool> find-people: true;
     callback change-find-people(bool);
 }

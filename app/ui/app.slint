@@ -40,7 +40,7 @@ import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
 import { SearchIdeas, SearchIdea } from "components/search_ideas.slint";
 import { HomeRows, HomeRow } from "components/home_rows.slint";
-import { LivePage, LiveCard, LiveShow, LiveChannel } from "pages/live.slint";
+import { LivePage, LiveCard, LiveShow, LiveChannel, Live, LiveReminder } from "pages/live.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
 import { SearchPage } from "pages/search.slint";
 import { DownloadsPage, DownloadItem } from "pages/downloads.slint";
@@ -95,7 +95,7 @@ component GuideSectionTitle inherits Text {
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
 import { ChapterItem } from "components/player_extras.slint";
-export { Behind, Choices, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { Live, Behind, Choices, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -2350,6 +2350,13 @@ export component MainWindow inherits Window {
             }
         }
         }
+        }
+
+        if (Live.due) : LiveReminder {
+            u: root.ui-unit / 14;
+            x: parent.width - self.width - 22 * self.u;
+            y: 62 * self.u;
+            z: 1100;
         }
 
         if (root.effective-show-player) : PlayerPage {

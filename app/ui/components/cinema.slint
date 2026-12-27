@@ -4,7 +4,7 @@ import { Theme } from "../theme.slint";
 import { ButtonSurface } from "button.slint";
 import { MediaCardItem } from "media_card.slint";
 import { Menus } from "menu_state.slint";
-import { Motion, Shown, Lift, Behind } from "motion.slint";
+import { Motion, Shown, Lift, Behind, Extras } from "motion.slint";
 
 export struct FeaturedItem {
     id: string,
@@ -423,8 +423,29 @@ export component TvSidebar inherits Rectangle {
         if (!root.addons-locked) : SideRow { u: root.u; icon: @image-url("../assets/images/icons/tv/puzzle.svg"); label: @tr("Browse"); chosen: root.active-tab == 3; clicked => { root.change-tab(3); } double-clicked => { root.tab-double-clicked(3); } }
     }
 
+    // No internet: what's on this PC still plays.
+    if (Extras.offline) : Rectangle {
+        x: 12 * u;
+        y: parent.height - 106 * u;
+        width: parent.width - 24 * u;
+        height: 46 * u;
+        border-radius: 12 * u;
+        background: gone.has-hover ? #ffffff1f : #ffffff14;
+        animate background { duration: 140ms; }
+        accessible-role: button;
+        accessible-label: @tr("Offline. Show downloads.");
+        accessible-action-default => { root.change-tab(7); }
+        gone := TouchArea { clicked => { root.change-tab(7); } }
+        Rectangle {
+            x: 9 * u; width: 26 * u; height: 26 * u; border-radius: 13 * u; background: #ff9f0a;
+            Image { width: 14 * u; height: 14 * u; source: @image-url("../assets/images/icons/tv/wifi-off.svg"); colorize: white; }
+        }
+        Text { x: 44 * u; y: 7 * u; width: parent.width - 50 * u; text: @tr("You’re Offline"); color: Tv.label; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; overflow: elide; }
+        Text { x: 44 * u; y: 24 * u; width: parent.width - 50 * u; text: @tr("Downloads still play"); color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; overflow: elide; }
+    }
+
     // A new version, over the account: how far it is, and a button when it's here.
-    if (root.update-state == 2 || root.update-state >= 5) : Rectangle {
+    if (!Extras.offline && (root.update-state == 2 || root.update-state >= 5)) : Rectangle {
         x: 12 * u;
         y: parent.height - 106 * u;
         width: parent.width - 24 * u;

@@ -390,6 +390,12 @@ pub fn setup_ui_callbacks(
                     title,
                     DownloadSourceKind::DirectHttp,
                     None,
+                    weak.upgrade()
+                        .map(|ui| match ui.get_player_active_video_id() {
+                            id if id.is_empty() => ui.get_detail_id().to_string(),
+                            id => id.to_string(),
+                        })
+                        .filter(|id| !id.is_empty()),
                 );
             }
         });
@@ -413,6 +419,7 @@ pub fn setup_ui_callbacks(
                     title,
                     DownloadSourceKind::DirectHttp,
                     Some("srt"),
+                    None,
                 );
             }
         });
@@ -426,6 +433,7 @@ fn enqueue_player_source(
     title: String,
     kind: DownloadSourceKind,
     forced_extension: Option<&'static str>,
+    video: Option<String>,
 ) {
     tokio::spawn(async move {
         let result = async {
@@ -444,7 +452,7 @@ fn enqueue_player_source(
                     })
                 })
                 .unwrap_or_else(|| "mp4".to_owned());
-            manager
+            let job = manager
                 .enqueue(
                     profile_id.as_str(),
                     &title,
@@ -457,6 +465,9 @@ fn enqueue_player_source(
                     },
                 )
                 .await?;
+            if let Some(video) = video {
+                crate::season_downloads::remember(job.id, video).await;
+            }
             Ok::<(), DownloadError>(())
         }
         .await;
@@ -485,6 +496,15 @@ pub async fn project_active_profile(ui_weak: slint::Weak<crate::MainWindow>) {
         list_jobs(profile_id.as_str()).await
     }
     .await;
+    if let Ok(jobs) = &result {
+        let videos = crate::season_downloads::videos().await;
+        crate::offline::set_files(
+            jobs.iter()
+                .filter(|job| job.state == DownloadState::Completed && job.destination.is_file())
+                .filter_map(|job| Some((videos.get(&job.id)?.clone(), job.destination.clone())))
+                .collect(),
+        );
+    }
     let (items, error) = match result {
         Ok(jobs) => (in_order(jobs).into_iter().map(shown).collect::<Vec<_>>(), None),
         Err(error) => (Vec::new(), Some(error.to_string())),
@@ -507,6 +527,7 @@ pub async fn project_active_profile(ui_weak: slint::Weak<crate::MainWindow>) {
         ui.set_downloads_error(error.unwrap_or_default().into());
         ui.set_downloads_loading(false);
         crate::season_downloads::show(&ui);
+        crate::offline::show(&ui);
     });
 }
 

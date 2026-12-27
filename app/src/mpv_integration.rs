@@ -949,6 +949,7 @@ fn apply_player_episode_selector(
                 .unwrap_or_default();
             EpisodeItem {
                 mark: crate::filler::mark(&projection.meta_id, &episode.id).into(),
+                saved: crate::offline::is_saved(&episode.id),
                 id: episode.id.into(),
                 title: episode.title.into(),
                 released: episode.released.into(),

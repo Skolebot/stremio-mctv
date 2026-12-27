@@ -52,6 +52,19 @@ async fn keep() {
     }
 }
 
+/// A single download, and which episode or film it is.
+pub async fn remember(job: String, video: String) {
+    read().await;
+    state().jobs.insert(job, video);
+    keep().await;
+}
+
+/// Which episode or film each download is.
+pub async fn videos() -> HashMap<String, String> {
+    read().await;
+    state().jobs.clone()
+}
+
 async fn read() {
     if state().read {
         return;

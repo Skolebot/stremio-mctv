@@ -24,6 +24,8 @@ const MOST_CHANNELS: usize = 600;
 const MOST_CHIPS: usize = 14;
 const MOST_CARDS: usize = 24;
 const HOURS: i64 = 24;
+/// How far back the guide goes, for add-ons that keep what was on.
+const EARLIEST: i64 = -7;
 const SPORT: [&str; 27] = [
     "sport", "football", "fodbold", "soccer", "tennis", "golf", "basket", "hockey", "handball", "håndbold", "boxing", "mma", "ufc", "wrestling",
     "racing", "formula", "motogp", "cycling", "cykling", "nba", "nfl", "nhl", "mlb", "cricket", "rugby", "olympic", "badminton",
@@ -56,6 +58,8 @@ struct Channel {
 
 #[derive(Clone, Debug, PartialEq)]
 struct Show {
+    /// Its own number, by which an add-on may have it later.
+    id: String,
     title: String,
     text: String,
     picture: String,
@@ -69,6 +73,8 @@ struct State {
     sources: Vec<Source>,
     at: usize,
     genre: String,
+    /// Only the favourites.
+    favorites: bool,
     /// Days from today.
     day: i64,
     channels: Vec<Channel>,
@@ -173,6 +179,7 @@ fn channels(answer: &Value, kind: &str) -> Vec<Channel> {
                     let (from, to) = (time(&video["startTime"])?, time(&video["endTime"])?);
                     let title = Some(text(&video["title"])).filter(|title| !title.is_empty()).unwrap_or_else(|| text(&video["name"]));
                     (from < to).then(|| Show {
+                        id: text(&video["id"]),
                         title,
                         text: text(&video["overview"]),
                         picture: Some(picture(&video["background"])).filter(|link| !link.is_empty()).unwrap_or_else(|| picture(&video["thumbnail"])),
@@ -362,6 +369,7 @@ fn clock(time: DateTime<Utc>) -> String {
 fn day_name(day: i64) -> String {
     match day {
         0 => "Today".to_owned(),
+        -1 => "Yesterday".to_owned(),
         1 => "Tomorrow".to_owned(),
         day => (Local::now().date_naive() + Duration::days(day)).format("%A %-d").to_string(),
     }
@@ -383,6 +391,7 @@ fn tone(id: &str) -> slint::Color {
 
 /// All sports together. (Add-ons name each kind by itself.)
 const SPORTS: &str = "Sports";
+const FAVORITES: &str = "Favorites";
 
 fn of_genre(channel: &Channel, genre: &str) -> bool {
     if genre == SPORTS {
@@ -450,12 +459,23 @@ fn show(ui: &MainWindow) {
     if chips.len() < 2 && here {
         chips.clear();
     }
+    let loved = state.channels.iter().filter(|channel| crate::live_kept::is_favorite(&channel.id)).count();
+    if loved > 0 {
+        chips.insert(0, FAVORITES.to_owned());
+    }
     let genre = if here { state.genre.clone() } else { wanted_genre(&state) };
     if !chips.is_empty() && !source.is_some_and(|source| source.needs_genre) {
         chips.insert(0, String::new());
     }
 
-    let seen: Vec<&Channel> = state.channels.iter().filter(|channel| !here || genre.is_empty() || of_genre(channel, &genre)).collect();
+    let favorites = state.favorites && loved > 0;
+    let genre = if favorites { String::new() } else { genre };
+    let mut seen: Vec<&Channel> = state
+        .channels
+        .iter()
+        .filter(|channel| if favorites { crate::live_kept::is_favorite(&channel.id) } else { !here || genre.is_empty() || of_genre(channel, &genre) })
+        .collect();
+    seen.sort_by_key(|channel| !crate::live_kept::is_favorite(&channel.id));
     let sporty = is_sport([&genre]);
     let card = |channel: &Channel, show: &Show| {
         let live = show.from <= now && show.to > now;
@@ -500,6 +520,10 @@ fn show(ui: &MainWindow) {
                 .shows
                 .iter()
                 .map(|show| LiveShow {
+                    id: show.id.as_str().into(),
+                    begins: show.from.to_rfc3339().into(),
+                    reminded: show.from > now && crate::live_kept::is_reminded(&channel.id, show.from),
+                    kept: show.to <= now && !show.id.is_empty() && show.id != channel.id,
                     title: show.title.as_str().into(),
                     text: show.text.as_str().into(),
                     time: format!("{} – {}", clock(show.from), clock(show.to)).into(),
@@ -514,6 +538,7 @@ fn show(ui: &MainWindow) {
                 shows.push(LiveShow { title: channel.name.as_str().into(), time: "No programme".into(), start: 0., length: HOURS as f32 * 60., live: state.day == 0, ..Default::default() });
             }
             LiveChannel {
+                favorite: crate::live_kept::is_favorite(&channel.id),
                 id: channel.id.as_str().into(),
                 media_type: channel.kind.as_str().into(),
                 name: channel.name.as_str().into(),
@@ -534,7 +559,7 @@ fn show(ui: &MainWindow) {
     ui.set_live_sources(list(state.sources.iter().map(|source| source.name.as_str().into()).collect()));
     ui.set_live_source(source.map(|source| source.name.as_str().into()).unwrap_or_default());
     ui.set_live_chips(list(chips.iter().map(|chip| chip.as_str().into()).collect()));
-    ui.set_live_chip(genre.as_str().into());
+    ui.set_live_chip(if favorites { FAVORITES } else { genre.as_str() }.into());
     ui.set_live_opens((first.hour() * 60 + first.minute()) as f32);
     ui.set_live_day(day_name(state.day).into());
     ui.set_live_today(state.day == 0);
@@ -583,6 +608,10 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |genre| {
             change(&weak, &|state| {
+                state.favorites = genre == FAVORITES;
+                if state.favorites {
+                    return false;
+                }
                 let other = state.genre != genre.as_str();
                 state.genre = genre.to_string();
                 // (Those we found ourselves are only a view of what is here.)
@@ -594,7 +623,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |by| {
             change(&weak, &|state| {
-                let day = (state.day + i64::from(by)).clamp(0, 6);
+                let day = (state.day + i64::from(by)).clamp(EARLIEST, 6);
                 let other = day != state.day;
                 state.day = day;
                 other
@@ -619,10 +648,64 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
             load_meta_details_for_video(&runtime, id.clone(), Some(kind.to_string()), Some(id));
         }
     });
+    let live = ui.global::<crate::Live>();
+    live.on_love({
+        let weak = weak.clone();
+        move |channel| {
+            crate::live_kept::toggle_favorite(&channel);
+            if let Some(ui) = weak.upgrade() {
+                show(&ui);
+            }
+        }
+    });
+    live.on_remind({
+        let weak = weak.clone();
+        move |channel, kind, name, title, begins| {
+            let Ok(from) = DateTime::parse_from_rfc3339(&begins) else { return };
+            crate::live_kept::toggle_reminder(crate::live_kept::Reminder {
+                channel: channel.into(),
+                kind: kind.into(),
+                name: name.into(),
+                title: title.into(),
+                from: from.with_timezone(&Utc),
+            });
+            if let Some(ui) = weak.upgrade() {
+                show(&ui);
+            }
+        }
+    });
+    live.on_replay({
+        let (runtime, navigation) = (runtime.clone(), navigation.clone());
+        let weak = weak.clone();
+        move |channel, kind, programme| {
+            let id = channel.to_string();
+            if let Some(ui) = weak.upgrade() {
+                open_details_route(&ui, &runtime, &navigation, &id);
+                ui.set_detail_asked(true);
+            }
+            load_meta_details_for_video(&runtime, id, Some(kind.to_string()), Some(programme.to_string()));
+        }
+    });
+    live.on_watch_due({
+        let weak = weak.clone();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                let live = ui.global::<crate::Live>();
+                live.set_due(false);
+                if ui.get_show_player() {
+                    ui.invoke_player_close();
+                }
+                ui.invoke_live_watch(live.get_due_id(), live.get_due_kind());
+            }
+        }
+    });
     thread_local! { static CLOCK: RefCell<slint::Timer> = RefCell::default(); }
     let runtime = runtime.clone();
     CLOCK.with_borrow(|timer| {
         timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(30), move || {
+            if let Some(ui) = weak.upgrade() {
+                crate::live_kept::look(&ui);
+            }
             if let Some(ui) = weak.upgrade()
                 && ui.get_show_player()
             {
@@ -720,7 +803,7 @@ mod tests {
     #[test]
     fn two_days_are_one_programme() {
         let at = |hour: i64| Utc.with_ymd_and_hms(2026, 12, 27, 0, 0, 0).unwrap() + Duration::hours(hour);
-        let show = |title: &str, from, to| Show { title: title.into(), text: String::new(), picture: String::new(), genres: vec![], from: at(from), to: at(to) };
+        let show = |title: &str, from, to| Show { id: String::new(), title: title.into(), text: String::new(), picture: String::new(), genres: vec![], from: at(from), to: at(to) };
         let channel = |shows| Channel { id: "a".into(), shows, ..Default::default() };
         let all = vec![channel(vec![show("a", 20, 23), show("over midnight", 23, 25)]), channel(vec![show("over midnight", 23, 25), show("b", 25, 26), show("too late", 50, 51)])];
         let whole = together(all, at(19), at(43));

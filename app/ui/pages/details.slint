@@ -61,6 +61,8 @@ export struct EpisodeItem {
     can-play: bool,
     // "Filler" or "Recap", or nothing.
     mark: string,
+    // It is on this PC.
+    saved: bool,
 }
 
 // One source. The symbol says how it comes: ready, being fetched, from peers, Usenet or the web.
@@ -256,6 +258,7 @@ component TvEpisode inherits Rectangle {
     in property <bool> watched;
     in property <bool> upcoming;
     in property <string> mark;
+    in property <bool> saved;
     in property <float> progress;
     callback clicked;
     callback pointed(bool);
@@ -273,6 +276,10 @@ component TvEpisode inherits Rectangle {
         if (root.progress > 0 && root.progress < 1) : Rectangle {
             x: 10 * u; y: parent.height - 12 * u; width: parent.width - 20 * u; height: 4 * u; border-radius: 2 * u; background: #ffffff4d; clip: true;
             Rectangle { x: 0; width: parent.width * root.progress; background: white; }
+        }
+        if (root.saved) : Rectangle {
+            x: 8 * u; y: 8 * u; width: 20 * u; height: 20 * u; border-radius: 10 * u; background: #000000a6;
+            Image { width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/download.svg"); colorize: white; }
         }
         if (root.watched) : Rectangle {
             x: parent.width - 28 * u; y: 8 * u; width: 20 * u; height: 20 * u; border-radius: 10 * u; background: #000000a6;
@@ -483,6 +490,11 @@ export component DetailsPage inherits Rectangle {
     function play-now() {
         if (root.is-series && root.partial && root.episodes.length == 0) {
             root.play-soon = !root.failed;
+        } else if (root.is-series && root.next-episode() < root.episodes.length && root.episodes[root.next-episode()].saved) {
+            root.active-episode-idx = root.next-episode();
+            root.play-stream("saved:" + root.episodes[root.next-episode()].id);
+        } else if (!root.is-series && Extras.film-saved) {
+            root.play-stream("saved:" + root.title-id);
         } else if (root.is-series) {
             // Its sources are here already: nothing to wait for, nothing to open.
             if (root.next-episode() < root.episodes.length
@@ -646,7 +658,8 @@ export component DetailsPage inherits Rectangle {
                     text: (root.is-channel ? @tr("TV Channel") : root.is-series ? @tr("TV Show") : @tr("Movie"))
                         + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
                         + (root.release-year != "" ? "  ·  " + root.release-year : "")
-                        + (root.runtime != "" ? "  ·  " + root.runtime : "");
+                        + (root.runtime != "" ? "  ·  " + root.runtime : "")
+                        + (Extras.film-saved && !root.is-series ? "  ·  " + @tr("On This PC") : "");
                     color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; overflow: elide;
                 }
                 HorizontalLayout {
@@ -770,9 +783,15 @@ export component DetailsPage inherits Rectangle {
                     watched: self.episode.is-watched;
                     upcoming: self.episode.is-upcoming;
                     mark: self.episode.mark;
+                    saved: self.episode.saved;
                     progress: self.episode.progress;
                     clicked => {
                         root.eager = false;
+                        if (self.episode.saved) {
+                            root.active-episode-idx = self.i;
+                            root.play-stream("saved:" + self.episode.id);
+                            return;
+                        }
                         root.card-x = self.absolute-position.x - root.absolute-position.x;
                         root.card-top = self.absolute-position.y - root.absolute-position.y;
                         root.card-bottom = root.card-top + 125 * u;
