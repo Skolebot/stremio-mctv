@@ -36,7 +36,7 @@ pub enum Press {
     Turn(f32, f32),
 }
 
-const TABS: [i32; 7] = [0, 1, 12, 5, 2, 7, 3];
+const TABS: [i32; 8] = [0, 1, 12, 5, 2, 7, 13, 3];
 const TICK: Duration = Duration::from_millis(16);
 /// How long a page glides at most.
 const SETTLED: Duration = Duration::from_millis(560);
@@ -205,10 +205,17 @@ fn targets(ui: &MainWindow) -> Vec<Target> {
     let mut spots = spots.into_iter();
     found.retain(|_| spots.next().unwrap_or(false));
     // (What holds several others is only their ground.)
+    let menu = matches!(page(ui), OVER | -5 | -7);
+    let many = if menu { 1 } else { 3 };
     let grounds: Vec<bool> = found
         .iter()
-        .map(|target| found.iter().filter(|other| other.order > target.order && target.rect.contains_rect(&other.rect)).take(3).count() == 3)
+        .map(|target| !target.named && found.iter().filter(|other| other.order > target.order && target.rect.contains_rect(&other.rect)).take(many).count() == many)
         .collect();
+    if menu && let Some(ground) = found.iter().zip(&grounds).filter(|(_, ground)| **ground).map(|(target, _)| target.order).max() {
+        // Only what's on the menu.
+        found.retain(|target| target.order > ground);
+        return found;
+    }
     let mut grounds = grounds.into_iter();
     found.retain(|_| !grounds.next().unwrap_or(false));
     found
@@ -270,7 +277,17 @@ fn pick<'a>(all: &'a [Target], from: &LogicalRect, way: Way, side: f32) -> Optio
     };
     // To and from the sidebar, the heights needn't match.
     let loose = side > 0.0 && way == Way::Left || aside(from);
-    best(false).or_else(|| loose.then(|| best(true)).flatten())
+    // What is in a wide row, past its middle: its own buttons.
+    let within = || {
+        let inside = |target: &&Target| from.contains_rect(&target.rect) && target.rect != *from && from.size.width > from.size.height * 4.0;
+        (way == Way::Right).then(|| all.iter().filter(inside).min_by(|a, b| a.rect.min_x().total_cmp(&b.rect.min_x()))).flatten()
+    };
+    // And back to the row itself.
+    let around = || {
+        let around = |target: &&Target| target.rect.contains_rect(from) && target.rect != *from;
+        (way == Way::Left).then(|| all.iter().find(around)).flatten()
+    };
+    within().or_else(|| best(false)).or_else(around).or_else(|| loose.then(|| best(true)).flatten())
 }
 
 /// How far its page has to move for it to be in sight, for each thing that scrolls it.
@@ -526,7 +543,12 @@ fn settle(ui: &MainWindow) {
     let still = focus.and_then(|focus| all.iter().find(|target| target.item == focus && !target.seen.is_empty()));
     // A menu begins with its first line.
     let first = || {
-        let menu = STATE.with_borrow(|state| state.page <= OVER && state.page != OVER - 2);
+        let (page, button) = STATE.with_borrow(|state| (state.page, state.left.get(&-3).copied()));
+        // (The player's come up out of their buttons: from there upwards.)
+        if let Some(button) = button.filter(|_| page == OVER - 3) {
+            return pick(&all, &button, Way::Up, 0.0);
+        }
+        let menu = page <= OVER && page != OVER - 2;
         menu.then(|| all.iter().filter(|target| !target.seen.is_empty() && target.seen.size.width > 60.0).min_by_key(|target| target.order)).flatten()
     };
     let target = still.or_else(|| at.is_none().then(first).flatten()).or_else(|| nearest(&all, at.map_or_else(|| start(ui), |at| at.center())));
@@ -579,7 +601,7 @@ fn go(ui: &MainWindow, way: Way) {
     let side = sidebar(ui);
     let Some(target) = pick(&all, &from, way, side) else {
         // Nothing that way yet: the page goes on, and what comes in is next.
-        if let (Way::Up | Way::Down, false) = (way, ui.get_show_player() || from.max_x() <= side) {
+        if let (Way::Up | Way::Down, false) = (way, ui.get_show_player() || from.max_x() <= side || matches!(page(ui), OVER | -5)) {
             let delta = size.height * if way == Way::Down { -0.45 } else { 0.45 };
             send(ui, WindowEvent::PointerScrolled { position: position(from.center()), delta_x: 0.0, delta_y: delta });
             follow(ui);

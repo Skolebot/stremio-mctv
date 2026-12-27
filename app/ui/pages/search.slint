@@ -69,7 +69,7 @@ export component SearchPage inherits Page {
 
     // Nothing has come yet: what's coming looks like this.
     if (root.query != "" && root.loading && root.sections.length == 0) : VerticalLayout {
-        padding-top: 26 * u;
+        padding-top: 12 * u + root.list-top;
         alignment: start;
         for title in [@tr("Movies"), @tr("TV Shows")] : TvRow {
             width: root.width;

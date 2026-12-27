@@ -702,6 +702,12 @@ export component DetailsPage inherits Rectangle {
                         accessible-name: root.is-in-library ? @tr("Remove from Library") : @tr("ADD_TO_LIB" => "Add to Library");
                         clicked => { root.toggle-library(); }
                     }
+                    if (!root.is-channel) : RoundButton {
+                        u: root.u; width: 40 * u; height: 40 * u;
+                        icon: @image-url("../assets/images/icons/tv/list-plus.svg");
+                        accessible-name: @tr("Add to Playlist");
+                        clicked => { Menus.ask("detail", root.title-id, "", self.absolute-position.x, self.absolute-position.y + 46 * u); }
+                    }
                 }
             }
             VerticalLayout {

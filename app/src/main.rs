@@ -111,6 +111,7 @@ mod offline;
 mod live_kept;
 mod subtitle_match;
 mod people;
+mod playlists;
 mod filler;
 mod player_habits;
 mod youtube;
@@ -570,6 +571,7 @@ async fn finish_startup(
         image_cache::set_refresh_callback(move |completed_urls| {
             if let Some(ui) = ui_weak_refresh.upgrade() {
                 models::refresh_cached_media_images(&ui, &completed_urls);
+                playlists::pictures_came(&ui);
             }
         });
     }
@@ -1791,5 +1793,6 @@ fn sync_tab_from_model(
         }
         Tab::Downloads => {}
         Tab::Live => models::live::opened(ui, runtime),
+        Tab::Playlists => playlists::show(ui),
     }
 }

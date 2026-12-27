@@ -41,6 +41,7 @@ import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
 import { SearchIdeas, SearchIdea } from "components/search_ideas.slint";
 import { HomeRows, HomeRow } from "components/home_rows.slint";
 import { LivePage, LiveCard, LiveShow, LiveChannel, Live, LiveReminder } from "pages/live.slint";
+import { PlaylistsPage, Lists, PlaylistCard, PlaylistEntry } from "pages/playlists.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
 import { SearchPage } from "pages/search.slint";
 import { DownloadsPage, DownloadItem } from "pages/downloads.slint";
@@ -95,7 +96,7 @@ component GuideSectionTitle inherits Text {
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
 import { ChapterItem } from "components/player_extras.slint";
-export { Live, Behind, Choices, Pad, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { Lists, PlaylistCard, PlaylistEntry, Live, Behind, Choices, Pad, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -404,7 +405,7 @@ export component MainWindow inherits Window {
         : root.username != "";
 
     // Bindings / API exposed to Rust code
-    in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads, 12: Live TV
+    in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads, 12: Live TV, 13: Playlists
     in-out property <string> username: "";
     in-out property <string> avatar-letter: "U";
     in-out property <image> avatar-image;
@@ -1351,6 +1352,7 @@ export component MainWindow inherits Window {
     }
 
     changed effective-show-player => {
+        Pad.ring = false;
         if (root.effective-show-player) {
             root.close-player-menus();
             app-shortcuts.focus();
@@ -1520,6 +1522,7 @@ export component MainWindow inherits Window {
                     update-shown => { root.settings-update-action(); }
                     update-now => { root.update-install(); }
                     change-tab(tab) => {
+                        if (tab == 13) { Lists.open(""); }
                         if (tab == 4) {
                             root.settings-active-category = 0;
                         } else if (tab == 2) {
@@ -2018,6 +2021,13 @@ export component MainWindow inherits Window {
                         change-esc-exit-fullscreen(val) => { settings-change-esc-exit-fullscreen(val); }
                         change-quit-on-close(val) => { settings-change-quit-on-close(val); }
                         open-external-url(url) => { root.open-external-url(url); }
+                    }
+
+                    if (root.effective-active-tab == 13) : PlaylistsPage {
+                        width: parent.width;
+                        height: parent.height;
+                        unit: root.ui-unit;
+                        title-opened(id, kind) => { root.board-item-selected(id, kind, ""); }
                     }
 
                     if (root.effective-active-tab == 12) : LivePage {

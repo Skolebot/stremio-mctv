@@ -55,25 +55,36 @@ pub fn show(ui: &MainWindow) {
     }
 }
 
+/// The file as a source like any other.
+pub fn stream(video: &str) -> Option<Stream> {
+    let path = files().as_ref()?.get(video)?.clone();
+    let url = url::Url::from_file_path(&path).ok().filter(|_| path.is_file())?;
+    serde_json::from_value(serde_json::json!({ "url": url, "name": "This PC", "description": "Downloaded" })).ok()
+}
+
 /// What the player needs for a file on this PC to count as that episode: where it was left and
 /// what was seen are kept as always.
 pub fn selection(runtime: &Runtime<DesktopEnv, AppModel>, video: &str) -> Option<Selected> {
-    let path = files().as_ref()?.get(video)?.clone();
-    if !path.is_file() {
-        return None;
-    }
-    let url = url::Url::from_file_path(&path).ok()?;
-    let stream: Stream = serde_json::from_value(serde_json::json!({ "url": url, "name": "This PC", "description": "Downloaded" })).ok()?;
+    let stream = stream(video)?;
     let model = runtime.model().ok()?;
-    let title = model.meta_details.meta_items.iter().find(|item| matches!(item.content, Some(Loadable::Ready(_))))?;
-    let kind = title.request.path.r#type.clone();
+    let request = model
+        .meta_details
+        .meta_items
+        .iter()
+        .find(|item| match &item.content {
+            Some(Loadable::Ready(meta)) => meta.preview.id == video || meta.videos.iter().any(|one| one.id == video),
+            _ => false,
+        })?
+        .request
+        .clone();
+    let kind = request.path.r#type.clone();
     Some(Selected {
         stream,
         stream_request: Some(ResourceRequest {
-            base: title.request.base.clone(),
+            base: request.base.clone(),
             path: ResourcePath { resource: "stream".to_owned(), r#type: kind.clone(), id: video.to_owned(), extra: Vec::new() },
         }),
-        meta_request: Some(title.request.clone()),
+        meta_request: Some(request),
         subtitles_path: Some(ResourcePath { resource: "subtitles".to_owned(), r#type: kind, id: video.to_owned(), extra: Vec::new() }),
     })
 }

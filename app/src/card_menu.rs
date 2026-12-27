@@ -32,12 +32,19 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
             let menus = ui.global::<Menus>();
             let id = menus.get_id();
             let playing = menus.get_place() == "player-episode";
+            if menus.get_place() == "detail" {
+                return choose_list(&menus);
+            }
             let lines = if playing || menus.get_place() == "episode" {
                 let season = if playing { ui.get_player_episodes() } else { ui.get_detail_episodes() };
-                of_episode(
+                let mut lines = of_episode(
                     menus.get_kind() == "watched",
                     season.iter().all(|episode| episode.is_watched),
-                )
+                );
+                if !playing {
+                    lines.push(("list", true));
+                }
+                lines
             } else {
                 let Ok(model) = runtime.model() else { return };
                 of_title(&menus.get_place(), &menus.get_kind(), title(&model, &id))
@@ -45,7 +52,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
             menus.set_entries(ModelRc::new(VecModel::from(
                 lines
                     .into_iter()
-                    .map(|(id, line)| MenuEntry { id: id.into(), line })
+                    .map(|(id, line)| MenuEntry { id: id.into(), label: Default::default(), line })
                     .collect::<Vec<_>>(),
             )));
             menus.set_open(true);
@@ -90,6 +97,7 @@ fn of_title(place: &str, kind: &str, title: Title) -> Vec<(&'static str, bool)> 
     if title.known {
         lines.push((if title.in_library { "drop" } else { "keep" }, true));
         lines.push((if title.watched { "unwatched" } else { "watched" }, false));
+        lines.push(("list", false));
     }
     if continuing {
         lines.push(("dismiss", true));
@@ -104,9 +112,37 @@ fn of_episode(watched: bool, season_watched: bool) -> Vec<(&'static str, bool)> 
     ]
 }
 
+/// The menu goes on with the playlists there are.
+fn choose_list(menus: &Menus) {
+    let mut entries = vec![MenuEntry { id: "list-new".into(), label: Default::default(), line: false }];
+    entries.extend(crate::playlists::names().into_iter().take(12).enumerate().map(|(place, (id, name))| MenuEntry {
+        id: id.into(),
+        label: name.into(),
+        line: place == 0,
+    }));
+    menus.set_entries(ModelRc::new(VecModel::from(entries)));
+    menus.set_open(true);
+}
+
 fn pick(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, line: &str) {
     let menus = ui.global::<Menus>();
     let id = menus.get_id();
+    if line == "list" {
+        return choose_list(&menus);
+    }
+    if let Some(list) = line.strip_prefix("list:").or((line == "list-new").then_some("")) {
+        let item = runtime.model().ok().and_then(|model| {
+            if menus.get_place() == "episode" { crate::playlists::episode(ui, &model, &id) } else { crate::playlists::title(&model, &id) }
+        });
+        let name = item.and_then(|item| crate::playlists::add((!list.is_empty()).then_some(list), item));
+        if let Some(name) = name {
+            crate::playlists::show(ui);
+            let words: SharedString = format!("Added to “{name}”").into();
+            ui.set_good_news(words.clone());
+            ui.set_notice(words);
+        }
+        return;
+    }
     if menus.get_place() == "player-episode" {
         match line {
             "watched" | "unwatched" => ui.invoke_player_toggle_episode_watched(id),
@@ -167,14 +203,14 @@ mod tests {
         let begun = Title { in_library: true, begun: true, known: true, ..Title::default() };
         assert_eq!(
             ids(of_title("continue", "movie", begun)),
-            ["resume", "movie", "drop", "watched", "dismiss"]
+            ["resume", "movie", "drop", "watched", "list", "dismiss"]
         );
     }
 
     #[test]
     fn a_new_title_can_be_kept() {
         let new = Title { known: true, ..Title::default() };
-        assert_eq!(ids(of_title("row", "series", new)), ["series", "keep", "watched"]);
+        assert_eq!(ids(of_title("row", "series", new)), ["series", "keep", "watched", "list"]);
         assert_eq!(ids(of_title("row", "tv", Title::default())), ["open"]);
     }
 

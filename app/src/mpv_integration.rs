@@ -2959,6 +2959,7 @@ impl NativePlaybackBridge {
             let thumbnails = self.thumbnails.clone();
             let pip_controller = pip_controller.clone();
             move || {
+                crate::playlists::closed();
                 // Release the OS media controls and wake lock up front, so an exit
                 // that emits no further playback state can't strand either.
                 media_session.clear();
@@ -3361,7 +3362,11 @@ fn how_it_ended(
             return Ending::PastTheEnd(url);
         }
     }
-    if position::is_a_message(state.duration, film_length) {
+    // (What was downloaded is what it is, and doesn't break off.)
+    let here = current.opened.as_deref().is_some_and(|link| link.starts_with("file:") || !link.contains("://"));
+    if here {
+        Ending::Over
+    } else if position::is_a_message(state.duration, film_length) {
         Ending::Message
     } else if position::was_over(at, state.duration) {
         Ending::Over
@@ -3612,6 +3617,22 @@ fn handle_event(
                                 ui.invoke_player_toggle_pip();
                             }
                         }
+                    });
+                    return;
+                }
+                let playing = core.model().ok().and_then(|model| {
+                    let meta = model.player.meta_item.as_ref()?.content.as_ref().and_then(Loadable::ready)?.preview.id.clone();
+                    let video = model.player.selected.as_ref()?.stream_request.as_ref().map(|request| request.path.id.clone());
+                    Some((meta, video))
+                });
+                if playing.is_some_and(|(meta, video)| crate::playlists::goes_on(&meta, video.as_deref())) {
+                    let ui = ui.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let Some(ui) = ui.upgrade() else { return };
+                        if ui.get_player_pip_active() {
+                            ui.invoke_player_toggle_pip();
+                        }
+                        ui.global::<crate::Lists>().invoke_go_on();
                     });
                     return;
                 }
@@ -5404,7 +5425,8 @@ fn play_next(core: &Arc<Runtime<DesktopEnv, AppModel>>) -> bool {
     let selected = core.model().ok().and_then(|model| {
         let current = model.player.selected.as_ref()?;
         let next_video = model.player.next_video.as_ref()?;
-        let next_stream = model.player.next_stream.clone()?;
+        // (Downloaded: from this PC.)
+        let next_stream = crate::offline::stream(&next_video.id).or_else(|| model.player.next_stream.clone())?;
         let mut stream_request = current.stream_request.clone();
         if let Some(request) = stream_request.as_mut() {
             request.path.id = next_video.id.clone();

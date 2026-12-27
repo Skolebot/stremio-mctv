@@ -1317,6 +1317,7 @@ pub fn sync(
                 .and_then(|video_id| meta_item.videos.iter().find(|video| video.id == video_id))
                 .and_then(|video| video.series_info.as_ref())
                 .map(|info| info.season as i32);
+            let resumed_season = crate::playlists::wanted(selected_id).map(|(season, _)| season).or(resumed_season);
             let preferred_season = is_series
                 .then(|| {
                     preferred_series_season(&ordered_series_seasons(meta_item), resumed_season)
@@ -1462,7 +1463,10 @@ pub fn sync(
             .library_item
             .as_ref()
             .and_then(|item| item.state.video_id.as_deref());
-        let next_up = next_up(&slint_episodes, resumed);
+        // (A playlist says which one it wants.)
+        let next_up = crate::playlists::wanted(selected_id)
+            .and_then(|(_, video)| slint_episodes.iter().position(|episode| episode.id == video.as_str()))
+            .unwrap_or_else(|| next_up(&slint_episodes, resumed));
         ui.set_detail_resumed(is_resumed(
             meta_details.library_item.as_ref(),
             slint_episodes.get(next_up).map(|episode| episode.id.as_str()),
