@@ -411,6 +411,26 @@ fn refresh_rows(ui: slint::Weak<MainWindow>, runtime: App) {
     });
 }
 
+/// A pass for what Stremio does for its supporters only, good for a while.
+pub async fn supporter_token(key: &str) -> Result<String, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Pass {
+        token: String,
+        #[serde(default)]
+        expires_in: i64,
+    }
+    static KEPT: Mutex<Option<(String, String, i64)>> = Mutex::new(None);
+    let now = chrono::Utc::now().timestamp();
+    let kept = KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    if let Some((_, token, _)) = kept.filter(|(whose, _, until)| whose == key && now < *until) {
+        return Ok(token);
+    }
+    let pass: Pass = ask("supporterToken", json!({"type": "SupporterToken", "authKey": key, "audience": "subsync"})).await.map_err(Trouble::words)?;
+    *KEPT.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((key.to_owned(), pass.token.clone(), now + pass.expires_in - 60));
+    Ok(pass.token)
+}
+
 pub async fn save_rows(runtime: &App, weights: Value) -> Result<(), String> {
     let (_, key) = signed_in(runtime).ok_or("Nobody is signed in.")?;
     ask::<Value>("premiumPrefs/saveCatalogWeights", json!({"type": "SaveCatalogWeights", "authKey": key, "catalogWeights": weights})).await.map(drop).map_err(Trouble::words)

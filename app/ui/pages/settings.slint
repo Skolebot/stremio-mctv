@@ -343,6 +343,8 @@ export component SettingsPage inherits Page {
     in property <[StremioProfile]> stremio-profiles: [];
     in property <bool> stremio-profiles-editable;
     in property <bool> stremio-profiles-switchable;
+    in property <bool> subtitle-sync;
+    callback subtitle-sync-changed(bool);
     in property <[string]> pin-waits;
     in property <string> pin-wait;
     callback pin-wait-chosen(string);
@@ -856,6 +858,12 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("SETTINGS_SUBTITLES_AUTO_SELECT" => "Choose subtitles automatically");
                         ToggleSwitch { unit: root.unit; checked: root.subtitles-auto-select; toggled => { root.change-subtitles-auto-select(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Sync subtitles by themselves");
+                        description: @tr("When they come too early or too late. Stremio does this for its Supporters.");
+                        ToggleSwitch { unit: root.unit; checked: root.subtitle-sync; toggled => { root.subtitle-sync-changed(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;

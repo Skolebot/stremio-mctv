@@ -472,6 +472,10 @@ export component MainWindow inherits Window {
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
+    callback player-sync-subtitles(float);
+    callback player-choose-subtitles(string);
+    in-out property <bool> subtitle-sync: true;
+    callback subtitle-sync-changed(bool);
     // The season on the page: -1 none, 0 not downloaded, 1 looking for its sources, 2 on its way, 3 all there.
     in-out property <int> season-state: -1;
     in-out property <float> season-part;
@@ -1902,6 +1906,8 @@ export component MainWindow inherits Window {
 
                         stremio-profiles: root.stremio-profiles;
                         stremio-profiles-editable: root.stremio-profiles-editable;
+                        subtitle-sync: root.subtitle-sync;
+                        subtitle-sync-changed(on) => { root.subtitle-sync-changed(on); }
                         pin-waits: root.pin-waits;
                         pin-wait: root.pin-wait;
                         pin-wait-chosen(value) => { root.pin-wait-chosen(value); }

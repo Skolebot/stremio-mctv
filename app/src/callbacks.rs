@@ -113,6 +113,7 @@ pub fn setup_ui_callbacks(
     models::discover::setup(ui, runtime, &navigation);
     models::events::setup(ui, runtime);
     crate::home_rows::setup(ui, runtime);
+    crate::subtitle_sync::setup(ui, runtime);
     models::ideas::setup(ui, runtime, &navigation);
     models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);

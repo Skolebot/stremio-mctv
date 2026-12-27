@@ -1458,6 +1458,7 @@ impl NativePlaybackBridge {
             session.start_at = None;
             session.a_message = false;
             session.opened = Some(url.clone());
+            crate::subtitle_sync::restart();
             session.last_paused = None;
             session.load_requested_at = Some(Instant::now());
             session.recovery.reset_for_source();
@@ -1746,6 +1747,7 @@ impl NativePlaybackBridge {
                 session.a_message = false;
                 let opened = crate::film_link::for_mpv(&url);
                 session.opened = Some(opened.clone());
+                crate::subtitle_sync::restart();
                 session.last_time = start_at.unwrap_or_default().round().max(0.0) as u64;
                 session.last_time_dispatch = None;
                 session.last_paused = None;
@@ -1941,6 +1943,28 @@ impl NativePlaybackBridge {
                     return;
                 }
                 log_command(controller.send(PlaybackCommand::SetSecondarySubtitleTrack(track_id)));
+            }
+        });
+
+        // By how much they were off. (Only for now: it isn't what somebody chose.)
+        ui.on_player_sync_subtitles({
+            let controller = self.controller.clone();
+            let weak = ui.as_weak();
+            move |milliseconds| {
+                log_command(controller.send(PlaybackCommand::SetSubtitleDelay(milliseconds as i64)));
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_player_subtitle_delay_seconds(milliseconds / 1_000.0);
+                }
+            }
+        });
+        ui.on_player_choose_subtitles({
+            let controller = self.controller.clone();
+            let state = self.state.clone();
+            move |link| {
+                let track = read_state(&state).subtitle_tracks.iter().find(|track| track.source_url.as_deref() == Some(link.as_str())).map(|track| track.id.clone());
+                if let Some(track) = track {
+                    log_command(controller.send(PlaybackCommand::SetSubtitleTrack(Some(track))));
+                }
             }
         });
 
@@ -4692,6 +4716,10 @@ fn apply_state_to_ui(
         ui.set_player_subtitle_language_track_indices(ModelRc::new(VecModel::from(
             subtitle_language_track_indices,
         )));
+    }
+    if state.loaded {
+        let on = state.active_subtitle_track.as_ref().and_then(|active| state.subtitle_tracks.iter().find(|track| &track.id == active));
+        crate::subtitle_sync::on(ui, on.and_then(|track| track.source_url.as_deref()), state.duration);
     }
     if subtitle_tracks_changed
         || previous

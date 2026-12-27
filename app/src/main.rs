@@ -81,6 +81,7 @@ mod shaders;
 mod shortcuts;
 mod shrink;
 mod single_instance;
+mod subtitle_sync;
 mod taskbar_media;
 mod thumbnail_preview;
 mod profile_card;
