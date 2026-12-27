@@ -27,6 +27,15 @@ export struct StremioProfile {
     manages-addons: bool,
 }
 
+// A soft shadow or a glow, without the picture Slint would paint for each size of it (glass.rs, SHADOW).
+component Soft inherits Rectangle {
+    in property <length> blur;
+    in property <color> tone;
+    private property <float> wide: 255 * clamp(root.blur / max(1px, root.width), 0, 1);
+    height: self.width;
+    background: @linear-gradient(1234deg, root.tone 0%, rgb(8, floor(root.wide), 255 * mod(root.wide, 1)) 100%);
+}
+
 // One of the pictures. Where it is and how large comes from outside, many times a second while the pointer moves.
 component Face inherits Rectangle {
     in property <length> u;
@@ -47,13 +56,15 @@ component Face inherits Rectangle {
     in property <float> lean-y;
     in property <float> light-x;
     in property <float> light-y;
-    private property <float> lx: root.lit ? clamp(root.lean-x, -1, 1) : 0;
-    private property <float> ly: root.lit ? clamp(root.lean-y, -1, 1) : 0;
-    private property <float> gx: root.light-x;
-    private property <float> gy: root.light-y;
+    // (Only being on it or not is animated; the pointer itself comes smoothly already, `look-x`.)
+    private property <float> on: root.lit ? 1 : 0;
+    animate on { duration: 220ms; easing: ease-out; }
+    private property <float> lx: root.on * clamp(root.lean-x, -1, 1);
+    private property <float> ly: root.on * clamp(root.lean-y, -1, 1);
+    private property <float> gx: root.light-x + (0.8 * clamp(root.lean-x, -1, 1) - root.light-x) * root.on;
+    private property <float> gy: root.light-y + (0.8 * clamp(root.lean-y, -1, 1) - root.light-y) * root.on;
     private property <float> strong: root.light;
-    animate lx, ly { duration: 180ms; easing: ease-out; }
-    animate gx, gy, strong { duration: 220ms; easing: ease-out; }
+    animate strong { duration: 220ms; easing: ease-out; }
     private property <float> shade: root.dim;
     animate shade { duration: 260ms; }
     height: self.width;
@@ -70,39 +81,32 @@ component Face inherits Rectangle {
     animate sunk { duration: root.sinks ? 480ms : 300ms; easing: root.sinks ? ease-out : Motion.spring; }
     private property <float> glowing: root.glows;
     animate glowing { duration: 260ms; easing: ease-out; }
-    if (root.glowing > 0.01) : Rectangle {
+    // (Only their soft edge is ever seen: the picture lies over the rest.)
+    if (root.glowing > 0.01) : Soft {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: 0.94 * root.sunk * parent.width;
-        height: self.width;
         border-radius: 0.3 * self.width;
-        background: root.glow-b;
-        drop-shadow-blur: 0.30 * root.side;
-        drop-shadow-color: root.glow-b;
+        blur: 0.30 * root.side;
+        tone: root.glow-b;
         opacity: root.glowing * (0.62 + 0.12 * root.breath);
     }
-    if (root.glowing > 0.01) : Rectangle {
+    if (root.glowing > 0.01) : Soft {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: 0.976 * root.sunk * parent.width;
-        height: self.width;
         border-radius: 0.29 * self.width;
-        background: root.glow-a;
-        drop-shadow-blur: 0.075 * root.side;
-        drop-shadow-color: root.glow-a.mix(white, 0.62);
+        blur: 0.075 * root.side;
+        tone: root.glow-a.mix(white, 0.62);
         opacity: root.glowing * (0.86 + 0.10 * root.breath);
     }
-    // (Under the picture and smaller than it: only its soft edge is ever seen.)
-    Rectangle {
+    Soft {
         x: (parent.width - self.width) / 2;
-        y: parent.height * (0.5 + 0.08 * root.sunk) - self.height / 2;
+        y: parent.height * (0.5 + 0.08 * root.sunk) - self.height / 2 + 0.05 * root.side;
         width: 0.76 * root.sunk * parent.width;
-        height: self.width;
         border-radius: 0.25 * self.width;
-        background: black;
-        drop-shadow-blur: 0.13 * root.side;
-        drop-shadow-offset-y: 0.05 * root.side;
-        drop-shadow-color: #00000080;
+        blur: 0.13 * root.side;
+        tone: #00000080;
     }
     body := Rectangle {
         x: root.lx * 0.018 * root.side;
@@ -112,13 +116,11 @@ component Face inherits Rectangle {
         transform-scale: root.sunk;
         Image { width: 100%; height: 100%; source: root.picture; image-rendering: smooth; }
         if (root.letter != "") : Text { text: root.letter; color: white; font-family: Tv.font; font-size: 0.42 * root.width; font-weight: 600; }
-        // The shade is the picture's own shape in one colour, so it ends exactly where that does.
-        if (root.shade > 0.005) : Image { width: 100%; height: 100%; source: root.picture; colorize: black; opacity: root.shade; }
-        // And all of it lies under clear glass: its edge bends, and the rim takes the light (glass.rs; the first
-        // colour says from where). The same corners as the picture's own, profile_card.rs.
+        // All of it lies under clear glass, whose rim takes the light (glass.rs; the first colour says from where, and
+        // how much of the picture is seen). The bend and the corners are in the picture already, profile_card.rs.
         Rectangle {
             border-radius: 0.235 * self.width;
-            background: @linear-gradient(1234deg, rgb(127.5 + 127.5 * root.gx, 127.5 + 127.5 * root.gy, 255 * root.strong) 0%, #050000 100%);
+            background: @linear-gradient(1234deg, rgba(127.5 + 127.5 * root.gx, 127.5 + 127.5 * root.gy, 255 * root.strong, 1 - root.shade) 0%, #050000 100%);
         }
     }
 }
@@ -343,6 +345,8 @@ export component StremioProfiles inherits Rectangle {
     in property <bool> lands: true;
     // Still to be seen: whoever was chosen is on the way to their place in the sidebar.
     out property <bool> there: root.shown || root.leaving;
+    // Nothing behind it can be seen: it needn't be painted. (Again as soon as somebody is on the way in, so it's ready.)
+    out property <bool> covers: root.shown && !root.sent && (root.gate || root.arrived);
     private property <bool> leaving;
     // The opening is still playing over it: nobody comes in yet.
     in property <bool> waits;
@@ -389,12 +393,43 @@ export component StremioProfiles inherits Rectangle {
         && wheel.mouse-y > root.floor-y - root.large - 10 * u && wheel.mouse-y < root.floor-y + 16 * u
         && wheel.mouse-x > root.place(0) + root.even - root.size(0) / 2 - 14 * u
         && wheel.mouse-x < root.place(root.count - 1) + root.even + root.size(root.count - 1) / 2 + 14 * u;
-    // The wave is under the pointer. `held`: how far the row is moved along meanwhile.
+    // The wave is under the pointer.
     private property <bool> follows;
-    private property <length> held;
-    private property <length> spare: max(0px, (root.width - root.widest) / 2 - 24 * u);
-    private property <length> wave: root.follows ? clamp(wheel.mouse-x - root.held, root.first, root.first + root.long - root.small) : root.first + root.at * root.step;
-    animate wave { duration: root.follows ? 80ms : 340ms; easing: ease-out; }
+    // Where in the row (everybody small) the pointer is, while it is over it.
+    private property <length> aimed: root.under(wheel.mouse-x);
+    private property <length> goal: root.follows ? root.aimed : root.first + root.at * root.step;
+    // The wave comes after it on a spring, a little further in each frame. (Not `animate`: that begins anew each time its
+    // goal changes, so with a mouse that says a thousand times a second where it is nothing moved until it stood still,
+    // and then it jumped.) The light follows the pointer in the same way.
+    private property <length> wave;
+    private property <length> speed;
+    private property <length> look-x;
+    private property <length> look-y;
+    private property <bool> gliding: root.shown && (abs(root.goal - root.wave) > 0.03px || abs(root.speed) > 0.5px
+        || (wheel.has-hover && (abs(wheel.mouse-x - root.look-x) > 0.3px || abs(wheel.mouse-y - root.look-y) > 0.3px)));
+    private property <duration> now: root.gliding ? animation-tick() : 0ms;
+    private property <duration> before;
+    changed now => {
+        if (root.now > 0ms && root.before > 0ms && root.now > root.before) { root.glide(min(root.now - root.before, 50ms) / 1s); }
+        root.before = root.now;
+    }
+    function glide(time: float) {
+        if (!root.here) { root.wave = root.goal; root.speed = 0px; return; }
+        root.pull(time, root.follows ? 36 : 17);
+        if (wheel.has-hover) {
+            root.look-x += (wheel.mouse-x - root.look-x) * (1 - pow(2.71828, -time * 16));
+            root.look-y += (wheel.mouse-y - root.look-y) * (1 - pow(2.71828, -time * 16));
+        }
+    }
+    // One step of a spring that never swings back.
+    function pull(time: float, stiff: float) {
+        root.spring(root.wave - root.goal, (root.speed + (root.wave - root.goal) * stiff) * time, stiff, pow(2.71828, -stiff * time));
+    }
+    function spring(off: length, more: length, stiff: float, left: float) {
+        root.speed = (root.speed - more * stiff) * left;
+        root.wave = root.goal + (off + more) * left;
+        if (abs(root.wave - root.goal) < 0.03px && abs(root.speed) < 0.5px) { root.wave = root.goal; root.speed = 0px; }
+    }
     private property <float> reach: 2.4;
     // (Both from the same curve: what the neighbours grow by is just what they move aside.)
     pure function near(i: int) -> float { return clamp((root.first + i * root.step - root.wave) / (root.reach * root.step), -1, 1); }
@@ -403,30 +438,28 @@ export component StremioProfiles inherits Rectangle {
         return root.first + i * root.step + (root.large - root.small) * root.reach * (0.5 * root.near(i) + 0.159155 * sin(180deg * root.near(i)));
     }
 
-    // In the middle of the window as it is drawn, whoever is large; under the pointer it stays where it was.
-    private property <length> even: root.follows ? root.held : (root.count == 0 ? 0px
-        : (root.width - root.place(0) - root.place(root.count - 1) + (root.size(0) - root.size(root.count - 1)) / 2) / 2);
-    animate even { duration: root.follows ? 80ms : 340ms; easing: ease-out; }
-
-    // One step nearer to the place in the row that is drawn at `x`. (Somebody is large already when the pointer
-    // comes, so what is under it isn't what would be there with everybody small.)
-    pure function nearer(r: length, x: length) -> length {
-        return r - (r + (root.large - root.small) * root.reach * (0.5 * root.away(r) + 0.159155 * sin(180deg * root.away(r))) - x)
-            / (1 + (root.large - root.small) / root.step * (0.5 + 0.5 * cos(180deg * root.away(r))));
+    // As it is drawn, the row is always in the middle, whoever is large: this much it moves for a wave at `w`.
+    pure function around(r: length, w: length) -> float { return clamp((r - w) / (root.reach * root.step), -1, 1); }
+    pure function aside-at(r: length, w: length) -> length {
+        return (root.large - root.small) * root.reach * (0.5 * root.around(r, w) + 0.159155 * sin(180deg * root.around(r, w)));
     }
-    pure function away(r: length) -> float { return clamp((r - root.wave) / (root.reach * root.step), -1, 1); }
-    pure function under(x: length) -> length {
-        return root.nearer(root.nearer(root.nearer(root.nearer(root.nearer(root.nearer(x, x), x), x), x), x), x);
+    pure function size-at(r: length, w: length) -> length { return (root.large - root.small) * (0.5 + 0.5 * cos(180deg * root.around(r, w))); }
+    private property <length> last: root.first + max(0, root.count - 1) * root.step;
+    pure function shift(w: length) -> length {
+        return -(root.aside-at(root.first, w) + root.aside-at(root.last, w)) / 2 + (root.size-at(root.first, w) - root.size-at(root.last, w)) / 4;
     }
+    private property <length> even: root.shift(root.wave);
+    // The other way round: which wave is drawn under `x`? (Each step comes nearer.)
+    pure function nearer(w: length, x: length) -> length { return clamp((w + x - root.shift(w)) / 2, root.first, root.last); }
+    pure function nearer4(w: length, x: length) -> length { return root.nearer(root.nearer(root.nearer(root.nearer(w, x), x), x), x); }
+    pure function under(x: length) -> length { return root.nearer4(root.nearer4(root.nearer4(root.first + (root.last - root.first) / 2, x), x), x); }
+    private property <float> seen-from: root.shown && wheel.has-hover && !root.alone ? 1 : 0;
+    animate seen-from { duration: 260ms; easing: ease-out; }
     function aim() {
         if (!root.shown || !root.here || root.alone || root.form-open || root.jump > 0) { return; }
         if (!root.over-row) { root.follows = false; return; }
-        if (!root.follows) {
-            // (Never so far that the first or the last one would grow out of the window.)
-            root.held = clamp(wheel.mouse-x - root.under(wheel.mouse-x - root.even), -root.spare, root.spare);
-            root.follows = true;
-        }
-        root.at = clamp(round((wheel.mouse-x - root.held - root.first) / root.step), 0, max(0, root.count - 1));
+        root.follows = true;
+        root.at = clamp(round((root.aimed - root.first) / root.step), 0, max(0, root.count - 1));
     }
 
     // A small jump, as an app does in the Dock when it opens. At its top the others make way, and it comes down in the middle.
@@ -584,7 +617,7 @@ export component StremioProfiles inherits Rectangle {
     // Where in its round of a minute and a half it is. (Thirty times a second is enough for something this slow.)
     private property <float> turn: 0;
     Timer { interval: 33ms; running: root.shown && !Shown.away; triggered => { root.turn = mod(root.turn + 24, 65536); } }
-    private property <float> bright-at: root.alone || root.count == 0 ? 0.5 : clamp((root.place(root.at) + root.even) / root.width, 0, 1);
+    private property <float> bright-at: root.alone || root.count == 0 ? 0.5 : clamp((root.first + root.at * root.step + root.shift(root.first + root.at * root.step)) / root.width, 0, 1);
     animate bright-at { duration: 500ms; easing: ease-out; }
     Rectangle {
         // (Any radius keeps it a shape of its own for the renderer.)
@@ -656,6 +689,9 @@ export component StremioProfiles inherits Rectangle {
             ? root.trembles * (1.9deg - 0.8deg * (face.width - root.small) / max(1px, root.large - root.small)) * sin((animation-tick() / (250ms + mod(i * 7, 5) * 9ms)) * 360deg + i * 137deg) : 0deg;
         transform-origin: { x: face.x + face.width / 2, y: face.y + face.height / 2 };
         transform-rotation: self.tilt;
+        // (Not quite 1: what is only moved is put on whole points of the screen, picture and words each for themselves,
+        // and trembles as it grows. So everything glides.)
+        transform-scale: 1.0001;
         private property <bool> chosen: i == root.at;
         // 0: not here yet, or gone; 1: here. They come one after the other, the chosen one first.
         private property <float> come: root.here ? 1 : 0;
@@ -696,14 +732,13 @@ export component StremioProfiles inherits Rectangle {
             lit: parent.chosen && root.shown && wheel.has-hover && root.jump == 0
                 && abs(self.lean-x) < 1.02 && abs(self.lean-y) < 1.02;
             // Everybody's rim takes its light from where the pointer is; without one it comes from the upper left.
-            private property <float> to-x: (wheel.mouse-x - self.x - self.width / 2) / (0.42 * root.width);
-            private property <float> to-y: (wheel.mouse-y - self.y - self.height / 2) / (0.42 * root.width);
-            private property <bool> seen-from: root.shown && wheel.has-hover && !root.alone;
-            light-x: self.lit ? self.lean-x * 0.8 : (self.seen-from ? clamp(self.to-x * 2, -0.8, 0.8) : -0.45);
-            light-y: self.lit ? self.lean-y * 0.8 : (self.seen-from ? clamp(self.to-y * 2, -0.8, 0.8) : -0.7);
+            private property <float> to-x: (root.look-x - self.x - self.width / 2) / (0.42 * root.width);
+            private property <float> to-y: (root.look-y - self.y - self.height / 2) / (0.42 * root.width);
+            light-x: -0.45 + (clamp(self.to-x * 2, -0.8, 0.8) + 0.45) * root.seen-from;
+            light-y: -0.7 + (clamp(self.to-y * 2, -0.8, 0.8) + 0.7) * root.seen-from;
             light: parent.chosen ? 0.85 : 0.55;
-            lean-x: (wheel.mouse-x - self.x - self.width / 2) / (self.width / 2);
-            lean-y: (wheel.mouse-y - self.y - self.height / 2) / (self.height / 2);
+            lean-x: (root.look-x - self.x - self.width / 2) / (self.width / 2);
+            lean-y: (root.look-y - self.y - self.height / 2) / (self.height / 2);
             accessible-role: button;
             accessible-label: person.name;
             accessible-action-default => { root.open-at(i); }

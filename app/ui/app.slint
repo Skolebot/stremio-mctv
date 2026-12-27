@@ -1412,7 +1412,7 @@ export component MainWindow inherits Window {
         if (root.show-main-shell) : VerticalLayout {
             width: 100%;
             height: 100%;
-            visible: !(root.effective-show-details && root.details-in);
+            visible: !(root.effective-show-details && root.details-in) && !who.covers;
             spacing: 0;
             padding: 0;
 

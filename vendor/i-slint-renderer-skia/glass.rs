@@ -68,7 +68,7 @@ const MENU: Look = Look { frost: 8.8, hair: [0.5, 0.2], menu: true, ..DOCK };
 const SHADER: &str = r#"
 uniform shader behind;
 uniform float4 box;     // middle, half of the size
-uniform float4 form;    // corner radius, pixels to a point, is it a menu (1) or a lens (2), is it a circle
+uniform float4 form;    // corner radius, pixels to a point, is it a menu, is it a circle
 uniform float3 tone;
 uniform float2 bend;
 uniform float2 hair;
@@ -115,23 +115,7 @@ half4 main(float2 p) {
     float deep = max(-shape.x, 0.0) / s;
     float up = abs(shape.z);
     float3 c;
-    if (form.z > 1.5) {
-        // Thick, clear glass: the edge looks far in, each colour a little further than the last.
-        float edge = clamp(1.0 - deep / bend.x, 0.0, 1.0);
-        float in_ = bend.y * s * (1.0 - sqrt(max(1.0 - edge * edge, 0.0)));
-        c = float3(look(p - shape.yz * in_ * 0.90).r, look(p - shape.yz * in_).g, look(p - shape.yz * in_ * 1.10).b);
-        // Light on the rim that faces it, and what comes out again on the other side.
-        float2 light = cover.rg * 2.0 - 1.0;
-        float far_off = max(length(light), 0.001);
-        float faces = dot(shape.yz, light / far_off);
-        float lit = pow(max(faces, 0.0), 2.0) + 0.55 * pow(max(-faces, 0.0), 3.0);
-        float line = smoothstep(0.0, 0.5, deep) * (1.0 - smoothstep(1.0, 2.6, deep));
-        c *= 1.0 - 0.08 * edge * edge * (1.0 - lit);
-        c += (1.0 - c * 0.5) * ((0.07 + 0.42 * lit * cover.b) * line + 0.16 * lit * cover.b * exp(-deep / 5.0));
-        // A soft sheen on the face, under the light.
-        float2 at = off / box.zw - light * 0.75;
-        c += (1.0 - c) * 0.09 * cover.b * exp(-dot(at, at) * 1.6);
-    } else if (form.z > 0.5) {
+    if (form.z > 0.5) {
         // A menu: a near picture, bent at the edge, and light spilling in from
         // all round it. Brightness is held in, so white text can be read.
         float sheet = form.x < 0.5 ? 0.0 : 1.0; // a sidebar: no bend, no line
@@ -203,6 +187,11 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         }
         return drops(canvas, shape, said, scale, alpha);
     }
+    if kind.color.to_argb_u8().red == SHADOW {
+        let (colour, how) = (cover.color.to_argb_u8(), kind.color.to_argb_u8());
+        let blur = (f32::from(how.green) + f32::from(how.blue) / 256.) / 255.;
+        return shadow(canvas, shape, [colour.red, colour.green, colour.blue, colour.alpha].map(|part| f32::from(part) / 255.), blur, alpha);
+    }
     let cover = cover.color.to_argb_u8();
     let cover = [cover.red, cover.green, cover.blue, cover.alpha].map(|part| f32::from(part) / 255.);
     let look = match kind.color.to_argb_u8().red {
@@ -213,8 +202,8 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         _ => &DOCK,
     };
 
-    // Turned a little, a filter over what's behind doesn't fit any more. Then only its light is painted.
-    if look.lens && canvas.local_to_device_as_3x3().skew_x().abs() > 1e-5 {
+    // (Its bend is in the picture already, `profile_card.rs`: only the light is painted, and nothing behind is read.)
+    if look.lens {
         return lens_light(canvas, shape, cover, alpha);
     }
     canvas.save();
@@ -226,7 +215,7 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         faded.set_alpha_f(alpha);
         canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).backdrop(&filter).paint(&faded));
         canvas.restore();
-    } else if !look.lens {
+    } else {
         // No such effect on this machine: a plain, readable surface.
         canvas.clip_rrect(*shape, None, true);
         canvas.draw_color(Color::from_argb((235. * alpha) as u8, 44, 44, 46), None);
@@ -240,20 +229,14 @@ fn filter(shape: &RRect, look: &Look, cover: [f32; 4], scale: f32) -> Option<Ima
     let half = (bounds.width() / 2., bounds.height() / 2.);
     let corner = shape.simple_radii().x.min(half.0).min(half.1);
     let blur = look.frost * scale;
-    // (Clear glass: what's behind, as it is.)
-    let blurred = if blur > 0. {
-        image_filters::blur((blur, blur), TileMode::Mirror, None, None)?
-    } else {
-        image_filters::offset((0., 0.), None, None)?
-    };
-    let scale = if look.lens { half.0.min(half.1) / 100. } else { scale };
+    let blurred = image_filters::blur((blur, blur), TileMode::Mirror, None, None)?;
     EFFECT.with(|effect| {
         let mut shader = RuntimeShaderBuilder::new(effect.clone()?);
         let mut fits = true;
         let mut set = |name: &str, value: &[f32]| fits &= shader.set_uniform_float(name, value).is_ok();
         set("box", &[bounds.center_x(), bounds.center_y(), half.0, half.1]);
         let circle = (half.0 - half.1).abs() < scale && corner > 0.97 * half.0.min(half.1);
-        set("form", &[corner, scale, if look.lens { 2. } else { f32::from(u8::from(look.menu)) }, f32::from(u8::from(circle))]);
+        set("form", &[corner, scale, f32::from(u8::from(look.menu)), f32::from(u8::from(circle))]);
         set("tone", &look.tone);
         set("bend", &look.bend);
         set("hair", &look.hair);
@@ -474,11 +457,11 @@ fn drops(canvas: &Canvas, shape: &RRect, said: [[f32; 3]; 3], screen: f32, alpha
     true
 }
 
-/// The light and the shade of [`LENS`] alone (the same sums as in `SHADER`), as something to lay over a picture.
+/// The light and the shade of [`LENS`], as something to lay over a picture.
 const LENS_SHADER: &str = r#"
 uniform float4 box;     // middle, half of the size
 uniform float4 form;    // corner radius
-uniform float4 cover;   // where the light is, how strong
+uniform float4 cover;   // where the light is, how strong, how much of the picture is seen
 uniform float4 bend;
 
 // How far outside p is, and which way is out. Apple's corners start sooner
@@ -521,7 +504,7 @@ half4 main(float2 p) {
     float2 at = off / box.zw - light * 0.75;
     float white = 0.72 * ((0.07 + 0.42 * lit * cover.b) * line + 0.16 * lit * cover.b * exp(-deep / 5.0)) + 0.09 * cover.b * exp(-dot(at, at) * 1.6);
     white = clamp(white, 0.0, 1.0);
-    return half4(half3(white), half(1.0 - (1.0 - dark) * (1.0 - white))) * half(covered);
+    return half4(half3(white), half(1.0 - (1.0 - dark) * cover.a * (1.0 - white))) * half(covered);
 }
 "#;
 
@@ -547,6 +530,73 @@ fn lens_light(canvas: &Canvas, shape: &RRect, cover: [f32; 4], alpha: f32) -> bo
             paint.set_shader(shader);
             paint.set_alpha_f(alpha);
             canvas.draw_rect(bounds, &paint);
+        }
+    });
+    true
+}
+
+/// The second colour's red for a soft shadow, or a glow: the first colour, as Slint's own `drop-shadow` would be around
+/// the same rectangle, but worked out point by point. (Slint paints each into a picture of its own first, anew whenever
+/// its size changes: with six of them growing and shrinking that was most of the work of a frame.) The second colour's
+/// green and blue say how wide it fades, in parts of the rectangle's width.
+const SHADOW: u8 = 8;
+
+const SHADOW_SHADER: &str = r#"
+uniform float4 box;     // middle, half of the size
+uniform float4 form;    // corner radius, how wide it fades (sigma)
+uniform float4 tone;
+
+float2 erf2(float2 x) {
+    float2 s = sign(x), a = abs(x);
+    float2 r = 1.0 + (0.278393 + (0.230389 + 0.078108 * (a * a)) * a) * a;
+    r *= r;
+    return s - s / (r * r);
+}
+float across(float x, float y) {
+    float d = min(box.w - form.x - abs(y), 0.0);
+    float half_ = box.z - form.x + sqrt(max(0.0, form.x * form.x - d * d));
+    float2 sum = 0.5 + 0.5 * erf2((x + float2(-half_, half_)) * (0.70710678 / form.y));
+    return sum.y - sum.x;
+}
+half4 main(float2 p) {
+    float2 off = p - box.xy;
+    float from = clamp(-3.0 * form.y, off.y - box.w, off.y + box.w);
+    float to = clamp(3.0 * form.y, off.y - box.w, off.y + box.w);
+    float step_ = (to - from) / 8.0;
+    float y = from + step_ * 0.5;
+    float sum = 0.0;
+    for (int i = 0; i < 8; i++) {
+        sum += across(off.x, off.y - y) * exp(-(y * y) / (2.0 * form.y * form.y)) / (2.50662827 * form.y) * step_;
+        y += step_;
+    }
+    float noise = (fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    float a = clamp(sum * tone.a + noise * step(0.002, sum), 0.0, 1.0);
+    return half4(half3(tone.rgb * a), half(a));
+}
+"#;
+
+thread_local! {
+    static SHADOW_EFFECT: Option<RuntimeEffect> = RuntimeEffect::make_for_shader(SHADOW_SHADER, None)
+        .map_err(|error| eprintln!("the soft shadow could not be made: {error}"))
+        .ok();
+}
+
+/// Returns whether it was painted.
+fn shadow(canvas: &Canvas, shape: &RRect, tone: [f32; 4], blur: f32, alpha: f32) -> bool {
+    let bounds = shape.rect();
+    let blur = (blur * bounds.width()).max(0.5);
+    let values = [
+        [bounds.center_x(), bounds.center_y(), bounds.width() / 2., bounds.height() / 2.],
+        [shape.simple_radii().x.min(bounds.width() / 2.), blur / 2., 0., 0.],
+        tone,
+    ];
+    let bytes: Vec<u8> = values.iter().flatten().flat_map(|value| value.to_ne_bytes()).collect();
+    SHADOW_EFFECT.with(|effect| {
+        if let Some(shader) = effect.as_ref().and_then(|effect| effect.make_shader(Data::new_copy(&bytes), &[], None)) {
+            let mut paint = Paint::default();
+            paint.set_shader(shader);
+            paint.set_alpha_f(alpha);
+            canvas.draw_rect(bounds.with_outset((1.5 * blur, 1.5 * blur)), &paint);
         }
     });
     true

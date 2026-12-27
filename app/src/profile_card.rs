@@ -188,6 +188,34 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
 
     let mut card = Vec::with_capacity(SIDE * SIDE * 4);
     let step = 1. / SIDE as f32;
+    // Which way is out.
+    let out = |x: f32, y: f32| {
+        let e = 0.004;
+        let (nx, ny) = (outside(x + e, y) - outside(x - e, y), outside(x, y + e) - outside(x, y - e));
+        let long = (nx * nx + ny * ny).sqrt().max(1e-6);
+        (nx / long, ny / long)
+    };
+    let melted = |x: f32, y: f32| {
+        // Glass from here down. Its rim bends what is behind it: the nearer the edge, the further in it looks.
+        let glass = ease(0.60, 0.86, y);
+        let depth = -outside(x, y);
+        let rim = (1. - depth / 0.17).clamp(0., 1.);
+        let bend = (1. - (1. - rim * rim).max(0.).sqrt()) * 0.42 * glass;
+        let (nx, ny) = out(x, y);
+        // A slow wave besides, so that it looks poured and not cut.
+        let wave = ((x * 9.).sin() * 0.012 + (x * 17. + 1.3).sin() * 0.007) * glass;
+        let (sx, sy) = (x - nx * bend, y - ny * bend - 0.05 * glass * glass + wave);
+        let mut point = sharp.at(sx, sy);
+        if glass > 0. {
+            let blur = ease(0.66, 1.0, y);
+            point = mix(point, some.at(sx, sy), (blur * 1.3).min(0.9));
+            point = mix(point, much.at(sx, sy), (blur * 2. - 1.).max(0.) * 0.22);
+        }
+        // Darker under the words, and a line of light along the rim.
+        let shade = 1. - 0.34 * ease(0.52, 0.80, y) * (1. - 0.35 * ease(0.90, 1.0, y));
+        let light = (1. - depth / 0.007).clamp(0., 1.) * (0.10 + 0.32 * ease(0.55, 1., y));
+        point.map(|value| value * shade + (1. - value * shade) * light)
+    };
     for row in 0..SIDE {
         for column in 0..SIDE {
             // (Two points free all round: turned a little, a straight edge at the very end of an image would be ragged.)
@@ -199,29 +227,18 @@ pub fn make(pixels: &[u8], width: usize, height: usize) -> Card {
                 card.extend([0; 4]);
                 continue;
             }
-            // Glass from here down. Its rim bends what is behind it: the nearer the edge, the further in it looks.
-            let glass = ease(0.60, 0.86, y);
-            let depth = -far;
-            let rim = (1. - depth / 0.17).clamp(0., 1.);
-            let bend = (1. - (1. - rim * rim).max(0.).sqrt()) * 0.42 * glass;
-            let e = 0.004;
-            let (nx, ny) = (outside(x + e, y) - outside(x - e, y), outside(x, y + e) - outside(x, y - e));
-            let long = (nx * nx + ny * ny).sqrt().max(1e-6);
-            // A slow wave besides, so that it looks poured and not cut.
-            let wave = ((x * 9.).sin() * 0.012 + (x * 17. + 1.3).sin() * 0.007) * glass;
-            let (sx, sy) = (x - nx / long * bend, y - ny / long * bend - 0.05 * glass * glass + wave);
-            let mut point = sharp.at(sx, sy);
-            if glass > 0. {
-                let blur = ease(0.66, 1.0, y);
-                point = mix(point, some.at(sx, sy), (blur * 1.3).min(0.9));
-                point = mix(point, much.at(sx, sy), (blur * 2. - 1.).max(0.) * 0.22);
-            }
-            // Darker under the words, and a line of light along the rim.
-            let shade = 1. - 0.34 * ease(0.52, 0.80, y) * (1. - 0.35 * ease(0.90, 1.0, y));
-            let light = (1. - depth / 0.007).clamp(0., 1.) * (0.10 + 0.32 * ease(0.55, 1., y));
+            // All of it lies under thick, clear glass: its edge looks far in, each colour a little further than the last.
+            let edge = (1. + far / 0.07).clamp(0., 1.);
+            let point = if edge > 0. {
+                let into = 0.055 * (1. - (1. - edge * edge).max(0.).sqrt());
+                let (nx, ny) = out(x, y);
+                let seen = |part: f32| melted(x - nx * into * part, y - ny * into * part);
+                [seen(0.9)[0], seen(1.)[1], seen(1.1)[2], 1.]
+            } else {
+                melted(x, y)
+            };
             for value in &point[..3] {
-                let value = value * shade;
-                card.push(((value + (1. - value) * light) * 255.) as u8);
+                card.push((value.clamp(0., 1.) * 255.) as u8);
             }
             card.push((there * 255.) as u8);
         }
