@@ -503,6 +503,7 @@ export component PlayerPage inherits Rectangle {
     in property <bool> louder-voices;
     in property <bool> night-sound;
     callback change-sound(bool, bool);
+    callback show-subtitles(bool);
     in property <[ChapterItem]> chapters;
     in-out property <bool> show-chapters;
     callback chapters-opened();
@@ -511,6 +512,8 @@ export component PlayerPage inherits Rectangle {
     in property <string> facts;
     // Paused, and nobody moved for a while.
     private property <bool> resting: false;
+    // (Its words stand where the subtitles are.)
+    changed resting => { root.show-subtitles(!root.resting); }
     private property <bool> may-rest: root.paused && root.has-video-frame && root.error-message == "" && !root.pip-active && !root.live
         && !root.still-watching && !root.show-context-menu && !root.show-subtitles-menu && !root.show-audio-menu && !root.show-speed-menu
         && !root.show-stats-menu && !root.show-options-menu && !root.show-playlist-drawer && !root.show-upscaler-menu && !root.show-cast-menu

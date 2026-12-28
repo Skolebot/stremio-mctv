@@ -397,6 +397,8 @@ pub enum PlaybackCommand {
     SetSubtitleSpeed(f64),
     SetSubtitleScale(f64),
     SetSubtitlePosition(f64),
+    /// Off while the pause screen's words stand where they'd be.
+    ShowSubtitles(bool),
     SetSubtitleStyle(SubtitleStyle),
     SetSecondarySubtitleScale(f64),
     SetSecondarySubtitlePosition(f64),
@@ -1551,6 +1553,10 @@ fn handle_command(
         }
         PlaybackCommand::SetSubtitlePosition(position) => {
             client.set_double("sub-pos", position.clamp(0.0, 100.0))
+        }
+        PlaybackCommand::ShowSubtitles(shown) => {
+            let shown = if shown { "yes" } else { "no" };
+            client.set_string("sub-visibility", shown).and_then(|()| client.set_string("secondary-sub-visibility", shown))
         }
         PlaybackCommand::SetSubtitleStyle(style) => {
             style.apply(client);

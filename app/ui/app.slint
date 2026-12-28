@@ -843,6 +843,7 @@ export component MainWindow inherits Window {
     in property <bool> player-louder-voices;
     in property <bool> player-night-sound;
     callback player-change-sound(bool, bool);
+    callback player-show-subtitles(bool);
     in-out property <[ChapterItem]> player-chapters;
     callback player-chapters-opened();
     in-out property <bool> player-show-chapters;
@@ -2514,6 +2515,7 @@ export component MainWindow inherits Window {
             louder-voices: root.player-louder-voices;
             night-sound: root.player-night-sound;
             change-sound(voices, night) => { root.player-change-sound(voices, night); }
+            show-subtitles(shown) => { root.player-show-subtitles(shown); }
             chapters: root.player-chapters;
             show-chapters <=> root.player-show-chapters;
             chapters-opened => { root.player-chapters-opened(); }

@@ -2166,6 +2166,10 @@ impl NativePlaybackBridge {
                 crate::config::save_config(&config);
             }
         });
+        ui.on_player_show_subtitles({
+            let controller = self.controller.clone();
+            move |shown| log_command(controller.send(PlaybackCommand::ShowSubtitles(shown)))
+        });
         ui.on_player_chapters_opened({
             let (thumbnails, session, state) = (self.thumbnails.clone(), self.session.clone(), self.state.clone());
             move || {

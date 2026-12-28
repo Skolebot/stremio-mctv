@@ -276,7 +276,7 @@ pub async fn trakt_following(client: &reqwest::Client, key: &str, user: &str) ->
     Ok(people)
 }
 
-/// The latest hundred films and hundred shows they rated, newest first.
+/// The latest films and shows they rated, newest first. (Trakt gives twenty-five of each to whoever isn't signed in.)
 pub async fn trakt_ratings(client: &reqwest::Client, key: &str, user: &str) -> Result<Vec<Rated>, Trouble> {
     let user = step(user)?;
     let page = |what: &str| format!("/users/{user}/ratings/{what}?page=1&limit=100");
