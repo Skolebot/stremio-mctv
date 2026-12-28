@@ -1,12 +1,12 @@
 //! The profiles of a Stremio account, the ones Stremio's own apps show: each is an account of its own, with its
 //! add-ons, library and history, that the main one can open. (As `app/src/stremio_profiles.rs` of the PC app does it.)
 
-use crate::{app, core, env::{self, TvEnv}};
+use crate::{app, core, env::{self, TvEnv}, friends, rows_order};
 use http::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{Mutex, MutexGuard},
     time::Duration,
 };
@@ -14,6 +14,7 @@ use stremio_core::{
     constants::API_URL,
     types::{
         api::{APIResult, FetchRequestParams, fetch_api},
+        library::LibraryItem,
         profile::Settings,
     },
 };
@@ -107,6 +108,8 @@ struct User {
 struct Prefs {
     #[serde(default)]
     user_profiles: Option<HashMap<String, Theirs>>,
+    #[serde(default)]
+    catalog_weights: Option<Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -124,6 +127,8 @@ struct Theirs {
 struct Features {
     #[serde(default)]
     profiles: usize,
+    #[serde(default, rename = "catalogWeights")]
+    catalog_weights: bool,
 }
 
 #[derive(Deserialize)]
@@ -237,14 +242,62 @@ pub fn here() -> Option<(String, String)> {
 
 /// Asks Stremio for the list. The main account's key sees it all.
 async fn refresh() -> Result<(), String> {
-    let Some((_, own_key)) = here() else { return Ok(()) };
-    let key = look(|kept| kept.main_key.clone()).unwrap_or(own_key);
+    let Some((id, own_key)) = here() else { return Ok(()) };
+    let main_key = look(|kept| kept.main_key.clone());
+    let own = main_key.is_none();
+    let key = main_key.unwrap_or(own_key);
     let user: User = ask("getUser", json!({"type": "GetUser", "authKey": key})).await?;
     let account = Account::of(&user);
     tracing::info!(profiles = account.people.len(), room = account.room, "Stremio profiles");
     change_kept(|kept| kept.account = Some(account));
     app::later(|tv| tv.people_came());
+    env::spawn(friends::share());
+    // The rows are the open profile's: with the main key, the answer was about the main one.
+    if own { rows_of(&id, user).await } else { env::spawn(rows()) }
     Ok(())
+}
+
+/// How the open profile wants its Home. (Asked with its own key.)
+pub async fn rows() {
+    let Some((id, key)) = here() else { return };
+    if let Ok(user) = ask::<User>("getUser", json!({"type": "GetUser", "authKey": key})).await {
+        rows_of(&id, user).await;
+    }
+}
+
+async fn rows_of(id: &str, user: User) {
+    let supporter = user.premium_expire.is_some_and(|until| until > chrono::Utc::now());
+    let shared = user.features.as_ref().map_or(supporter, |features| features.catalog_weights);
+    let addons = core::read(|tv| tv.ctx.profile.addons.clone()).unwrap_or_default();
+    if rows_order::heard(id, user.premium_prefs.and_then(|prefs| prefs.catalog_weights), shared, &addons).await {
+        app::later(|tv| tv.rows_moved());
+    }
+}
+
+/// Keeps the order of Home's rows in the account, for the profile that is open.
+pub async fn save_weights(weights: Value) -> Result<(), String> {
+    let (_, key) = here().ok_or("Sign in to Stremio first.")?;
+    ask::<Value>("premiumPrefs/saveCatalogWeights", json!({"type": "SaveCatalogWeights", "authKey": key, "catalogWeights": weights})).await.map(drop)
+}
+
+/// Everybody on the account that is signed in, and the main one's key. (Nothing before that's known.)
+pub fn main_account() -> Option<(BTreeSet<String>, String)> {
+    let (here, own_key) = here()?;
+    look(|kept| {
+        let account = kept.account.as_ref()?;
+        let key = kept.main_key.clone().or_else(|| (here == account.main).then_some(own_key))?;
+        Some((account.people.iter().map(|person| person.id.clone()).chain([account.main.clone()]).collect(), key))
+    })
+}
+
+/// The title of one entry in an account's library.
+pub async fn library_entry(key: &str, id: &str) -> Result<Option<String>, String> {
+    let found: Vec<Value> = ask("datastoreGet", json!({"authKey": key, "collection": "libraryItem", "ids": [id], "all": false})).await?;
+    Ok(found.iter().find(|entry| entry["_id"] == id).and_then(|entry| entry["name"].as_str()).map(str::to_owned))
+}
+
+pub async fn save_library_entry(key: &str, entry: &LibraryItem) -> Result<(), String> {
+    ask::<Value>("datastorePut", json!({"authKey": key, "collection": "libraryItem", "changes": [entry]})).await.map(drop)
 }
 
 /// At the start: whether somebody has to say first who is watching.

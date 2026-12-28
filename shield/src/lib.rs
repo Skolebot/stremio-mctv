@@ -1,6 +1,8 @@
 //! Stremio TV for Android TV: the PC app's sibling, made for a remote.
 
 mod app;
+#[allow(dead_code)]
+mod chapters;
 mod core;
 mod draw;
 mod env;
@@ -10,6 +12,8 @@ mod filler_list;
 #[path = "../../app/src/friend_ratings.rs"]
 #[allow(dead_code)]
 mod friend_ratings;
+#[allow(dead_code)]
+mod friends;
 #[path = "../../app/src/people_find.rs"]
 #[allow(dead_code)]
 mod people_find;
@@ -20,6 +24,8 @@ mod player;
 mod player_habits;
 mod profile_card;
 mod profiles;
+#[allow(dead_code)]
+mod rows_order;
 mod store;
 #[path = "../../app/src/stream_badges.rs"]
 #[allow(dead_code)]
