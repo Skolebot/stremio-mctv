@@ -367,18 +367,17 @@ fn face(link: &str) -> slint::Image {
 pub fn title(ui: &MainWindow, id: &str) {
     let (said, reviews): (Vec<FriendRating>, Vec<FriendRating>) = {
         let state = state();
-        let mut said: Vec<_> = state
-            .heard
-            .people
-            .iter()
-            .filter_map(|friend| {
+        let mut said: Vec<_> = ratings::each_once(&state.heard.people)
+            .into_iter()
+            .filter_map(|same| {
                 // (Somebody may be on both sites: the stars from one, the words from the other.)
-                let about = || friend.rated.iter().filter(|rated| !id.is_empty() && rated.imdb == id);
+                let about = || same.iter().flat_map(|friend| &friend.rated).filter(|rated| !id.is_empty() && rated.imdb == id);
                 let mut one = about().filter(|rated| rated.stars > 0.0).max_by_key(|rated| rated.when).or_else(|| about().next())?.clone();
                 if let Some(written) = about().filter(|rated| !rated.said.is_empty()).max_by_key(|rated| rated.when) {
                     (one.said, one.link, one.spoils) = (written.said.clone(), written.link.clone(), written.spoils);
                 }
-                Some((friend, one))
+                let friend = same.iter().find(|friend| !friend.picture.is_empty()).unwrap_or(&same[0]);
+                Some((*friend, one))
             })
             .collect();
         said.sort_by(|a, b| b.1.stars.total_cmp(&a.1.stars));
