@@ -806,6 +806,12 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
+                        label: @tr("Find pictures for TV programmes");
+                        description: @tr("When a channel’s add-on has none. Asks Cinemeta by the programme’s name.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.find-tv-pictures; toggled => { Choices.change-find-tv-pictures(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
                         label: @tr("Trailers play by themselves");
                         description: @tr("Behind a title's page, and in Home's banner while the pointer rests on it.");
                         ToggleSwitch { unit: root.unit; checked: Behind.on; toggled => { Behind.switched(self.on); } }

@@ -1,7 +1,8 @@
 import { FriendsSay, FriendsWrote, FriendWrote, Friends } from "../components/friends.slint";
+import { AirCard, AirShow, OnAir, Live } from "live.slint";
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Tv, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
+import { Tv, Badge, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
 import { MenuHead, MenuLine, MenuPanel, MenuRow } from "../components/menu.slint";
 import { Menus } from "../components/menu_state.slint";
 import { MediaCardItem } from "../components/media_card.slint";
@@ -426,7 +427,12 @@ export component DetailsPage inherits Rectangle {
     // The first two seconds after Play only its button shows that something is
     // coming; the list comes out when it takes longer.
     private property <bool> panel-out: root.panel-shown && !(root.eager && root.waited < 10 && !root.from-card);
-    private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : 0px) + root.peek;
+    // A channel: what is on now and what comes. Its sign is never made large; a picture that is small isn't either.
+    private property <bool> airs: root.is-channel && OnAir.id == root.title-id;
+    private property <bool> on-air: root.airs && OnAir.title != "";
+    private property <bool> airs-later: root.airs && OnAir.coming.length > 0;
+    private property <bool> pictured: root.background-image.width >= (root.is-channel ? 600 : 1);
+    private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : root.airs-later ? 230 * u : 0px) + root.peek;
     in property <string> title-id;
     changed title-id => { root.leave-trailer(); root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; root.reading = -1; }
 
@@ -578,8 +584,14 @@ export component DetailsPage inherits Rectangle {
     opacity: root.here ? 1 : 0;
     animate opacity { duration: 240ms; easing: ease-out; }
 
+    if (root.is-channel) : Rectangle {
+        opacity: root.pictured && !root.loading ? 0 : 1;
+        animate opacity { duration: 420ms; easing: ease-out; }
+        background: @linear-gradient(155deg, OnAir.tint 0%, OnAir.tint.mix(Tv.page, 0.45) 45%, Tv.page 100%);
+        animate background { duration: 420ms; }
+    }
     Image {
-        private property <bool> ready: !root.loading && root.background-image.width > 0;
+        private property <bool> ready: !root.loading && root.pictured;
         // It follows the page at a third of its speed.
         y: -root.down * 0.3;
         width: parent.width;
@@ -619,7 +631,7 @@ export component DetailsPage inherits Rectangle {
         visible: self.opacity > 0;
         animate opacity { duration: 900ms; easing: ease-in-out; }
     }
-    Rectangle { background: @linear-gradient(90deg, #000000a6 0%, #00000059 36%, #00000000 68%); }
+    Rectangle { visible: !root.is-channel || root.pictured; background: @linear-gradient(90deg, #000000a6 0%, #00000059 36%, #00000000 68%); }
     Rectangle {
         y: parent.height * 0.3;
         height: parent.height * 0.7 + 1px;
@@ -655,10 +667,26 @@ export component DetailsPage inherits Rectangle {
                 spacing: 12 * u;
                 if (root.logo.width > 0) : HorizontalLayout {
                     alignment: start;
-                    Image { width: min(340 * u, 40 * root.width / 100); height: 120 * u; source: root.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
+                    Image { width: root.is-channel ? 170 * u : min(340 * u, 40 * root.width / 100); height: root.is-channel ? min(root.on-air ? 52 * u : 88 * u, 1px * max(40, root.logo.height) * 1.4) : 120 * u; source: root.logo; image-fit: contain; horizontal-alignment: left; vertical-alignment: bottom; }
                 }
-                if (root.logo.width == 0) : BigTitle { text: root.item-title; size: 46 * u; }
-                Text {
+                if (root.logo.width == 0 && !root.on-air) : BigTitle { text: root.item-title; size: 46 * u; }
+                if (root.logo.width == 0 && root.on-air) : Text { text: root.item-title; color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; overflow: elide; }
+                if (root.is-channel && root.logo.width > 0 && !root.on-air) : BigTitle { text: root.item-title; size: 34 * u; }
+                if (root.on-air) : BigTitle { text: OnAir.title; size: 40 * u; }
+                if (root.on-air) : HorizontalLayout {
+                    alignment: start;
+                    spacing: 10 * u;
+                    Badge { u: root.u; live: true; }
+                    Text { text: OnAir.note; color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; vertical-alignment: center; }
+                }
+                if (root.on-air) : HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        width: 300 * u; height: 4 * u; border-radius: 2 * u; background: #ffffff40; clip: true;
+                        Rectangle { x: 0; width: parent.width * clamp(OnAir.part, 0, 1); background: white; }
+                    }
+                }
+                if (!root.on-air) : Text {
                     text: (root.is-channel ? @tr("TV Channel") : root.is-series ? @tr("TV Show") : @tr("Movie"))
                         + (root.genres.length > 0 ? "  ·  " + root.genres[0] : "")
                         + (root.release-year != "" ? "  ·  " + root.release-year : "")
@@ -677,7 +705,7 @@ export component DetailsPage inherits Rectangle {
                                 ? @tr("Resume S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
                                 : @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num))
                             : root.resumed && !root.is-channel ? @tr("Resume")
-                            : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
+                            : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : root.is-channel ? @tr("Watch Live") : @tr("PLAYER_PLAY" => "Play"));
                         tail: 38 * u;
                         busy: root.eager || root.play-soon || root.asked;
                         clicked => {
@@ -720,7 +748,7 @@ export component DetailsPage inherits Rectangle {
                 spacing: 8 * u;
                 Text {
                     height: min(self.preferred-height, 78 * u);
-                    text: root.description; color: #ffffffe6; font-family: Tv.text-font; font-size: 14 * u; wrap: word-wrap; overflow: elide;
+                    text: root.on-air ? OnAir.text : root.description; color: #ffffffe6; font-family: Tv.text-font; font-size: 14 * u; wrap: word-wrap; overflow: elide;
                 }
                 if (root.cast.length > 0) : Credit { u: root.u; label: @tr("Starring"); names: root.cast[0] + (root.cast.length > 1 ? ", " + root.cast[1] : "") + (root.cast.length > 2 ? ", " + root.cast[2] : ""); }
                 if (root.directors.length > 0) : Credit { u: root.u; label: @tr("Director"); names: root.directors[0] + (root.directors.length > 1 ? ", " + root.directors[1] : ""); }
@@ -733,6 +761,31 @@ export component DetailsPage inherits Rectangle {
                     if (root.anilist-rating != "") : Score { u: root.u; label: "AniList"; value: root.anilist-rating; }
                 }
                 if (Friends.said.length > 0) : FriendsSay { u: root.u; }
+            }
+        }
+
+        // ---- what comes on this channel
+        if (root.airs-later && !root.loading && !root.failed) : Rectangle {
+            y: root.height - root.shelf;
+            height: root.shelf - root.peek;
+            Text { x: root.edge; y: 0; height: 22 * u; text: @tr("Up Next"); color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
+            later := TvStrip {
+                y: 24 * u;
+                height: 196 * u;
+                unit: root.unit;
+                edge: root.edge;
+                card-width: 222 * u;
+                count: OnAir.coming.length;
+                for slot in later.slots : AirCard {
+                    private property <AirShow> show: OnAir.coming[later.at(slot)];
+                    x: later.place(later.at(slot));
+                    y: 10 * u;
+                    width: 222 * u;
+                    height: 176 * u;
+                    u: root.u;
+                    item: self.show;
+                    clicked => { Live.remind(root.title-id, "tv", root.item-title, self.show.title, self.show.begins); }
+                }
             }
         }
 
@@ -958,7 +1011,7 @@ export component DetailsPage inherits Rectangle {
         width: self.preferred-width; height: 36 * u;
         spacing: 10 * u;
         if (root.filmed) : RoundButton { u: root.u; width: 36 * u; icon: Behind.muted ? @image-url("../assets/images/icons/tv/volume-x.svg") : @image-url("../assets/images/icons/tv/volume-2.svg"); accessible-name: Behind.muted ? @tr("Sound On") : @tr("Sound Off"); clicked => { Behind.mute(); } }
-        if (!root.is-series) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: root.is-watched ? @tr("Mark as Unwatched") : @tr("Mark as Watched"); clicked => { root.toggle-watched(); } }
+        if (!root.is-series && !root.is-channel) : RoundButton { u: root.u; width: 36 * u; icon: root.is-watched ? @image-url("../assets/images/icons/eye.svg") : @image-url("../assets/images/icons/eye-off.svg"); accessible-name: root.is-watched ? @tr("Mark as Unwatched") : @tr("Mark as Watched"); clicked => { root.toggle-watched(); } }
         RoundButton { u: root.u; width: 36 * u; icon: @image-url("../assets/images/icons/share.svg"); accessible-name: @tr("SHARE" => "Share"); clicked => { root.share-modal-open = !root.share-modal-open; } }
     }
 

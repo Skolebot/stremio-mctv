@@ -307,6 +307,7 @@ pub fn install_hover_preview_callbacks(
     let choices = ui.global::<crate::Choices>();
     choices.set_ask_still_watching(crate::config::load_config().ask_still_watching);
     choices.set_mark_fillers(crate::config::load_config().mark_fillers);
+    choices.set_find_tv_pictures(crate::config::load_config().find_tv_pictures);
     choices.set_race_sources(crate::config::load_config().race_sources);
     choices.on_change_race_sources({
         let ui_weak = ui_weak.clone();
@@ -327,6 +328,17 @@ pub fn install_hover_preview_callbacks(
             }
             let mut config = crate::config::load_config();
             config.mark_fillers = on;
+            crate::config::save_config(&config);
+        }
+    });
+    choices.on_change_find_tv_pictures({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_find_tv_pictures(on);
+            }
+            let mut config = crate::config::load_config();
+            config.find_tv_pictures = on;
             crate::config::save_config(&config);
         }
     });

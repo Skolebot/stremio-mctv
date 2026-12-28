@@ -875,6 +875,7 @@ export component TvCard inherits Rectangle {
     in property <bool> titled;
     // A channel's picture is a sign: whole, in the middle.
     private property <bool> signed: root.wide && root.item.live;
+    private property <bool> small-sign: !root.wide && (root.item.media-type == "tv" || root.item.media-type == "channel") && root.item.poster.width * 10 > root.item.poster.height * 8;
     private property <image> nothing;
     function ask() {
         if (root.wide && root.item.backdrop.width == 0 && root.item.backdrop-url != "") { root.wide-requested(root.item.backdrop-url); }
@@ -885,7 +886,7 @@ export component TvCard inherits Rectangle {
 
     face := Lift {
         u: root.u;
-        picture: root.signed ? root.nothing : root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster;
+        picture: root.signed || root.small-sign ? root.nothing : root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster;
         // (Cards that pass under a resting pointer while the page moves stay calm.)
         hovered: (hit.has-hover || bin.has-hover) && !Motion.scrolling;
         pressed: hit.pressed;
@@ -896,6 +897,7 @@ export component TvCard inherits Rectangle {
             width: parent.width - 20 * u;
             text: root.item.title; color: Tv.second; font-family: Tv.font; font-size: 15 * u; font-weight: 600; wrap: word-wrap; horizontal-alignment: center;
         }
+        if (root.small-sign) : Image { width: min(parent.width * 0.7, 1px * max(48, root.item.poster.width) * 1.4); height: min(parent.height * 0.5, 1px * max(48, root.item.poster.height) * 1.4); source: root.item.poster; image-fit: contain; }
         if (root.signed && root.item.poster.width > 0) : Image { y: 18 * u; width: parent.width * 0.5; height: parent.height * 0.42; source: root.item.poster; image-fit: contain; }
         if (root.signed && root.item.poster.width == 0) : Text {
             x: 14 * u; y: (parent.height - 24 * u - self.height) / 2; width: parent.width - 28 * u; height: min(self.preferred-height, 2.6 * self.font-size);

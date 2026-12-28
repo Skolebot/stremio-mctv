@@ -28,6 +28,48 @@ pub fn clear_sync_state() {
     pagination_gate().reset(PaginationScope::Discover);
 }
 
+/// What the lists are called. Those with the same name get their add-on's with it, else nobody knows which is which.
+fn catalog_names(model: &AppModel) -> Vec<String> {
+    let lists: Vec<(&str, &str)> = model
+        .discover
+        .selectable
+        .catalogs
+        .iter()
+        .map(|list| {
+            let addon = model.ctx.profile.addons.iter().find(|addon| addon.transport_url == list.request.base);
+            (list.catalog.as_str(), addon.map_or("", |addon| addon.manifest.name.as_str()))
+        })
+        .collect();
+    told_apart(&lists)
+}
+
+fn told_apart(lists: &[(&str, &str)]) -> Vec<String> {
+    let mut names: Vec<String> = Vec::with_capacity(lists.len());
+    for (name, addon) in lists {
+        let alone = lists.iter().filter(|(other, _)| other == name).count() < 2 || addon.is_empty();
+        let whole = if alone { (*name).to_owned() } else { format!("{name} · {addon}") };
+        let mut free = whole.clone();
+        let mut number = 2;
+        while names.contains(&free) {
+            free = format!("{whole} {number}");
+            number += 1;
+        }
+        names.push(free);
+    }
+    names
+}
+
+fn type_name(kind: &str) -> String {
+    if kind == "tv" {
+        return "TV".to_owned();
+    }
+    let mut name = kind.to_owned();
+    if let Some(first) = name.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    name
+}
+
 pub fn setup(
     ui: &MainWindow,
     runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
@@ -113,12 +155,8 @@ pub fn setup(
             let cat_name = cat_name.to_string();
             tokio::spawn(async move {
                 let model = rt.model().expect("model read failed");
-                if let Some(selectable_cat) = model
-                    .discover
-                    .selectable
-                    .catalogs
-                    .iter()
-                    .find(|c| c.catalog == cat_name)
+                if let Some(at) = catalog_names(&model).iter().position(|name| *name == cat_name)
+                    && let Some(selectable_cat) = model.discover.selectable.catalogs.get(at)
                 {
                     let request = selectable_cat.request.clone();
                     drop(model);
@@ -506,20 +544,17 @@ pub fn sync(
         .map(|s| s.request.path.r#type.clone())
         .unwrap_or_else(|| "movie".to_string());
     let active_type = {
-        let mut value = active_type_raw.clone();
-        if let Some(first) = value.get_mut(0..1) {
-            first.make_ascii_uppercase();
-        }
-        value
+        type_name(&active_type_raw)
     };
 
+    let catalog_names = runtime.model().map(|model| catalog_names(&model)).unwrap_or_default();
     let active_catalog = discover
         .selectable
         .catalogs
         .iter()
-        .find(|c| c.selected)
-        .map(|c| c.catalog.clone())
-        .unwrap_or_else(|| "".to_string());
+        .position(|c| c.selected)
+        .and_then(|at| catalog_names.get(at).cloned())
+        .unwrap_or_default();
 
     let mut active_genre = String::new();
     if let Some(genre_extra) = discover.selectable.extra.iter().find(|e| e.name == "genre") {
@@ -575,8 +610,8 @@ pub fn sync(
         fingerprint.str(&selectable_type.r#type);
         fingerprint.bool(selectable_type.selected);
     }
-    for catalog in &discover.selectable.catalogs {
-        fingerprint.str(&catalog.catalog);
+    for (catalog, name) in discover.selectable.catalogs.iter().zip(&catalog_names) {
+        fingerprint.str(name);
         fingerprint.bool(catalog.selected);
     }
     for extra in &discover.selectable.extra {
@@ -605,11 +640,7 @@ pub fn sync(
         .types
         .iter()
         .map(|t| {
-            let mut value = t.r#type.clone();
-            if let Some(first) = value.get_mut(0..1) {
-                first.make_ascii_uppercase();
-            }
-            slint::SharedString::from(value)
+            slint::SharedString::from(type_name(&t.r#type))
         })
         .collect();
     let types_model = slint::VecModel::from(types);
@@ -617,12 +648,7 @@ pub fn sync(
     ui.set_discover_active_type(active_type.into());
 
     // 2. Sync Selectable Catalogs
-    let catalogs: Vec<slint::SharedString> = discover
-        .selectable
-        .catalogs
-        .iter()
-        .map(|c| slint::SharedString::from(&c.catalog))
-        .collect();
+    let catalogs: Vec<slint::SharedString> = catalog_names.iter().map(slint::SharedString::from).collect();
     let catalogs_model = slint::VecModel::from(catalogs);
     ui.set_discover_catalogs(slint::ModelRc::new(catalogs_model));
     ui.set_discover_active_catalog(active_catalog.into());
@@ -696,4 +722,15 @@ fn prettify_extra_name(name: &str) -> String {
         first.make_ascii_uppercase();
     }
     label
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::told_apart;
+
+    #[test]
+    fn lists_with_the_same_name() {
+        let names = told_apart(&[("Popular", "Cinemeta"), ("Channels", "Aerial"), ("Channels", "Cable Box"), ("Channels", "Cable Box"), ("Channels", "")]);
+        assert_eq!(names, ["Popular", "Channels · Aerial", "Channels · Cable Box", "Channels · Cable Box 2", "Channels"]);
+    }
 }

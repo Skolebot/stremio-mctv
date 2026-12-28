@@ -435,6 +435,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 from: from.with_timezone(&Utc),
             });
             if let Some(ui) = weak.upgrade() {
+                super::channel::show(&ui);
                 show(&ui);
             }
         }
@@ -471,6 +472,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(30), move || {
             if let Some(ui) = weak.upgrade() {
                 crate::live_kept::look(&ui);
+                super::channel::tick(&ui);
             }
             if let Some(ui) = weak.upgrade()
                 && ui.get_show_player()
@@ -502,7 +504,9 @@ fn programme(ui: &MainWindow) {
     let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
     let Some(on) = on else { return };
     let now = Utc::now();
-    let show = state().channels.iter().find(|channel| channel.id == on).and_then(|channel| channel.shows.iter().find(|show| show.from <= now && show.to > now)).cloned();
+    let is_on = |show: &Show| show.from <= now && show.to > now;
+    // (Opened from elsewhere, its own page knows.)
+    let show = shows_of(&on).into_iter().find(is_on).or_else(|| super::channel::shows_of(&on).into_iter().find(is_on));
     let (title, from, to, part) = show.map_or_else(Default::default, |show| {
         let part = (now - show.from).num_seconds() as f32 / (show.to - show.from).num_seconds().max(1) as f32;
         (show.title, clock(show.from), clock(show.to), part)
@@ -513,9 +517,14 @@ fn programme(ui: &MainWindow) {
     ui.set_player_live_part(part);
 }
 
+/// What is known of a channel's programmes, if it was in the guide.
+pub fn shows_of(id: &str) -> Vec<Show> {
+    state().channels.iter().find(|channel| channel.id == id).map(|channel| channel.shows.clone()).unwrap_or_default()
+}
+
 /// Pictures that have come.
 pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMap<&str, slint::Image>) -> usize {
-    let mut updated = 0;
+    let mut updated = super::channel::patch(ui, wide);
     for cards in [ui.get_live_on(), ui.get_live_next()] {
         for i in 0..cards.row_count() {
             let Some(mut card) = cards.row_data(i) else { continue };

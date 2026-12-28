@@ -18,7 +18,7 @@ const LETTERBOXD: &str = "https://letterboxd.com";
 const CINEMETA: &str = "https://v3-cinemeta.strem.io";
 
 /// Where a site is. (For trying the app out on a computer: invented members instead of the real ones.)
-fn at(site: &'static str) -> std::borrow::Cow<'static, str> {
+pub fn at(site: &'static str) -> std::borrow::Cow<'static, str> {
     #[cfg(debug_assertions)]
     if let Ok(lab) = std::env::var("FRIENDS_LAB") {
         let what = [(TRAKT, "trakt"), (LETTERBOXD, "lbx")].iter().find(|(one, _)| *one == site).map_or("cine", |(_, what)| what);
@@ -139,7 +139,7 @@ pub fn tidy_name(typed: &str) -> String {
 }
 
 /// Everything that isn't plainly safe in a link, written as %XX.
-fn encoded(text: &str) -> String {
+pub fn encoded(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => char::from(byte).to_string(),

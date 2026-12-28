@@ -900,7 +900,33 @@ struct Facts<'a> {
     directors: Vec<slint::SharedString>,
 }
 
+pub fn put_background(ui: &MainWindow, background: &str) {
+    // The full-size picture where there is one, and the usual one until it's there.
+    let sharp = super::board::sharper(background).unwrap_or_default();
+    let picture = image_cache::wanted(Size::Full, &sharp);
+    ui.set_detail_background(if picture.size().width > 0 {
+        picture
+    } else {
+        image_cache::wanted(Size::Full, background)
+    });
+    ui.set_detail_background_url(background.into());
+    ui.set_detail_background_sharp_url(sharp.into());
+}
+
 impl<'a> Facts<'a> {
+    /// A channel's sign is its sign, not a picture: behind it is what is on now.
+    fn of_channel(mut self, id: &str) -> Self {
+        if self.logo.is_empty() {
+            self.logo = self.poster.into();
+        }
+        if let Some(picture) = super::channel::backdrop(id) {
+            self.background = picture.into();
+        } else if self.background == self.poster || self.background == self.logo {
+            self.background = "".into();
+        }
+        self
+    }
+
     fn of(preview: &'a MetaItemPreview) -> Self {
         let poster = preview.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
         Self {
@@ -947,16 +973,7 @@ impl<'a> Facts<'a> {
         });
         ui.set_detail_logo_url(self.logo.as_ref().into());
         ui.set_detail_logo(image_cache::wanted(Size::Full, &self.logo));
-        // The full-size picture where there is one, and the usual one until it's there.
-        let sharp = super::board::sharper(&self.background).unwrap_or_default();
-        let picture = image_cache::wanted(Size::Full, &sharp);
-        ui.set_detail_background(if picture.size().width > 0 {
-            picture
-        } else {
-            image_cache::wanted(Size::Full, &self.background)
-        });
-        ui.set_detail_background_url(self.background.as_ref().into());
-        ui.set_detail_background_sharp_url(sharp.into());
+        put_background(ui, &self.background);
         ui.set_detail_has_trailer(self.has_trailer);
         ui.set_detail_genres(slint::ModelRc::new(slint::VecModel::from(self.genres)));
         ui.set_details_cast_initials(initials(&self.cast));
@@ -986,7 +1003,9 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
         (facts, item.r#type.as_str())
     } else {
         // (Nor is anything of the title before it left.)
+        super::channel::left(ui);
         Facts::default().show(ui);
+        ui.set_detail_is_channel(false);
         ui.set_detail_is_series(false);
         ui.set_detail_episodes(Default::default());
         ui.set_detail_seasons(Default::default());
@@ -1003,10 +1022,17 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
     {
         facts.logo = picture.into();
     }
+    let channel = crate::live_guide::is_live(kind);
+    if channel {
+        facts = facts.of_channel(id);
+        super::channel::opened(ui, id, kind, &facts.logo, None);
+    } else {
+        super::channel::left(ui);
+    }
     facts.show(ui);
     ui.set_detail_is_series(kind == "series");
     crate::offline::show(ui);
-    ui.set_detail_is_channel(kind == "tv");
+    ui.set_detail_is_channel(channel);
     ui.set_detail_is_in_library(is_in_library);
     ui.set_detail_is_watched(item.is_some_and(|item| item.watched()));
     // Nothing of the title that was open before.
@@ -1184,12 +1210,12 @@ pub fn sync(
     };
 
     let _span = tracing::info_span!("extract_meta_resource").entered();
-    let Some(meta_item) =
+    let Some((meta_item, addon)) =
         meta_details
             .meta_items
             .iter()
             .find_map(|resource| match &resource.content {
-                Some(Loadable::Ready(item)) if item.preview.id == selected_id => Some(item),
+                Some(Loadable::Ready(item)) if item.preview.id == selected_id => Some((item, &resource.request.base)),
                 _ => None,
             })
     else {
@@ -1213,7 +1239,16 @@ pub fn sync(
     // Keep the underlying details state current even while Discover renders
     // the compact preview. Trailer playback and the Show action both reuse
     // these bindings without forcing a second metadata request.
-    Facts::of(&meta_item.preview).show(ui);
+    let kind = meta_item.preview.r#type.as_str();
+    if crate::live_guide::is_live(kind) {
+        let facts = Facts::of(&meta_item.preview).of_channel(selected_id);
+        super::channel::opened(ui, selected_id, kind, &facts.logo, Some(addon.as_str()));
+        ui.set_detail_is_channel(true);
+        // (Once more: the programmes may be known by now.)
+        facts.of_channel(selected_id).show(ui);
+    } else {
+        Facts::of(&meta_item.preview).show(ui);
+    }
 
     if presentation == DetailsPresentation::Preview {
         // User is browsing Discover page and has not clicked Play/Show yet.
