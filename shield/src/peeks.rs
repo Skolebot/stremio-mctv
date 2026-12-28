@@ -43,6 +43,10 @@ pub struct Peeks {
     here: HashMap<usize, Rc<Tex>>,
     /// The oldest go first.
     order: VecDeque<usize>,
+    /// The one that was shown last, until the next is here.
+    last: Option<Rc<Tex>>,
+    /// So many didn't come, one after the other.
+    missed: u32,
 }
 
 /// Counted up with every film: an answer about the one before is let go.
@@ -121,15 +125,24 @@ impl Tv {
         let peeks = &mut self.play.peeks;
         peeks.out = peeks.out.saturating_sub(1);
         if w > 0 {
+            peeks.missed = 0;
             peeks.came.insert((id & 0xFFFF_FFFF) as usize, (w, h, bytes));
+        } else {
+            peeks.missed += 1;
         }
         peeks.fetch();
     }
 }
 
 impl Peeks {
+    /// (A box that can't draw a second film beside the first one has none: then the film itself goes along.)
     pub fn there(&self) -> bool {
-        self.list.is_some()
+        self.list.is_some() && !(self.missed >= 5 && self.here.is_empty())
+    }
+
+    /// Nobody looks for a place any more.
+    pub fn rest(&mut self) {
+        self.last = None;
     }
 
     /// The picture nearest to this place in the film, if one is here, and asks for the right one.
@@ -149,6 +162,14 @@ impl Peeks {
         }
         // (Until it comes one from nearby is better than none.)
         (0..6).flat_map(|off| [index.checked_sub(off), Some(index + off)]).flatten().find_map(|near| self.here.get(&near).cloned())
+    }
+
+    /// The same for somebody who looks for a place: the one before stays until there is another.
+    pub fn along(&mut self, g: &Gfx, ms: u64) -> Option<Rc<Tex>> {
+        if let Some(found) = self.at(g, ms) {
+            self.last = Some(found);
+        }
+        self.last.clone()
     }
 
     fn want(&mut self, index: usize) {

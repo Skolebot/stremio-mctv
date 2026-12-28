@@ -19,6 +19,9 @@ android {
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.home } }
     packagingOptions { jniLibs { useLegacyPackaging true } }
     lint { checkReleaseBuilds false }
+    // The subtitles have the same letters as everything else; one of the four is enough for them.
+    sourceSets { main { assets.srcDir "../../../tvkit/fonts" } }
+    androidResources { ignoreAssetsPattern "!Inter-Bold.otf:!Inter-ExtraBold.otf:!Inter-Medium.otf" }
 }
 
 dependencies {

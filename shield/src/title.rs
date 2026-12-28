@@ -424,7 +424,7 @@ impl Tv {
     }
 
     /// The names' faces, once somebody goes down the page.
-    fn ask_faces(&mut self) {
+    pub fn ask_faces(&mut self) {
         if !self.set.people || self.film.cast.is_empty() || std::mem::replace(&mut self.film.asked_faces, true) {
             return;
         }
@@ -1042,25 +1042,29 @@ fn cast(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
             continue;
         }
         let name = &film.cast[c];
-        let lift = g.spring("lift", 9000 + c, if here && c == col { 1. } else { 0. }, 2.6, 0.72);
-        let press = g.glide("press", 0, 0., 5.) * if here && c == col { 1. } else { 0. };
-        let now = to.times(1. + 0.10 * lift - 0.05 * press);
-        if here && c == col {
-            draw::set_spot(now);
-        }
-        g.shadow(now.moved(0., 20. * lift), now.w / 2., 60., 0.5 * lift.max(0.));
-        let picture = film.faces.get(name).map_or("", String::as_str);
-        match pictures::get(g, picture, Size::Portrait) {
-            Some((tex, there)) => {
-                if there < 1. {
-                    face(g, "", name, now, 1. - there);
-                }
-                g.picture(&tex, now, Look { radius: now.w / 2., tint: white(there), shine: lift.max(0.) * 0.7, ..Default::default() });
-            }
-            None => face(g, "", name, now, 1.),
-        }
-        g.text(name, to.cx(), to.y + h + 36. + 10. * lift.max(0.), font(24., 600).center().within(w + 44., 2).color(white(0.72 + 0.28 * lift.clamp(0., 1.))));
+        player_of(g, 9000 + c, to, here && c == col, name, film.faces.get(name).map_or("", String::as_str), 1.);
     }
+}
+
+/// Somebody who plays in it: a round picture that lifts, and the name.
+pub fn player_of(g: &mut Gfx, which: usize, to: Rect, on: bool, name: &str, picture: &str, alpha: f32) {
+    let lift = g.spring("lift", which, if on { 1. } else { 0. }, 2.6, 0.72);
+    let press = g.glide("press", 0, 0., 5.) * if on { 1. } else { 0. };
+    let now = to.times(1. + 0.10 * lift - 0.05 * press);
+    if on {
+        draw::set_spot(now);
+    }
+    g.shadow(now.moved(0., 20. * lift), now.w / 2., 60., 0.5 * lift.max(0.) * alpha);
+    match pictures::get(g, picture, Size::Portrait) {
+        Some((tex, there)) => {
+            if there < 1. {
+                face(g, "", name, now, (1. - there) * alpha);
+            }
+            g.picture(&tex, now, Look { radius: now.w / 2., tint: white(there * alpha), shine: lift.max(0.) * 0.7, ..Default::default() });
+        }
+        None => face(g, "", name, now, alpha),
+    }
+    g.text(name, to.cx(), to.y + to.h + 36. + 10. * lift.max(0.), font(24., 600).center().within(to.w + 44., 2).color(white((0.72 + 0.28 * lift.clamp(0., 1.)) * alpha)));
 }
 
 fn about_it(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {

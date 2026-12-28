@@ -19,7 +19,7 @@ use stremio_core::{
     models::common::Loadable,
     types::{library::LibraryItem, resource::MetaItemPreview},
 };
-use tvkit::{Gfx, Press, Tex, after, cancel, now};
+use tvkit::{Gfx, Press, Tex, after, cancel, now, since};
 
 /// So long OK is held for a menu (or for faster).
 const HOLD: Duration = Duration::from_millis(480);
@@ -118,6 +118,14 @@ pub struct Item {
     pub friend: Option<Friend>,
 }
 
+/// Of the pictures in which something moved: how many, and how many came too late. And how often in a row it was too many.
+#[derive(Default)]
+struct Pace {
+    moving: u32,
+    late: u32,
+    slow: u32,
+}
+
 /// How the remote moved last, for cards to lean that way.
 #[derive(Clone, Copy, Default)]
 pub struct Lean {
@@ -170,6 +178,7 @@ pub struct Tv {
     pub auto: Option<Instant>,
     /// It would have begun, but the app was put away.
     waits: bool,
+    pace: Pace,
     /// Since when it is put away, by the clock on the wall: the other one stands still while the box sleeps.
     left: Option<SystemTime>,
     pub tried: HashSet<String>,
@@ -304,6 +313,7 @@ impl tvkit::App for Tv {
     }
 
     fn frame(&mut self, g: &mut Gfx) {
+        self.mind_pace(g.dt);
         crate::draw::frame(self, g);
         self.lean.new = false;
         self.pushed = false;
@@ -382,6 +392,7 @@ impl Tv {
             source: 0,
             auto: None,
             waits: false,
+            pace: Pace::default(),
             left: None,
             tried: HashSet::new(),
             playing: None,
@@ -515,6 +526,28 @@ impl Tv {
         }
         self.side = None;
         self.open(&item, self.set.best);
+    }
+
+    /// Glass costs something. A box that can't keep up with it goes on without. (Only where no film plays: with one, a
+    /// television often shows 24 pictures a second and no more.)
+    fn mind_pace(&mut self, dt: f32) {
+        if !self.set.glass || self.set.glass_chosen || self.page == Page::Playing || self.trailer.on || self.opened.is_none_or(|opened| since(opened) < Duration::from_secs(25)) {
+            return;
+        }
+        let pace = &mut self.pace;
+        pace.moving += 1;
+        pace.late += u32::from(dt > 0.027);
+        if pace.moving < 240 {
+            return;
+        }
+        let slow = pace.late * 2 > pace.moving;
+        tracing::info!(moving = pace.moving, late = pace.late, "how well it moves");
+        *pace = Pace { slow: if slow { pace.slow + 1 } else { 0 }, ..Pace::default() };
+        if pace.slow >= 3 {
+            self.set.glass = false;
+            self.set.keep();
+            self.say("Liquid Glass is off now, so everything moves smoothly. You can turn it back on in Settings.");
+        }
     }
 
     /// Somebody is here again. Android keeps the app for days, and meanwhile something was watched on the phone.

@@ -1,7 +1,7 @@
 //! A film plays: the line, the buttons over it, what comes after it.
 
 use crate::{
-    app::{Page, Tab, Tv, clock, language, left, later, share, short},
+    app::{Item, Page, Tab, Tv, clock, going_on, language, left, later, share, short},
     chapters::{self, Chapter},
     core::{self, StremioField as Field},
     draw::{self, SIDE, busy, button, face, on_film, title},
@@ -67,6 +67,10 @@ pub enum Panel {
     Info,
     Episodes,
     Chapters,
+    /// Who plays in it.
+    Cast,
+    /// What else is being watched.
+    Going,
     Channels,
 }
 
@@ -129,6 +133,8 @@ pub struct Play {
     next: Option<Next>,
     /// What comes after it from a playlist.
     pub queue: VecDeque<One>,
+    /// What else is being watched.
+    others: Vec<Item>,
     card: Option<Instant>,
     card_gone: bool,
     /// "Are you still watching?", and which answer the remote is on.
@@ -146,6 +152,8 @@ pub struct Play {
     chose_words: bool,
     /// So many milliseconds later than they are.
     late: i64,
+    /// Skipped back without subtitles: they are there until the film is here again.
+    missed: Option<(u64, u64)>,
 
     /// Where the knob is while it is moved, and where the film was before that.
     to: Option<u64>,
@@ -194,6 +202,7 @@ impl Default for Play {
             live: false,
             next: None,
             queue: VecDeque::new(),
+            others: vec![],
             card: None,
             card_gone: false,
             asking: None,
@@ -207,6 +216,7 @@ impl Default for Play {
             second_from: String::new(),
             chose_words: false,
             late: 0,
+            missed: None,
             to: None,
             origin: None,
             since: None,
@@ -380,6 +390,7 @@ impl Tv {
 
     /// The buttons go by themselves; the next one's card comes; it is time to sleep.
     fn tick(&mut self) {
+        self.said_again();
         let play = &mut self.play;
         if play.shown && !play.paused && self.menu.is_none() && play.panel.is_none() && play.to.is_none() && since(play.touched) > HIDE_AFTER {
             self.show_buttons(false);
@@ -469,6 +480,14 @@ impl Tv {
 
     fn come_out(&mut self) {
         self.play.touched = now();
+        if !self.play.shown && !self.play.live {
+            let id = &self.film.id;
+            self.play.others = core::read(|tv| {
+                let all = tv.going_on.items.iter().map(|item| &item.library_item);
+                all.filter(|item| item.id != *id && !is_live(&item.r#type)).take(12).map(going_on).collect()
+            })
+            .unwrap_or_default();
+        }
         self.show_buttons(true);
     }
 
@@ -530,6 +549,48 @@ impl Tv {
         }
         if let Some(link) = second {
             self.load_words(link, true);
+        }
+    }
+
+    fn words_are_on(&self) -> bool {
+        !self.play.cues_from.is_empty() || self.play.text.iter().any(|track| track.on)
+    }
+
+    /// Skipped back a little: something wasn't understood. Subtitles help until the film is where it was.
+    fn say_again(&mut self, to: u64) {
+        let Some(origin) = self.play.origin.filter(|origin| to + 3_000 < *origin && *origin <= to + 45_000) else { return };
+        if let Some((from, until)) = &mut self.play.missed {
+            (*from, *until) = ((*from).min(to), (*until).max(origin + 2_000));
+            return;
+        }
+        if !self.set.again || self.words_are_on() {
+            return;
+        }
+        // In the language that is chosen for subtitles, else in the one that is spoken.
+        let spoken = self.play.audio.iter().find(|track| track.on).map(|track| track.lang.clone()).unwrap_or_default();
+        let langs = [self.words_language(), self.set.subs2.clone(), spoken, "eng".to_owned()];
+        let play = &self.play;
+        let found = langs.iter().filter(|lang| !lang.is_empty()).find_map(|lang| {
+            let own = play.text.iter().find(|track| short(&track.lang) == short(lang)).map(|track| (track.id.clone(), false));
+            own.or_else(|| play.outer.iter().find(|(other, ..)| short(other) == short(lang)).map(|(_, _, link)| (link.clone(), true)))
+        });
+        match found {
+            Some((link, true)) => self.load_words(link, false),
+            Some((id, false)) => player::tell(Order::Text { id }),
+            None => return,
+        }
+        self.play.missed = Some((to, origin + 2_000));
+    }
+
+    /// The film is where it was, or somewhere else altogether.
+    fn said_again(&mut self) {
+        let Some((from, until)) = self.play.missed else { return };
+        let at = self.play.clock();
+        if self.play.to.is_none() && (at >= until || at + 4_000 < from) {
+            self.play.missed = None;
+            self.play.cues.clear();
+            self.play.cues_from.clear();
+            player::tell(Order::Text { id: String::new() });
         }
     }
 
@@ -924,6 +985,7 @@ impl Tv {
             return;
         }
         if let Some(to) = self.play.to {
+            self.say_again(to);
             self.go(to);
             if !self.play.paused {
                 self.play.origin = None;
@@ -978,6 +1040,12 @@ impl Tv {
         }
         if self.play.chapters.len() > 1 {
             tabs.push(("Chapters", Some(Panel::Chapters)));
+        }
+        if !self.film.cast.is_empty() {
+            tabs.push(("Cast", Some(Panel::Cast)));
+        }
+        if !self.play.others.is_empty() {
+            tabs.push(("Continue Watching", Some(Panel::Going)));
         }
         tabs.push(("Sources", None));
         tabs
@@ -1178,7 +1246,13 @@ impl Tv {
             "pause" => self.pause(true),
             "forward" | "rewind" if self.play.live => {}
             "forward" => self.go(self.play.clock() + 30_000),
-            "rewind" => self.go(self.play.clock().saturating_sub(30_000)),
+            "rewind" => {
+                let here = self.play.clock();
+                self.play.origin = Some(here);
+                self.say_again(here.saturating_sub(30_000));
+                self.go(here.saturating_sub(30_000));
+                self.play.origin = None;
+            }
             "stop" => return self.stop(),
             "next" => {
                 self.next();
@@ -1269,6 +1343,7 @@ impl Tv {
 
     /// `which`: a track of the film, or (true) an add-on's link. It's remembered for this show.
     fn choose_words(&mut self, which: Option<(String, bool)>, lang: String) {
+        self.play.missed = None;
         self.play.chose_words = true;
         self.play.late = 0;
         player::tell(Order::Words { late: 0, size: self.set.size });
@@ -1361,6 +1436,8 @@ impl Tv {
             Some(Panel::Info) => 2,
             Some(Panel::Episodes) => self.film.in_season.len(),
             Some(Panel::Chapters) => self.play.chapters.len(),
+            Some(Panel::Cast) => self.film.cast.len(),
+            Some(Panel::Going) => self.play.others.len(),
             Some(Panel::Channels) => self.live_around().0.len(),
             None => 0,
         }
@@ -1372,6 +1449,11 @@ impl Tv {
             Panel::Episodes => self.film.in_season.iter().position(|place| self.film.parts[*place].id == self.film.video).unwrap_or(0),
             Panel::Chapters => self.play.chapters.iter().rposition(|chapter| chapter.at <= self.play.clock()).unwrap_or(0),
             Panel::Channels => self.live_around().1,
+            Panel::Going => 0,
+            Panel::Cast => {
+                self.ask_faces();
+                0
+            }
         };
         if panel == Panel::Info && self.play.live {
             return;
@@ -1400,6 +1482,19 @@ impl Tv {
                 if let Some(at) = self.play.chapters.get(col).map(|chapter| chapter.at) {
                     self.go(at);
                     self.show_buttons(false);
+                }
+            }
+            Some(Panel::Cast) => {
+                if let Some(name) = self.film.cast.get(col).cloned() {
+                    let picture = self.film.faces.get(&name).cloned().unwrap_or_default();
+                    self.stop();
+                    self.search_person(&name, &picture);
+                }
+            }
+            Some(Panel::Going) => {
+                if let Some(item) = self.play.others.get(col).cloned() {
+                    self.stop();
+                    self.open(&item, true);
                 }
             }
             Some(Panel::Channels) => self.zap_to(col),
@@ -1796,25 +1891,29 @@ fn line(tv: &mut Tv, g: &mut Gfx, out: f32, y: f32) {
     }
     g.text(&time, label, y + 44., face.center());
     // The picture of that place.
-    let look = g.spring("peek", 0, if moving { 1. } else { 0. }, 3., 0.84);
-    if look > 0.02 && play.peeks.there() {
+    let tex = if moving && play.peeks.there() { play.peeks.along(g, at) } else { None };
+    let look = g.spring("peek", 0, if tex.is_some() { 1. } else { 0. }, 3., 0.84);
+    // (Without a picture, or before the first one, only what the part is called.)
+    let named = g.glide("peek name", 0, if moving && tex.is_none() { 1. } else { 0. }, 4.);
+    if !moving && look < 0.02 {
+        play.peeks.rest();
+    }
+    if look > 0.02 && let Some(tex) = tex.or_else(|| play.peeks.along(g, at)) {
         let k = lerp(0.7, 1., look);
         let alpha = look.clamp(0., 1.) * out;
         let whole = rect(x - 192., y - 60. - 216., 384., 216.);
         let whole = whole.moved(whole.x.clamp(SIDE, W - SIDE - whole.w) - whole.x, 0.);
         let to = rect(whole.cx() - whole.w * k / 2., whole.y + whole.h * (1. - k), whole.w * k, whole.h * k);
         g.shadow(to.moved(0., 14.), 22., 60., 0.5 * alpha);
-        g.rect(to, 22., [0.10, 0.10, 0.12, alpha]);
-        if let Some(tex) = play.peeks.at(g, at) {
-            g.picture(&tex, to, Look { radius: 22., tint: white(alpha), shine: 0.25, dim: 0.35, part: Gfx::cover(&tex, whole), ..Default::default() });
-        }
+        g.picture(&tex, to, Look { radius: 22., tint: white(alpha), shine: 0.25, dim: 0.35, part: Gfx::cover(&tex, whole), ..Default::default() });
         if let Some(chapter) = play.chapters.iter().rev().find(|chapter| chapter.at <= at) {
             g.text(&chapter.name, to.x + 18., to.y + to.h - 24., font(22., 600).within(to.w - 36., 1).color(white(alpha)));
         }
-    } else if look > 0.02
+    }
+    if named > 0.02
         && let Some(chapter) = play.chapters.iter().rev().find(|chapter| chapter.at <= at)
     {
-        g.text(&chapter.name, label, y - 48., font(24., 600).center().color(white(look.clamp(0., 1.) * out)));
+        g.text(&chapter.name, label, y - 48., font(24., 600).center().color(white(named * out)));
     }
 }
 
@@ -1936,6 +2035,30 @@ fn under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32) {
             }
         }
         Panel::Chapters => {}
+        Panel::Cast => {
+            let size @ (w, h, gap) = (170., 170., 52.);
+            let many = film.cast.len();
+            let slide = draw::slide(g, 72, if col == usize::MAX { 0 } else { col }, many, size, 3);
+            for c in draw::over(many, col.min(many)) {
+                let to = rect(SIDE + c as f32 * (w + gap) - slide, top + 8., w, h);
+                if to.x < W + 40. && to.x + w > -40. {
+                    let name = &film.cast[c];
+                    crate::title::player_of(g, 9500 + c, to, on(c), name, film.faces.get(name).map_or("", String::as_str), there);
+                }
+            }
+        }
+        Panel::Going => {
+            let size @ (w, h, gap) = (374., 210., 36.);
+            let many = play.others.len();
+            let slide = draw::slide(g, 73, if col == usize::MAX { 0 } else { col }, many, size, 1);
+            for c in draw::over(many, col.min(many)) {
+                let to = rect(SIDE + c as f32 * (w + gap) - slide, top + 14., w, h);
+                if to.x < W + 40. && to.x + w > -40. {
+                    let item = &play.others[c];
+                    draw::going(g, hash(&item.id) ^ 73, to, on(c), tv.lean, item);
+                }
+            }
+        }
         Panel::Channels => crate::live::around(tv, g, top, there, col),
     }
 }

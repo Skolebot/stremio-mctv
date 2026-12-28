@@ -169,8 +169,8 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         stage.addView(film, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
         words = new SubtitleView(this);
         words.setStyle(new CaptionStyleCompat(Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
-                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, Typeface.create("sans-serif-medium", Typeface.NORMAL)));
-        words.setFractionalTextSize(0.047f);
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, 0xE6000000, letters()));
+        words.setFractionalTextSize(0.045f);
         stage.addView(words, new FrameLayout.LayoutParams(-1, -1));
         stage.setVisibility(View.INVISIBLE);
         ((FrameLayout) mSurfaceView.getParent()).addView(stage, 0, new FrameLayout.LayoutParams(-1, -1));
@@ -290,10 +290,19 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         scrubbed = -1;
     }
 
+    /** The app's own letters. (What they haven't, such as Arabic or Chinese, comes from Android.) */
+    private Typeface letters() {
+        try {
+            return Typeface.createFromAsset(getAssets(), "Inter-SemiBold.otf");
+        } catch (RuntimeException e) {
+            return Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        }
+    }
+
     private void words(long late, float size) {
         lateUs = late * 1000;
         if (size > 0) {
-            words.setFractionalTextSize(0.047f * size);
+            words.setFractionalTextSize(0.045f * size);
             // (Some subtitles bring their own size, which would win over ours.)
             words.setApplyEmbeddedFontSizes(size == 1);
         }

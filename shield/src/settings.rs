@@ -20,6 +20,8 @@ const SPOKEN: [&str; 24] = [
 #[serde(default)]
 pub struct Set {
     pub glass: bool,
+    /// Somebody chose it: it doesn't go off by itself any more.
+    pub glass_chosen: bool,
     pub updates: bool,
     /// Play starts the best source by itself.
     pub best: bool,
@@ -47,12 +49,15 @@ pub struct Set {
     pub race: bool,
     /// Subtitles are put right by the film's own.
     pub fit: bool,
+    /// Subtitles for a moment after somebody skipped back.
+    pub again: bool,
 }
 
 impl Default for Set {
     fn default() -> Self {
         Self {
             glass: true,
+            glass_chosen: false,
             updates: true,
             best: true,
             subs: String::new(),
@@ -70,6 +75,7 @@ impl Default for Set {
             people: true,
             race: true,
             fit: true,
+            again: true,
         }
     }
 }
@@ -197,6 +203,7 @@ impl Tv {
                         .hint("Shows two languages at once, the second one smaller. Good for learning."),
                     Entry::new("Size", |tv, by| tv.size_words(if by < 0 { -1 } else { 1 })).value(format!("{:.0}%", set.size * 100.)).is(Is::Turn).hint("How large subtitles are."),
                     on("Sync Subtitles", set.fit, |set| set.fit = !set.fit).hint("Subtitles from add-ons are compared with the ones in the video and moved into place."),
+                    on("Subtitles When Skipping Back", set.again, |set| set.again = !set.again).hint("Missed a line? Skip back, and subtitles show until you’re back where you were."),
                     Entry::new("Audio Language", |tv, _| tv.choose_language("Audio Language", "Original", |tv| tv.set.audio.clone(), |set, code| set.audio = code.to_owned()))
                         .value(none(&set.audio, "Original"))
                         .is(Is::Go)
@@ -261,7 +268,7 @@ impl Tv {
                 rows
             }
             Part::Look => vec![
-                on("Liquid Glass", set.glass, |set| set.glass = !set.glass).hint("Glass that bends what’s behind it. Turn it off for a simpler look that’s easier on the device."),
+                on("Liquid Glass", set.glass, |set| (set.glass, set.glass_chosen) = (!set.glass, true)).hint("Glass that bends what’s behind it. Turn it off for a simpler look that’s easier on the device."),
                 on("Mark Filler Episodes", set.fillers, |set| set.fillers = !set.fillers).hint("Adds a small mark to anime episodes that aren’t in the manga. Nothing is skipped. Data from animefillerlist.com."),
                 {
                     // (Stremio's own setting: it holds for every app of the account.)
