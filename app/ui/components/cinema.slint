@@ -828,6 +828,21 @@ export component Stars inherits HorizontalLayout {
     Text { text: root.stars; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 700; vertical-alignment: center; }
 }
 
+// The same as five stars in a line, the last one perhaps only a part.
+component FiveStars inherits Rectangle {
+    in property <length> u: 1px;
+    in property <float> stars;
+    height: 12 * u;
+    for i in 5 : Rectangle {
+        x: i * 12.5 * u; y: 1 * u; width: 10.5 * u; height: 10.5 * u;
+        Image { width: 100%; height: 100%; source: @image-url("../assets/images/icons/tv/star-fill.svg"); colorize: #ffffff40; }
+        Rectangle {
+            x: 0; width: parent.width * clamp(root.stars - i, 0, 1); clip: true;
+            Image { x: 0; width: 10.5 * u; height: 10.5 * u; source: @image-url("../assets/images/icons/tv/star-fill.svg"); colorize: #ffd60a; }
+        }
+    }
+}
+
 // What is on now, or when it comes.
 export component Badge inherits Rectangle {
     in property <length> u;
@@ -880,26 +895,6 @@ export component TvCard inherits Rectangle {
         if (!root.wide && root.item.poster.width == 0) : Text {
             width: parent.width - 20 * u;
             text: root.item.title; color: Tv.second; font-family: Tv.font; font-size: 15 * u; font-weight: 600; wrap: word-wrap; horizontal-alignment: center;
-        }
-        // Who recommends it.
-        if (root.item.friend != "") : Rectangle {
-            y: parent.height * 0.62;
-            height: parent.height * 0.38 + 1px;
-            background: @linear-gradient(180deg, #00000000 0%, #000000d9 100%);
-        }
-        if (root.item.friend != "") : HorizontalLayout {
-            x: 9 * u;
-            y: parent.height - 35 * u;
-            width: parent.width - 18 * u;
-            height: 26 * u;
-            spacing: 7 * u;
-            VerticalLayout { alignment: center; Portrait { width: 24 * u; height: 24 * u; letter: root.item.friend-letter; picture: root.item.friend-picture; } }
-            Text {
-                horizontal-stretch: 1;
-                text: root.item.friend + (root.item.friend-more > 0 ? " +" + root.item.friend-more : "");
-                color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; vertical-alignment: center; overflow: elide;
-            }
-            Stars { u: root.u; stars: root.item.friend-stars; }
         }
         if (root.signed && root.item.poster.width > 0) : Image { y: 18 * u; width: parent.width * 0.5; height: parent.height * 0.42; source: root.item.poster; image-fit: contain; }
         if (root.signed && root.item.poster.width == 0) : Text {
@@ -987,6 +982,26 @@ export component TvCard inherits Rectangle {
         font-weight: 500;
         overflow: elide;
     }
+    // Who recommends it: below the picture, whose own title stays free.
+    if (root.item.friend != "") : HorizontalLayout {
+        x: 2 * u;
+        y: root.height + (hit.has-hover ? 13 * u : 9 * u);
+        animate y { duration: 260ms; easing: Motion.spring; }
+        width: root.width - 4 * u;
+        height: 28 * u;
+        spacing: 8 * u;
+        Portrait { width: 28 * u; height: 28 * u; letter: root.item.friend-letter; picture: root.item.friend-picture; }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                height: 15 * u;
+                text: root.item.friend + (root.item.friend-more > 0 ? " +" + root.item.friend-more : "");
+                color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; vertical-alignment: center; overflow: elide;
+            }
+            FiveStars { u: root.u; stars: root.item.friend-stars; }
+        }
+    }
     bin := TouchArea { enabled: root.wide; x: parent.width - 34 * u; y: 10 * u; width: root.wide ? 24 * u : 0px; height: 24 * u; clicked => { root.remove(); } }
 
     in property <bool> previews;
@@ -1033,9 +1048,11 @@ export component TvRow inherits Rectangle {
     private property <length> most: max(0px, strip.viewport-width - strip.width);
     private property <length> now: min(root.to, root.most);
     in property <bool> titled;
+    // Each card says who recommends it.
+    private property <bool> friendly: root.items.length > 0 && root.items[0].friend != "";
     in property <string> place: root.wide ? "continue" : "row";
     // (A row that has only something to say doesn't take a row's room.)
-    out property <length> tall: !root.loading && root.items.length == 0 && root.note != "" ? 84 * u : 34 * u + card-h + (root.titled ? 54 * u : 30 * u);
+    out property <length> tall: !root.loading && root.items.length == 0 && root.note != "" ? 84 * u : 34 * u + card-h + (root.friendly ? 62 * u : root.titled ? 54 * u : 30 * u);
     // Whether there is a page with the rest.
     in property <bool> more: true;
     in property <bool> holds;
@@ -1094,7 +1111,7 @@ export component TvRow inherits Rectangle {
     // Glass arrows, only while the pointer is over the row.
     over := TouchArea {
         y: 34 * u - root.air;
-        height: root.card-h + 2.6 * root.air;
+        height: root.card-h + 2.6 * root.air + (root.friendly ? 24 * u : 0px);
         mouse-cursor: default;
         scroll-event(e) => {
             if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
