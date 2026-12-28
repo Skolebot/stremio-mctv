@@ -571,10 +571,13 @@ fn sign_in(tv: &mut Tv, g: &mut Gfx) {
     }
     g.look();
     button(g, 21, rect(170., 736., 250., 78.), true, "", "Not Now");
-    let to = rect(1230., 290., 500., 500.);
-    g.shadow(to.moved(0., 30.), 48., 80., 0.4);
-    g.rect(to, 48., WHITE);
+    // (An empty card would look broken: it comes with its code.)
+    let there = g.spring("square", 0, if tv.square.is_some() { 1. } else { 0. }, 2.2, 0.8);
     if let Some((wide, dark)) = &tv.square {
+        let alpha = there.clamp(0., 1.);
+        let to = rect(1230., 290., 500., 500.).times(0.92 + 0.08 * there);
+        g.shadow(to.moved(0., 30.), 48., 80., 0.4 * alpha);
+        g.rect(to, 48., white(alpha));
         if tv.square_tex.is_none() {
             // Large dots, sharp when it is drawn at its own size.
             let dot = 12usize;
@@ -588,7 +591,7 @@ fn sign_in(tv: &mut Tv, g: &mut Gfx) {
             tv.square_tex = Some(g.upload(side as u32, side as u32, &bytes, true));
         }
         if let Some(tex) = &tv.square_tex {
-            g.picture(tex, to.inset(44.), Look::default());
+            g.picture(tex, to.inset(44.), Look { tint: white(alpha), ..Default::default() });
         }
     }
 }

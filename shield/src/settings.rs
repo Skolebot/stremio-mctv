@@ -20,6 +20,8 @@ const SPOKEN: [&str; 24] = [
 #[serde(default)]
 pub struct Set {
     pub glass: bool,
+    /// Somebody chose to go on without an account: it isn't asked for at every start.
+    pub alone: bool,
     /// Soft sounds when the remote moves.
     pub clicks: bool,
     /// Somebody chose it: it doesn't go off by itself any more.
@@ -61,6 +63,7 @@ impl Default for Set {
     fn default() -> Self {
         Self {
             glass: true,
+            alone: false,
             clicks: true,
             glass_chosen: false,
             updates: true,

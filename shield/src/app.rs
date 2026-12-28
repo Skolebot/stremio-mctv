@@ -434,6 +434,8 @@ impl Tv {
             if crate::profiles::start() {
                 self.ask_who(true);
             }
+        } else if self.set.alone {
+            self.fill();
         } else {
             self.sign_in();
         }
@@ -643,6 +645,8 @@ impl Tv {
             }
             if signed_in && !self.was_signed_in && self.page == Page::SignIn {
                 cancel("link");
+                self.set.alone = false;
+                self.set.keep();
                 self.page = Page::Rows;
                 self.home.zone = Zone::Top;
                 self.say("You’re signed in");
@@ -822,6 +826,8 @@ impl Tv {
             Page::SignIn => {
                 if matches!(key, "ok" | "back") {
                     cancel("link");
+                    self.set.alone = true;
+                    self.set.keep();
                     self.page = Page::Rows;
                     self.home.zone = Zone::Top;
                     self.fill();
