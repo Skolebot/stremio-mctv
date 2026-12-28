@@ -302,7 +302,7 @@ mod tests {
         assert_eq!(said(&from_list(list, &all(&["a", "b", "c", "d"]))), ["c=Mine", "-a", "b", "d"]);
         assert_eq!(called(Some("Popular"), "movie", "top"), "Popular Movies");
         assert_eq!(called(Some("New series"), "series", "year"), "New series");
-        assert_eq!(called(None, "tv", "channels"), "Channels Tv");
+        assert_eq!(called(None, "tv", "channels"), "Channels");
     }
 
     #[test]
