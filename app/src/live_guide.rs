@@ -69,7 +69,7 @@ pub struct Show {
     pub to: DateTime<Utc>,
 }
 
-fn is_live(kind: &str) -> bool {
+pub fn is_live(kind: &str) -> bool {
     let kind = kind.to_lowercase();
     kind == "tv" || ["live", "sport", "event", "iptv"].iter().any(|word| kind.contains(word))
 }
@@ -324,9 +324,7 @@ pub fn day_name(day: i64) -> String {
 pub fn remaining(minutes: i64) -> String {
     match minutes {
         ..=0 => "Ending now".to_owned(),
-        1..=59 => format!("{minutes} min left"),
-        _ if minutes % 60 == 0 => format!("{} h left", minutes / 60),
-        _ => format!("{} h {} min left", minutes / 60, minutes % 60),
+        _ => format!("{} left", crate::how_long::in_words(minutes.unsigned_abs())),
     }
 }
 

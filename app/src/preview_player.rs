@@ -524,7 +524,7 @@ fn apply_projection(ui: &MainWindow, projection: &UiProjection) {
 fn apply_metadata(ui: &MainWindow, trailer: &TrailerPreview) {
     ui.set_hover_preview_title(trailer.title.as_str().into());
     ui.set_hover_preview_year(trailer.year.as_str().into());
-    ui.set_hover_preview_runtime(trailer.runtime.as_str().into());
+    ui.set_hover_preview_runtime(crate::how_long::short(&trailer.runtime).into());
     ui.set_hover_preview_rating(trailer.rating.as_str().into());
     ui.set_hover_preview_description(trailer.description.as_str().into());
     ui.set_hover_preview_in_library(trailer.in_library);

@@ -2,7 +2,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
 import { Motion, Page, Lift } from "../components/motion.slint";
-import { Tv, TvHeading, TvStrip, TvPill, EdgeFade, RoundButton } from "../components/cinema.slint";
+import { Tv, TvHeading, TvStrip, TvPill, EdgeFade, RoundButton, Badge } from "../components/cinema.slint";
 import { ButtonSurface } from "../components/button.slint";
 import { MenuPanel, MenuRow, MenuLine } from "../components/menu.slint";
 import { EmptyState } from "../components/feedback.slint";
@@ -118,17 +118,6 @@ component Chip inherits ButtonSurface {
     animate background { duration: 160ms; }
     accessible-name: root.label;
     words := Text { text: root.label; color: root.chosen ? black : white; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
-}
-
-component Badge inherits Rectangle {
-    in property <length> u;
-    in property <bool> live;
-    in property <string> text;
-    width: words.preferred-width + 14 * u;
-    height: 20 * u;
-    border-radius: 6 * u;
-    background: root.live ? #ff3b30 : #000000a6;
-    words := Text { text: root.live ? @tr("LIVE") : root.text; color: white; font-family: Tv.text-font; font-size: 10.5 * u; font-weight: 700; letter-spacing: root.live ? 0.5 * u : 0px; }
 }
 
 // A channel's sign: its logo, or its name.

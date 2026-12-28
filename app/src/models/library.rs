@@ -481,8 +481,10 @@ pub fn sync<F: LibraryFilter>(
 /// episodes, not with the one that was being watched.
 pub(crate) fn library_card(item: &LibraryItem, from_the_start: bool) -> MediaCardItem {
     let progress = item.progress();
+    let live = crate::live_guide::is_live(&item.r#type);
     let poster = item.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
     MediaCardItem {
+        live,
         id: item.id.as_str().into(),
         media_type: item.r#type.as_str().into(),
         video_id: library_details_video_id(
@@ -497,8 +499,8 @@ pub(crate) fn library_card(item: &LibraryItem, from_the_start: bool) -> MediaCar
         poster_url: poster.into(),
         poster: crate::image_cache::kept(crate::image_cache::Size::Card, poster),
         description: item.r#type.as_str().into(),
-        show_checkmark: item.watched(),
-        show_progress: progress > 0.0,
+        show_checkmark: item.watched() && !live,
+        show_progress: progress > 0.0 && !live,
         progress_value: (progress / 100.0).clamp(0.0, 1.0) as f32,
         ..Default::default()
     }

@@ -384,11 +384,7 @@ fn progress_words(media_type: &str, video_id: Option<&str>, offset_ms: u64, dura
     }
     let left = duration_ms.saturating_sub(offset_ms).div_ceil(60_000);
     if duration_ms > 0 && left > 0 {
-        words.push(match (left / 60, left % 60) {
-            (0, minutes) => format!("{minutes} min left"),
-            (hours, 0) => format!("{hours} h left"),
-            (hours, minutes) => format!("{hours} h {minutes} min left"),
-        });
+        words.push(format!("{} left", crate::how_long::in_words(left)));
     }
     words.join(" · ")
 }
@@ -431,7 +427,7 @@ fn featured_items(
                         .find(|link| link.category == "Genres")
                         .map(|link| link.name.clone()),
                     item.release_info.clone().filter(|info| !info.is_empty()),
-                    item.runtime.clone().filter(|runtime| !runtime.is_empty()),
+                    item.runtime.as_deref().filter(|runtime| !runtime.is_empty()).map(crate::how_long::short),
                 ]
                 .into_iter()
                 .flatten()
@@ -597,9 +593,11 @@ pub fn sync(
             let library_item = &item.library_item;
             let prog = library_item.progress();
             let poster_url = library_item.poster.as_ref().map(Url::as_str).unwrap_or_default();
+            // A channel goes on for ever: no minutes left, and a sign for a picture.
+            let live = crate::live_guide::is_live(&library_item.r#type);
             // (A title without a wide picture shows the upper part of its poster.)
             let backdrop_url = metahub_picture("background", &library_item.id)
-                .unwrap_or_else(|| poster_url.to_owned());
+                .unwrap_or_else(|| if live { String::new() } else { poster_url.to_owned() });
             items.push(MediaCardItem {
                 id: library_item.id.as_str().into(),
                 media_type: library_item.r#type.as_str().into(),
@@ -614,6 +612,7 @@ pub fn sync(
                 title: crate::live_guide::plain_name(&library_item.r#type, &library_item.name).as_ref().into(),
                 poster_url: poster_url.into(),
                 poster: image_cache::kept(Size::Card, poster_url),
+                live,
                 description: if library_item.state.time_offset == 0 {
                     progress_words(&library_item.r#type, comes_next.as_deref(), 0, 0)
                 } else {
@@ -630,7 +629,7 @@ pub fn sync(
                 }
                 .into(),
                 show_checkmark: false,
-                show_progress: prog > 0.0,
+                show_progress: prog > 0.0 && !live,
                 progress_value: (prog / 100.0).clamp(0.0, 1.0) as f32,
                 new_videos: i32::try_from(item.notifications.min(99)).unwrap_or(99),
                 can_play,
@@ -731,9 +730,9 @@ mod tests {
         );
         assert_eq!(
             progress_words("movie", Some("tt0133093"), minutes(4), minutes(136)),
-            "2 h 12 min left"
+            "2 hr 12 min left"
         );
-        assert_eq!(progress_words("movie", None, minutes(0), minutes(120)), "2 h left");
+        assert_eq!(progress_words("movie", None, minutes(0), minutes(120)), "2 hr left");
         assert_eq!(progress_words("series", Some("kitsu:12:3"), 0, 0), "E3");
         assert_eq!(progress_words("movie", None, 5, 0), "");
     }
