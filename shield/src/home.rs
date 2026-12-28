@@ -87,6 +87,8 @@ pub enum Of {
 pub struct Home {
     pub zone: Zone,
     pub button: usize,
+    /// The banner is on the screen and nothing over it.
+    seen: bool,
     pub featured: Vec<Item>,
     pub turn: usize,
     pub turned: Instant,
@@ -106,6 +108,7 @@ impl Default for Home {
         Self {
             zone: Zone::Top,
             button: 0,
+            seen: false,
             featured: vec![],
             turn: 0,
             turned: now(),
@@ -140,8 +143,19 @@ impl Tv {
 
     /// The next of the big ones, by itself.
     pub fn turn_by_itself(&mut self) {
-        if self.turning() && since(self.home.turned) >= TURN {
-            self.turn_on();
+        // (Back in view after something else: the time begins anew.)
+        let seen = self.turning();
+        if seen && !self.home.seen {
+            self.home.turned = now();
+        }
+        self.home.seen = seen;
+        let gone = since(self.home.turned);
+        if seen && gone >= TURN {
+            // (Not before its picture has come, unless that takes for ever.)
+            let next = self.home.featured.get((self.home.turn + 1) % self.home.featured.len());
+            if gone > TURN * 2 || next.is_none_or(|next| !pictures::on_its_way(&next.back, Size::Full)) {
+                self.turn_on();
+            }
         }
     }
 
@@ -822,7 +836,13 @@ fn hero(tv: &Tv, g: &mut Gfx, scroll: f32, there: f32) {
         g.put("hero", 0, 0.);
     }
     // Its words come after its picture, one after the other.
-    let come = g.glide("hero", 0, 1., 1.15);
+    let late = since(tv.home.turned) > Duration::from_millis(1200);
+    let come = if late || pictures::missing(&item.back, Size::Full) || pictures::get(g, &item.back, Size::Full).is_some() {
+        g.glide("hero", 0, 1., 1.15)
+    } else {
+        g.moving = true;
+        0.
+    };
     let part = |place: f32| ((come * 1.5 - place * 0.16).clamp(0., 1.) * there * there, 26. * (1. - (come * 1.5 - place * 0.16).clamp(0., 1.)));
     let up = -scroll * 0.6;
     // While a trailer plays only the title and the buttons stay.

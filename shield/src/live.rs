@@ -990,7 +990,9 @@ fn draw_guide(tv: &Tv, g: &mut Gfx, now: DateTime<Utc>, there: f32) {
     for i in first..first + 8 {
         let minute = offset + i * 30;
         let time = start + chrono::Duration::minutes(minute);
-        g.text(&guide::clock(time), x(minute as f32), TOP - 28., font(24., 600).color(white(0.6 * there)));
+        // (One that slides out on the left fades, instead of being cut through.)
+        let x = x(minute as f32);
+        g.text(&guide::clock(time), x, TOP - 28., font(24., 600).color(white(0.6 * there * ((x - left + 26.) / 26.).clamp(0., 1.))));
     }
     g.clip(Some(rect(0., TOP - 6., W, H - TOP + 6.)));
     for (l, place_of) in lines.iter().enumerate() {

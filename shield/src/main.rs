@@ -25,6 +25,8 @@ mod pretend {
         text: String,
         audio: String,
         live: bool,
+        /// How long the real film is, if it is one.
+        len: Option<u64>,
     }
 
     /// How long every film is here. (`TV_LEN`; the lab's own is three minutes long, and so are its chapters.)
@@ -33,6 +35,11 @@ mod pretend {
     }
 
     fn tracks(now: &Pretend) {
+        if now.len.is_some() {
+            let track = |id: &str, lang: &str, label: &str, on: &str| json!({"id": id, "lang": lang, "label": label, "on": id == on});
+            stremio_tv::said(&json!({"t": "tracks", "audio": [track("0:0", "en", "5.1", &now.audio)], "text": [track("2:0", "en", "", &now.text)]}).to_string());
+            return;
+        }
         let track = |id: &str, lang: &str, label: &str, on: &str| json!({"id": id, "lang": lang, "label": label, "on": id == on});
         stremio_tv::said(
             &json!({"t": "tracks",
@@ -66,15 +73,22 @@ mod pretend {
                     }
                     // (TV_AT: every film begins there, whatever is asked.)
                     let at = std::env::var("TV_AT").ok().and_then(|at| at.parse().ok()).or_else(|| order["at"].as_u64()).unwrap_or(0);
-                    *now = Pretend { on: true, going: true, ms: at, since: Some(clock()), speed: 1., text: String::new(), audio: "0:0".into(), live: false };
+                    *now = Pretend { on: true, going: true, ms: at, since: Some(clock()), speed: 1., text: String::new(), audio: "0:0".into(), live: false, len: None };
                     if order["live"] == true {
                         now.live = true;
                     }
+                    // (A real film: "reel=name" in its link.)
+                    let reel = std::env::var("TV_REEL").ok().zip(order["url"].as_str().and_then(|url| url.split("reel=").nth(1)).map(|name| name.split('&').next().unwrap_or(name).to_owned()));
+                    let reel = reel.map(|(all, name)| std::path::Path::new(&all).join(name)).filter(|reel| reel.exists());
+                    now.len = reel.as_ref().and_then(|reel| std::fs::read_to_string(reel.join("len")).ok()).and_then(|len| len.trim().parse().ok());
+                    let real = reel.is_some();
+                    *headless::REEL.lock().unwrap() = reel;
                     stremio_tv::said(r#"{"t":"state","playing":true,"waiting":false}"#);
-                    stremio_tv::said(r#"{"t":"picture","w":3840,"h":2160,"hdr":"Dolby Vision","rate":23.976}"#);
+                    stremio_tv::said(if real { r#"{"t":"picture","w":1920,"h":1080,"hdr":"","rate":24}"# } else { r#"{"t":"picture","w":3840,"h":2160,"hdr":"Dolby Vision","rate":23.976}"# });
                     tracks(&now);
                 }
                 "trailer" => {
+                    *headless::REEL.lock().unwrap() = None;
                     *now = Pretend { on: order["sound"] == true, going: true, since: Some(clock()), speed: 1., ..Pretend::default() };
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(400));
@@ -86,6 +100,21 @@ mod pretend {
                     let file = order["file"].as_str().unwrap_or_default();
                     // (Is it really a film's picture? Then one of the lab's stands for it.)
                     let real = std::fs::read(file).is_ok_and(|bytes| bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]));
+                    if real && headless::REEL.lock().unwrap().is_some() {
+                        // (Its own picture.)
+                        let file = file.to_owned();
+                        std::thread::spawn(move || {
+                            let made = std::process::Command::new("ffmpeg")
+                                .args(["-v", "error", "-i", &file, "-frames:v", "1", "-vf", "scale=384:216:force_original_aspect_ratio=increase,crop=384:216", "-f", "rawvideo", "-pix_fmt", "rgba", "-"])
+                                .output();
+                            let _ = std::fs::remove_file(&file);
+                            match made {
+                                Ok(made) if made.stdout.len() == 384 * 216 * 4 => stremio_tv::peeked(id, 384, 216, made.stdout),
+                                _ => stremio_tv::peeked(id, 0, 0, vec![]),
+                            }
+                        });
+                        return;
+                    }
                     let _ = std::fs::remove_file(file);
                     let art = std::env::var("TV_ART").unwrap_or_else(|_| "/tmp/sn/art".into());
                     // (A whole picture every two seconds, as the lab's film has.)
@@ -118,11 +147,16 @@ mod pretend {
                 "frames" => {
                     wanted.store(order["on"] == true, std::sync::atomic::Ordering::Relaxed);
                     let scene = (headless::FILM_AT.load(std::sync::atomic::Ordering::Relaxed) / headless::SCENE) as usize;
-                    if order["on"] == true && !films.is_empty() {
+                    if order["on"] == true && let Some(picture) = headless::on_reel(true).and_then(|(_, file)| image::open(file).ok()) {
+                        stremio_tv::frame(480, 270, picture.into_rgba8().into_raw());
+                    } else if order["on"] == true && !films.is_empty() {
                         stremio_tv::frame(480, 270, films[scene % films.len()].clone());
                     }
                 }
-                "stop" => *now = Pretend::default(),
+                "stop" => {
+                    *now = Pretend::default();
+                    *headless::REEL.lock().unwrap() = None;
+                }
                 _ => {}
             }
         });
@@ -131,11 +165,19 @@ mod pretend {
         let film_at = ticker.clone();
         std::thread::spawn(move || {
             let mut before = usize::MAX;
+            let mut shown = u64::MAX;
             loop {
                 std::thread::sleep(Duration::from_millis(5));
                 let ms = film_at.lock().map(|now| now.ms + now.since.map_or(0., |since| passed_since(since).as_secs_f64() * 1000. * now.speed) as u64).unwrap_or(0);
                 headless::FILM_AT.store(ms, std::sync::atomic::Ordering::Relaxed);
                 let scene = (ms / headless::SCENE) as usize;
+                if let Some((number, file)) = headless::on_reel(true) {
+                    if number != shown && watched.load(std::sync::atomic::Ordering::Relaxed) && let Ok(picture) = image::open(file) {
+                        stremio_tv::frame(480, 270, picture.into_rgba8().into_raw());
+                        shown = number;
+                    }
+                    continue;
+                }
                 if scene != before && watch.len() > 1 && watched.load(std::sync::atomic::Ordering::Relaxed) {
                     stremio_tv::frame(480, 270, watch[scene % watch.len()].clone());
                 }
@@ -151,6 +193,7 @@ mod pretend {
                     drop(now);
                     stremio_tv::said(r#"{"t":"pos","ms":0,"len":0,"ready":0}"#);
                 } else if now.on {
+                    let len = now.len.unwrap_or(len);
                     let ms = now.ms + now.since.map_or(0., |since| passed_since(since).as_secs_f64() * 1000. * now.speed) as u64;
                     let ends = ms >= len && now.going;
                     if ends {

@@ -184,6 +184,11 @@ pub fn missing(link: &str, size: Size) -> bool {
     link.is_empty() || ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Missing(_))))
 }
 
+/// It was asked for and hasn't come yet.
+pub fn on_its_way(link: &str, size: Size) -> bool {
+    ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Asked)))
+}
+
 /// Fetches it for later without showing it.
 pub fn soon(link: &str, size: Size) {
     if link.is_empty() {

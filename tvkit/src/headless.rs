@@ -18,9 +18,41 @@ pub fn scenes() -> Vec<String> {
     std::env::var("TV_FILM").unwrap_or_default().split(',').filter(|one| !one.is_empty()).map(str::to_owned).collect()
 }
 
+/// Instead of scenes a real film (`TV_REEL`: a folder with one for each film, in it its pictures, 24 for each second): the one that runs.
+pub static REEL: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+/// The file with the picture of that time, or the nearest before it that is there.
+pub fn on_reel(small: bool) -> Option<(u64, std::path::PathBuf)> {
+    let reel = REEL.lock().ok()?.clone()?;
+    let number = FILM_AT.load(std::sync::atomic::Ordering::Relaxed) * 24 / 1000;
+    let file = |number: u64| reel.join(format!("{}{number:05}.jpg", if small { "s" } else { "" }));
+    (0..48).map(|back| number.saturating_sub(back)).find(|number| file(*number).exists()).map(|number| (number, file(number)))
+}
+
 /// The film, where nothing is drawn over it. With several scenes each moves slowly to one side.
 fn over_the_film(g: &Gfx, bytes: &mut [u8], size: (u32, u32)) {
     const WIDER: u32 = 120;
+    thread_local!(static LAST: std::cell::RefCell<(std::path::PathBuf, Vec<u8>)> = std::cell::RefCell::default());
+    if g.has_film && let Some((_, file)) = on_reel(false) {
+        LAST.with_borrow_mut(|(name, film)| {
+            if *name != file && let Ok(picture) = image::open(&file) {
+                let fits = picture.width() == size.0 && picture.height() == size.1;
+                let picture = if fits { picture } else { picture.resize_exact(size.0, size.1, image::imageops::FilterType::Triangle) };
+                *film = picture.into_rgba8().into_raw();
+                *name = file;
+            }
+            for (over, under) in bytes.chunks_exact_mut(4).zip(film.chunks_exact(4)) {
+                let through = 255 - u32::from(over[3]);
+                if through > 0 {
+                    for i in 0..3 {
+                        over[i] = (u32::from(over[i]) + u32::from(under[i]) * through / 255).min(255) as u8;
+                    }
+                    over[3] = 255;
+                }
+            }
+        });
+        return;
+    }
     static FILMS: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
     let films = FILMS.get_or_init(|| {
         let all = scenes();
