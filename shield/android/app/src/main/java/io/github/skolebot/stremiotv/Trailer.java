@@ -76,6 +76,12 @@ final class Trailer implements Player.Listener {
     @Override
     public void onPlayWhenReadyChanged(boolean play, int why) { tv.changed(); }
 
+    /** Another app has the sound for a while: it stops, and says so. */
+    @Override
+    public void onPlaybackSuppressionReasonChanged(int reason) {
+        if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) player.setPlayWhenReady(false);
+    }
+
     @Override
     public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int why) { tv.tellNow(); }
 

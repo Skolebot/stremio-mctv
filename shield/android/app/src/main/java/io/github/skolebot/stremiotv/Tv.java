@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.speech.RecognizerIntent;
 import android.util.Log;
 import android.view.Gravity;
@@ -40,7 +41,6 @@ import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
-import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
@@ -99,6 +99,8 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     private Pace pace;
     private Session session;
     private Peek peek;
+    private Notes notes;
+    private Kept kept;
 
     /** What was last loaded, for a player made anew. */
     private JSONObject last;
@@ -109,6 +111,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     private long scrubbed = -1;
     /** The film waits for the television; `resume`: whether it goes on after that. */
     private boolean held, resume;
+    private boolean awake;
     private Format shape;
     private float fps;
     private boolean paced;
@@ -126,6 +129,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         // (What the Rust side had is gone after a restart by Android, so nothing old is put back.)
         super.onCreate(null);
         current = this;
+        Notes.read();
         pace = new Pace(this, here, this::go);
         session = new Session(this, here, this);
         peek = new Peek(this);
@@ -391,14 +395,18 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     }
 
     private int slow;
+    private long retried;
 
     private void load(JSONObject order) throws JSONException {
         end();
         last = order;
         slow = 0;
         lateUs = 0;
+        Notes.read();
         live = order.optBoolean("live");
         rate = order.optBoolean("rate");
+        // (A channel is never gone back in, and where it sends on to may not last.)
+        kept = live ? null : new Kept(order.getString("url"));
         loud.voices = order.optBoolean("voices");
         loud.night = order.optBoolean("night");
         // (Otherwise the television stays as it is until the new film's pace is known.)
@@ -421,12 +429,9 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         DefaultHttpDataSource.Factory web = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15000).setReadTimeoutMs(30000)
                 .setUserAgent(agent).setDefaultRequestProperties(headers);
-        DefaultLoadControl.Builder load = new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(20000, 90000, 1200, 3000)
-                .setTargetBufferBytes(140 << 20).setBackBuffer(10000, true);
         ExoPlayer.Builder how = new ExoPlayer.Builder(this, new Renderers(this, () -> lateUs, loud))
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(web, new DefaultExtractorsFactory()))
-                .setLoadControl(load.build())
+                .setMediaSourceFactory(new DefaultMediaSourceFactory(kept == null ? web : kept.over(web), new DefaultExtractorsFactory()))
+                .setLoadControl(Buffer.control(this))
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
         if (rate) how.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF);
@@ -444,6 +449,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         }
         player.addListener(this);
         player.addAnalyticsListener(this);
+        if (Notes.on) notes = new Notes(player, here);
         player.setVideoSurfaceView(film);
         stage.setVisibility(View.VISIBLE);
         MediaItem item = MediaItem.fromUri(order.getString("url"));
@@ -484,6 +490,10 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         fps = 0;
         paced = false;
         picture = "";
+        if (notes != null) {
+            notes.close();
+            notes = null;
+        }
         if (player != null) {
             player.removeListener(this);
             player.removeAnalyticsListener(this);
@@ -701,6 +711,9 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
             int state = one.getPlaybackState();
             on = held ? resume : one.getPlayWhenReady() && (state == Player.STATE_BUFFERING || state == Player.STATE_READY);
         }
+        // (Each change is a word with Android's window server.)
+        if (on == awake) return;
+        awake = on;
         if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
@@ -718,6 +731,12 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     @Override
     public void onPlayWhenReadyChanged(boolean play, int why) { changed(); }
 
+    /** Another app has the sound for a while: the film pauses, and stays so. */
+    @Override
+    public void onPlaybackSuppressionReasonChanged(int reason) {
+        if (reason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) player.setPlayWhenReady(false);
+    }
+
     @Override
     public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters parameters) { session(); }
 
@@ -730,11 +749,24 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     @Override
     public void onPlayerError(PlaybackException error) {
         Throwable cause = error.getCause();
-        // Android was slow to take or give the screen: nothing is wrong with the source, and it stays where it was.
-        if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT && slow++ < 3) {
-            Log.i(TAG, "the screen was slow; the same source goes on");
-            player.prepare();
-            return;
+        if (Notes.on) Notes.log("failed: " + error.getErrorCodeName());
+        // Android was slow to take or give the screen, or took the sound or the decoder away (the television was
+        // switched off, or to something else): nothing is wrong with the source, and it stays where it was.
+        boolean android = switch (error.errorCode) {
+            case PlaybackException.ERROR_CODE_TIMEOUT, PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_RESOURCES_RECLAIMED -> true;
+            default -> false;
+        };
+        if (android) {
+            long now = SystemClock.elapsedRealtime();
+            if (now - retried > 60000) slow = 0;
+            retried = now;
+            if (slow++ < 3) {
+                Log.i(TAG, "the same source goes on after " + error.getErrorCodeName());
+                player.prepare();
+                return;
+            }
         }
         // A channel ran on past what was at hand.
         if (live && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -818,7 +850,10 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     @Override
     protected void onStart() {
         super.onStart();
-        if (player != null) session.active(true);
+        if (player == null) return;
+        session.active(true);
+        // (A television switched off and on again has forgotten the pace.)
+        if (fps > 0) pace(fps);
     }
 
     @Override
