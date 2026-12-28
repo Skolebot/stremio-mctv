@@ -358,6 +358,8 @@ impl tvkit::App for Tv {
             self.waits = self.auto.take().is_some();
             cancel("play");
             cancel("slow");
+            // The home screen is what is seen next.
+            self.tell_going();
         } else if std::mem::take(&mut self.waits) {
             self.auto = Some(now());
             self.wait_to_play();
@@ -520,7 +522,9 @@ impl Tv {
         let all: Vec<player::Going> = core::read(|tv| {
             let of = |going: &Going| {
                 let (shown, item) = (goes_on_with(tv, going), &going.library_item);
-                let picture = if shown.back.is_empty() { shown.other.clone() } else { shown.back };
+                // (Android shows this one or nothing, so it has to be one that is there.)
+                let none = shown.back.is_empty() || crate::pictures::missing(&shown.back, crate::pictures::Size::Wide);
+                let picture = if none { shown.other.clone() } else { shown.back };
                 let (season, episode) = numbers_in(&shown.sub).unwrap_or_default();
                 player::Going {
                     kind: item.r#type.clone(),
@@ -679,7 +683,7 @@ impl Tv {
             self.upcoming = upcoming;
             core::forget_upcoming();
         }
-        if self.page != Page::Playing && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {
+        if (self.page != Page::Playing || self.left.is_some()) && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {
             self.tell_going();
         }
         if fields.contains(&Field::Link) && self.page == Page::SignIn {

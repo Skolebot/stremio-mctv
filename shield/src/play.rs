@@ -1911,9 +1911,10 @@ fn line(tv: &mut Tv, g: &mut Gfx, out: f32, y: f32) {
     let wide = g.wide(&time, face);
     let end = if play.len > 0 { format!("−{}", clock(play.len.saturating_sub(at))) } else { String::new() };
     let last = g.text(&end, line.x + line.w, y + 44., face.right().color(white(0.72 * out)));
-    let label = x.clamp(line.x + wide / 2., line.x + line.w - last - wide / 2. - 24.);
-    if play.paused && !moving {
-        g.sign("pause", label - wide / 2. - 20., y + 44., 24., white(out));
+    let still = g.glide("paused", 0, if play.paused && !moving { 1. } else { 0. }, 5.);
+    let label = x.clamp(line.x + wide / 2. + 32. * still, line.x + line.w - last - wide / 2. - 24.);
+    if still > 0.02 {
+        g.sign("pause", label - wide / 2. - 20., y + 44., 24., white(still * out));
     }
     g.text(&time, label, y + 44., face.center());
     // The picture of that place.
@@ -1933,9 +1934,11 @@ fn line(tv: &mut Tv, g: &mut Gfx, out: f32, y: f32) {
         g.shadow(to.moved(0., 14.), 22., 60., 0.5 * alpha);
         g.picture(&tex, to, Look { radius: 22., tint: white(alpha), shine: 0.25, dim: 0.35, part: Gfx::cover(&tex, whole), ..Default::default() });
         if let Some(chapter) = play.chapters.iter().rev().find(|chapter| chapter.at <= at) {
-            g.text(&chapter.name, to.x + 18., to.y + to.h - 24., font(22., 600).within(to.w - 36., 1).color(white(alpha)));
+            g.text(&chapter.name, to.x + 18., to.y + to.h - 24., font(22., 600).within(to.w - 36., 1).color(white(((look - 0.4) / 0.6).clamp(0., 1.) * out)));
         }
     }
+    // (Its name is never there twice: gone here before it comes on the picture.)
+    let named = named * (1. - 2.5 * look).clamp(0., 1.);
     if named > 0.02
         && let Some(chapter) = play.chapters.iter().rev().find(|chapter| chapter.at <= at)
     {

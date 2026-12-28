@@ -87,15 +87,14 @@ pub fn way(link: &str) -> String {
         if let Some(rest) = link.strip_prefix("https://api.strem.io") {
             return format!("{lab}{rest}");
         }
-        if let Some((what, id)) = link.replace("/large/", "/medium/").strip_prefix("https://images.metahub.space/").and_then(|rest| rest.split_once("/medium/tt")) {
-            let number = id.trim_end_matches("/img").parse::<u32>().unwrap_or(0) % 12;
-            return format!("{lab}/art/{}{number}.jpg", if what == "poster" { "p" } else if what == "background" { "b" } else { "none" });
+        if let Some(rest) = link.replace("/large/", "/medium/").strip_prefix("https://images.metahub.space/") {
+            return format!("{lab}/hub/{rest}");
         }
         if link.starts_with("https://cinemeta-catalogs.strem.io/") {
             return format!("{lab}/feed.json");
         }
         if let Some(rest) = link.strip_prefix("https://www.stremio.com/images/avatars/avatar-") {
-            return format!("{lab}/art/b{}", rest.replace(".png", ".jpg"));
+            return format!("{lab}/avatar/{rest}");
         }
     }
     link.to_owned()
