@@ -4,7 +4,7 @@
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Mutex, MutexGuard, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
@@ -100,8 +100,9 @@ async fn is_online(client: &reqwest::Client) -> bool {
 }
 
 /// Looks now and then whether there is an internet.
-pub fn watch(ui: &MainWindow) {
+pub fn watch(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
     let weak = ui.as_weak();
+    let runtime = runtime.clone();
     tokio::spawn(async move {
         let Ok(client) = reqwest::Client::builder().timeout(Duration::from_secs(5)).build() else { return };
         let (mut away, mut missed) = (false, 0);
@@ -112,6 +113,9 @@ pub fn watch(ui: &MainWindow) {
             if now_away != away {
                 away = now_away;
                 tracing::info!(away, "the internet");
+                if !away {
+                    crate::window_events::dispatch_focus_sync(&runtime);
+                }
                 let _ = weak.upgrade_in_event_loop(move |ui| ui.global::<Extras>().set_offline(away));
             }
             tokio::time::sleep(if missed > 0 { LOOKS_AWAY } else { LOOKS }).await;

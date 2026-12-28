@@ -14,7 +14,8 @@ use stremio_core::runtime::{
 
 const FOCUS_SYNC_DEBOUNCE: Duration = Duration::from_secs(2);
 
-fn dispatch_focus_sync(runtime: &Runtime<DesktopEnv, AppModel>) {
+/// What was changed and watched elsewhere since, and whether new episodes are out.
+pub fn dispatch_focus_sync(runtime: &Runtime<DesktopEnv, AppModel>) {
     for action in [
         ActionCtx::PullAddonsFromAPI,
         ActionCtx::PullUserFromAPI { token: None },

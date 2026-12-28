@@ -118,7 +118,7 @@ pub fn setup_ui_callbacks(
     crate::people::setup(ui, runtime);
     crate::friends::setup(ui, runtime);
     crate::playlists::setup(ui, runtime, &navigation);
-    crate::offline::watch(ui);
+    crate::offline::watch(ui, runtime);
     models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);
     models::search::setup(ui, runtime, &navigation);

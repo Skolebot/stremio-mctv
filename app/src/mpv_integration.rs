@@ -2175,7 +2175,10 @@ impl NativePlaybackBridge {
             move || {
                 let chapters = read_state(&state).chapters.clone();
                 let generation = lock_session(&session).playback_generation;
-                thumbnails.pictures(generation, chapters.iter().map(|chapter| chapter.start).collect());
+                // (A little into each: at its very beginning a film is often black.)
+                let ends = chapters.iter().skip(1).map(|next| next.start).chain(chapters.last().map(|last| last.start + 40.0));
+                let into = |from: f64, to: f64| from + ((to - from).max(0.0) / 8.0).clamp(1.5, 10.0).min((to - from).max(0.0) / 2.0);
+                thumbnails.pictures(generation, chapters.iter().zip(ends).map(|(chapter, end)| into(chapter.start, end)).collect());
             }
         });
         ui.set_player_ambient_light(i32::from(crate::config::load_config().ambient_light.min(2)));
