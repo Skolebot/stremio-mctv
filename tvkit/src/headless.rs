@@ -120,7 +120,15 @@ pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
             Some("hold") => {
                 let key = words.next().unwrap_or("ok");
                 app.key(key, Press::Down);
-                wait(&mut app, &mut g, words.next().and_then(|s| s.parse().ok()).unwrap_or(0.8));
+                // (As a remote does it: a while nothing, and then twenty times a second.)
+                let mut left: f32 = words.next().and_then(|s| s.parse().ok()).unwrap_or(0.8);
+                wait(&mut app, &mut g, left.min(0.45));
+                left -= 0.45;
+                while left > 0. {
+                    app.key(key, Press::Again);
+                    wait(&mut app, &mut g, left.min(0.05));
+                    left -= 0.05;
+                }
                 app.key(key, Press::Up);
             }
             Some("type") => {

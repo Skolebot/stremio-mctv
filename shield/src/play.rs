@@ -4,7 +4,7 @@ use crate::{
     app::{Page, Tab, Tv, clock, language, left, later, share, short},
     chapters::{self, Chapter},
     core::{self, StremioField as Field},
-    draw::{self, SIDE, WIDE, busy, button, face, on_film, title},
+    draw::{self, SIDE, busy, button, face, on_film, title},
     env,
     lists::One,
     menu::{Entry, Grows, Is},
@@ -1280,7 +1280,7 @@ impl Tv {
             Sleep::End => "After This One".to_owned(),
             Sleep::At(when, _) => format!("in {} min", when.saturating_duration_since(now()).as_secs().div_ceil(60)),
         };
-        rows.push(Entry::new("Sleep Timer", |tv, by| tv.turn_sleep(by)).value(sleep).sign("moon").is(Is::Turn));
+        rows.push(Entry::new("Sleep Timer", |tv, by| tv.turn_sleep(by)).value(sleep).sign("clock").is(Is::Turn));
         rows.extend(sound_switches(self));
         if self.play.chapters.len() > 1 && !self.play.live {
             rows.push(
@@ -1371,7 +1371,7 @@ pub fn sound_switches(tv: &Tv) -> [Entry; 2] {
             tv.set.voices = !tv.set.voices;
             tell(tv);
         })
-        .sign("person")
+        .sign("voice")
         .is(Is::Switch(tv.set.voices))
         .hint("Talk stands out over music and noise. The sound is worked out here then, not in the receiver."),
         Entry::new("Night Sound", move |tv, _| {
@@ -1628,7 +1628,7 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
     // What it is.
     let mut facts = if play.live { tv.live_title() } else { play.line.clone() };
     if !play.live && facts.is_empty() {
-        facts = film.line.split("  ·  ").nth(1).unwrap_or_default().to_owned();
+        facts.clone_from(&film.short);
     }
     let wide = if facts.is_empty() { 0. } else { g.text(&facts, SIDE, y(772.), font(27., 600).within(1080., 1).color(white(0.80 * out * quiet))) };
     let mut x = SIDE + wide + if wide > 0. { 18. } else { 0. };
@@ -1794,7 +1794,7 @@ fn under(tv: &Tv, g: &mut Gfx, top: f32, there: f32) {
             let part = film.part_now();
             let name = part.map_or(film.name.as_str(), |part| part.title.as_str());
             g.text(name, x, to.y + 54., font(36., 700).within(1080., 1).color(white(there)));
-            g.text(&film.line, x, to.y + 98., font(25., 600).within(1080., 1).color(white(0.72 * there)));
+            g.text(if film.short.is_empty() { &film.line } else { &film.short }, x, to.y + 98., font(25., 600).within(1080., 1).color(white(0.72 * there)));
             let words = part.map(|part| part.words.as_str()).filter(|words| !words.is_empty()).unwrap_or(&film.words);
             g.text(words, x, to.y + 142., font(26., 500).within(1080., 4).color(white(0.86 * there)));
             if !play.live && there > 0.5 {
@@ -1846,7 +1846,6 @@ fn under(tv: &Tv, g: &mut Gfx, top: f32, there: f32) {
         }
         Panel::Channels => crate::live::around(tv, g, top, there, col),
     }
-    let _ = WIDE;
 }
 
 #[cfg(test)]

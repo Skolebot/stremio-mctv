@@ -6,6 +6,7 @@ use crate::{
     core::{self, StremioField as Field},
     draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, busy, button, button_wide, card, face, going, named, over, poster, progress, slide, stars, title},
     pictures::{self, Size},
+    play::is_live,
     rows_order,
 };
 use std::{
@@ -170,7 +171,7 @@ impl Tv {
                     .going_on
                     .items
                     .iter()
-                    .filter(|item| kind.is_empty() || item.library_item.r#type == kind)
+                    .filter(|item| if kind.is_empty() { !is_live(&item.library_item.r#type) } else { item.library_item.r#type == kind })
                     .take(20)
                     .map(|item| going_on(&item.library_item))
                     .collect();
@@ -463,7 +464,8 @@ pub fn catalogs(from: &CatalogsWithExtra, addons: &[Descriptor], kind: &str, our
         let Some(catalog) = from.catalogs.get(place) else { continue };
         let Some(first) = catalog.first() else { continue };
         let path = &first.request.path;
-        if !kind.is_empty() && path.r#type != kind {
+        // (Channels have a page of their own.)
+        if (!kind.is_empty() && path.r#type != kind) || (ours && is_live(&path.r#type)) {
             continue;
         }
         let mut had = HashSet::new();
@@ -538,7 +540,10 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     };
     let tops = tops(&tv.home.lines, first);
     let wanted = match (in_rows, tops.get(tv.home.row)) {
-        (true, Some(top)) if tv.home.row > 0 || hero_page => middle(*top, tv.home.lines[tv.home.row].shape.card().1),
+        (true, Some(top)) if tv.home.row > 0 || hero_page => {
+            let end = tops.last().map_or(0., |last| last + tv.home.lines[tops.len() - 1].shape.height());
+            middle(*top, tv.home.lines[tv.home.row].shape.card().1).min((end - H).max(if hero_page { FIRST - 420. } else { 0. }))
+        }
         _ => 0.,
     };
     let which = tv.tab as usize;

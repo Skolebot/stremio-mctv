@@ -456,7 +456,7 @@ impl Tv {
                 let picture = if shown.back.is_empty() { shown.other.clone() } else { shown.back };
                 player::Going { kind: item.r#type.clone(), id: item.id.clone(), name: item.name.clone(), sub: shown.sub, picture, other: shown.other, at: item.state.time_offset, len: item.state.duration }
             };
-            tv.going_on.items.iter().take(10).map(|item| of(&item.library_item)).collect()
+            tv.going_on.items.iter().filter(|item| !crate::play::is_live(&item.library_item.r#type)).take(10).map(|item| of(&item.library_item)).collect()
         })
         .unwrap_or_default();
         if all != self.told_going {

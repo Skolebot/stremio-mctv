@@ -102,6 +102,8 @@ pub struct Film {
     pub cast: Vec<String>,
     /// "Director", and who.
     pub makers: Vec<(&'static str, String)>,
+    /// "Comedy, Drama  ·  1970"
+    pub short: String,
     /// What stands in the last row, by heading.
     pub facts: Vec<(&'static str, String)>,
     pub related: Vec<Item>,
@@ -376,6 +378,10 @@ impl Tv {
         film.makers = [("Director", join(&["director", "directors"])), ("Writer", join(&["writer", "writers"]))].into_iter().filter(|(_, who)| !who.is_empty()).collect();
         let day = preview.released.map(|day| day.format("%-d %B %Y").to_string()).unwrap_or_default();
         let genres = names(preview, &["genre", "genres"]);
+        film.short = genres.iter().take(2).cloned().collect::<Vec<_>>().join(", ");
+        if let Some(year) = preview.release_info.as_ref().filter(|year| !year.is_empty()) {
+            film.short = if film.short.is_empty() { year.clone() } else { format!("{}  ·  {year}", film.short) };
+        }
         film.facts = [
             ("Released", or(day, preview.release_info.clone().unwrap_or_default())),
             ("Runtime", preview.runtime.clone().unwrap_or_default()),
@@ -701,7 +707,7 @@ impl Row {
             Self::Friends => (SAID.1, UNDER + SAID.1 + 84.),
             Self::Related => (TALL.1, UNDER + TALL.1 + 98.),
             Self::Cast => (ROUND.1 + 60., UNDER + ROUND.1 + 138.),
-            Self::About => (300., UNDER + 420.),
+            Self::About => (300., UNDER + 380.),
         }
     }
 }
@@ -757,12 +763,13 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
             top
         })
         .collect();
+    let end = (y - H).max(FIRST - 420.);
     let wanted = match film.spot {
         Spot::Buttons => 0.,
         Spot::Seasons => middle(FIRST, Row::Parts.high().0),
         Spot::Shelf(place) => tops.get(place).map_or(0., |top| middle(*top, rows[place].high().0)),
     };
-    let up = g.glide("film scroll", 0, wanted, 1.9);
+    let up = g.glide("film scroll", 0, wanted.min(end), 1.9);
     top_part(tv, g, up, (1. - away) * shows, come);
     if shows < 0.5 {
         return;
@@ -918,18 +925,27 @@ fn parts(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
     }
 }
 
+/// One who wrote something has a wider card than one who only gave stars.
+fn said_wide(one: &Said) -> f32 {
+    if one.said.is_empty() { 300. } else { SAID.0 }
+}
+
 fn said(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
     let film = &tv.film;
     head(g, 1, "Your Friends", y, here);
-    let size @ (w, h, gap) = SAID;
-    let col = film.col(Row::Friends);
-    let slide = slide(g, Row::Friends, col, film.friends.len(), size, 0);
+    let (_, h, gap) = SAID;
+    let col = film.col(Row::Friends).min(film.friends.len() - 1);
+    let left = |c: usize| film.friends[..c].iter().map(|one| said_wide(one) + gap).sum::<f32>();
+    let whole = left(film.friends.len()) - gap;
+    let most = (whole - (W - 2. * SIDE)).max(0.);
+    let slide = g.glide("slide", Row::Friends as usize + 40, (left(col) - 300.).clamp(0., most), 2.);
     for c in over(film.friends.len(), col) {
-        let to = rect(SIDE + c as f32 * (w + gap) - slide, y + UNDER, w, h);
+        let one = &film.friends[c];
+        let w = said_wide(one);
+        let to = rect(SIDE + left(c) - slide, y + UNDER, w, h);
         if to.x > W + 60. || to.x + w < -60. {
             continue;
         }
-        let one = &film.friends[c];
         let lit = g.spring("said", c, if here && c == col { 1. } else { 0. }, 3., 0.78);
         let now = to.times(1. + 0.035 * lit);
         let on = lit.clamp(0., 1.);
@@ -939,6 +955,12 @@ fn said(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
         g.shadow(now.moved(0., 16. * lit), 28., 60., 0.34 * on);
         g.rect(now, 28., mix(white(0.12), white(0.96), on));
         let ink = mix(WHITE, INK, on);
+        if one.said.is_empty() {
+            face(g, &one.picture, &one.name, rect(now.cx() - 46., now.y + 26., 92., 92.), 1.);
+            g.text(&one.name, now.cx(), now.y + 148., font(27., 700).center().within(w - 40., 1).color(ink));
+            stars(g, now.cx() - 70., now.y + 186., 26., one.stars, 1.);
+            continue;
+        }
         face(g, &one.picture, &one.name, rect(now.x + 28., now.y + 26., 68., 68.), 1.);
         g.text(&one.name, now.x + 114., now.y + 46., font(27., 700).within(w - 150., 1).color(ink));
         if one.stars > 0. {

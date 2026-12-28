@@ -53,7 +53,7 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         Page::Title => crate::title::draw(tv, g),
         Page::Playing => crate::play::draw(tv, g),
     }
-    if page == Page::Rows {
+    if page == Page::Rows && (tv.tab != Tab::Genre || tv.side.is_some()) {
         sidebar(tv, g);
     }
     if tv.out || g.glide("sources", 0, 0., 3.) > 0.01 {
@@ -441,7 +441,7 @@ fn sidebar(tv: &Tv, g: &mut Gfx) {
         return;
     }
     let tabs = tv.tabs();
-    let (name, sign) = if tv.tab == Tab::Genre { (tv.home.genre.as_str(), "left") } else { (tv.tab.name(), tv.tab.sign()) };
+    let (name, sign) = (tv.tab.name(), tv.tab.sign());
     let small = rect(48., 44., g.wide(name, font(29., 700)) + 118., 66.);
     let large = rect(40., 40., 440., 1000.);
     let to = rect(lerp(small.x, large.x, open), lerp(small.y, large.y, open) - 30. * (1. - there), lerp(small.w, large.w, open), lerp(small.h, large.h, open));
