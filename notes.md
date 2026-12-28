@@ -1,6 +1,11 @@
-**Already on 1.4.1 or 1.4.2?** You don't need to do anything: the update shows up in the sidebar by itself. Press **Restart**, or just close the app.
+**Already on 1.4.1 or later?** You don't need to do anything: the update shows up in the sidebar by itself. Press **Restart**, or just close the app.
 
 **New here, or on an older version?** Download `Stremio-TV-Windows.exe` below and run it. Your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
+
+### New in 1.5.1
+
+- **Trakt in From Your Friends:** type your Trakt name in Settings > Friends. Everybody you follow there comes along by itself; your profile and theirs have to be public. Nobody signs in for it. (Trakt gives apps the 25 newest movies and shows each person rated.)
+- **The pause screen's words** don't lie over the subtitles any more.
 
 ### New in 1.5.0
 
@@ -14,7 +19,7 @@
 - If a source is slow, a second one gets ready beside it.
 
 **Finding something**
-- **From Your Friends:** link Letterboxd in Settings > Friends, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends, also on other PCs. (Trakt comes later.)
+- **From Your Friends:** link Letterboxd in Settings > Friends, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends, also on other PCs.
 - **Live TV** with a guide, sports coming up, favourites and reminders.
 - **Playlists**, Surprise Me, search suggestions, and people in the search.
 - **Filler episodes** of anime have a small mark. Nothing is skipped.
@@ -30,7 +35,7 @@
 - It installs beside the normal Stremio and keeps its own data.
 - It comes without movies and shows: like Stremio, it only shows what your own add-ons find.
 - To find new versions, the app asks GitHub when it starts and every six hours. You can turn that off: Settings > General > Update automatically.
-- New in what it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
+- New in what it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's and Trakt's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
 - For the NVIDIA Shield there is [a version of its own](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v0.3.0).
 
 `SHA256SUMS.txt` lets you check that the download is complete.
