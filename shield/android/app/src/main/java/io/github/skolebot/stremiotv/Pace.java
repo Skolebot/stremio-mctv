@@ -76,7 +76,7 @@ final class Pace implements DisplayManager.DisplayListener {
             if (activity.getWindow().getAttributes().preferredDisplayModeId != 0) pin(now.getModeId());
             return false;
         }
-        Log.i(TAG, "the screen goes to " + to.getRefreshRate() + " for " + fps);
+        if (Notes.on) Notes.log("the screen goes to mode " + to.getModeId() + ", " + to.getRefreshRate() + " for " + fps);
         drop();
         from = now.getModeId();
         waiting = true;
