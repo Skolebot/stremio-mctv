@@ -401,13 +401,14 @@ pub fn about(imdb: &str) -> Vec<Said> {
 }
 
 fn said_of(people: &[Person], imdb: &str) -> Vec<Said> {
-    let mut said: Vec<Said> = people
-        .iter()
-        .filter_map(|friend| {
+    let mut said: Vec<Said> = ratings::each_once(people)
+        .into_iter()
+        .filter_map(|same| {
             // (Somebody may be on both sites: the stars from one, the words from the other.)
-            let about = || friend.rated.iter().filter(|rated| !imdb.is_empty() && rated.imdb == imdb);
+            let about = || same.iter().flat_map(|friend| &friend.rated).filter(|rated| !imdb.is_empty() && rated.imdb == imdb);
             let one = about().filter(|rated| rated.stars > 0.0).max_by_key(|rated| rated.when).or_else(|| about().next())?;
             let written = about().filter(|rated| !rated.said.is_empty()).max_by_key(|rated| rated.when).unwrap_or(one);
+            let friend = same.iter().find(|friend| !friend.picture.is_empty()).unwrap_or(&same[0]);
             Some(Said { name: friend.name.clone(), picture: friend.picture.clone(), stars: one.stars, said: written.said.clone(), spoils: written.spoils })
         })
         .collect();
@@ -654,6 +655,16 @@ mod tests {
         assert!(said_of(&people, "").is_empty());
         let many: Vec<Person> = (0..20).map(|i| person(&i.to_string(), vec![rated("tt1", 4.0, "", 1)])).collect();
         assert_eq!(said_of(&many, "tt1").len(), MOST_SAID);
+    }
+
+    #[test]
+    fn whoever_is_on_both_sites_is_one_friend() {
+        let on = |id: &str, stars: f32, said: &str| Person { id: id.to_owned(), ..person("Jonas", vec![rated("tt1", stars, said, 1)]) };
+        let people = [on("trakt:jonas-b", 4.5, ""), on("letterboxd:jonasb", 0.0, "Slow."), on("trakt:freja", 4.0, "")];
+        let said = said_of(&people, "tt1");
+        assert_eq!(said.iter().map(|one| (one.stars, one.said.as_str())).collect::<Vec<_>>(), [(4.5, "Slow."), (4.0, "")]);
+        let heard = Heard { people: vec![on("trakt:jonas-b", 4.5, ""), on("letterboxd:jonasb", 4.5, "Slow.")], ..Heard::default() };
+        assert_eq!(picked(&heard, &HashSet::new(), Utc::now(), 10)[0].more, 0);
     }
 
     #[test]

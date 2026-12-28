@@ -68,6 +68,29 @@ pub struct Person {
     pub rated: Vec<Rated>,
 }
 
+impl Person {
+    /// Whoever has the same name on both sites is one person.
+    pub fn who(&self) -> String {
+        match self.id.split_once(':') {
+            Some((site, name)) if site != "profile" => name.to_lowercase().replace(['-', '_'], ""),
+            _ => self.id.clone(),
+        }
+    }
+}
+
+/// Everybody once, with everything they are here as.
+pub fn each_once(people: &[Person]) -> Vec<Vec<&Person>> {
+    let mut all: Vec<(String, Vec<&Person>)> = Vec::new();
+    for person in people {
+        let who = person.who();
+        match all.iter_mut().find(|(other, _)| *other == who) {
+            Some((_, same)) => same.push(person),
+            None => all.push((who, vec![person])),
+        }
+    }
+    all.into_iter().map(|(_, same)| same).collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Trouble {
     /// There is no such member.
@@ -614,13 +637,14 @@ fn weight(when: DateTime<Utc>, now: DateTime<Utc>) -> f32 {
 /// The titles friends liked that haven't been seen, the most spoken for first.
 pub fn picks(people: &[Person], seen: &HashSet<String>, now: DateTime<Utc>, most: usize) -> Vec<Pick> {
     // By title, then by person: their newest word on it.
-    let mut titles: BTreeMap<&str, BTreeMap<&str, (usize, &Rated)>> = BTreeMap::new();
+    let mut titles: BTreeMap<&str, BTreeMap<String, (usize, &Rated)>> = BTreeMap::new();
     for (index, person) in people.iter().enumerate() {
+        let who = person.who();
         for rated in &person.rated {
             if rated.imdb.is_empty() || seen.contains(&rated.imdb) || !(0.5..=5.0).contains(&rated.stars) {
                 continue;
             }
-            let one = titles.entry(&rated.imdb).or_default().entry(&person.id).or_insert((index, rated));
+            let one = titles.entry(&rated.imdb).or_default().entry(who.clone()).or_insert((index, rated));
             if rated.when > one.1.when {
                 *one = (index, rated);
             }
