@@ -9,6 +9,25 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// What stands for the film (`TV_FILM`, a picture), where nothing is drawn over it.
+fn over_the_film(g: &Gfx, bytes: &mut [u8], size: (u32, u32)) {
+    static FILM: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
+    let film = FILM.get_or_init(|| {
+        let picture = image::open(std::env::var("TV_FILM").ok()?).ok()?;
+        Some(picture.resize_to_fill(size.0, size.1, image::imageops::FilterType::Triangle).into_rgba8().into_raw())
+    });
+    let Some(film) = film.as_ref().filter(|film| g.has_film && film.len() == bytes.len()) else { return };
+    for (over, under) in bytes.chunks_exact_mut(4).zip(film.chunks_exact(4)) {
+        let through = 255 - u16::from(over[3]);
+        if through > 0 {
+            for i in 0..3 {
+                over[i] = (u16::from(over[i]) + u16::from(under[i]) * through / 255).min(255) as u8;
+            }
+            over[3] = 255;
+        }
+    }
+}
+
 pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
     let lib = unsafe { libloading::Library::new("libEGL.so.1") }.expect("EGL");
     let egl = unsafe { egl::DynamicInstance::<egl::EGL1_5>::load_required_from(lib) }.expect("EGL 1.5");
@@ -39,7 +58,8 @@ pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
                 g.begin(size, 1. / 60.);
                 app.frame(g);
                 g.end();
-                let (_, _, bytes) = g.shot();
+                let (_, _, mut bytes) = g.shot();
+                over_the_film(g, &mut bytes, size);
                 camera.stdin.as_mut().expect("a way in").write_all(&bytes).expect("ffmpeg takes it");
             }
             last = Instant::now();
@@ -92,7 +112,8 @@ pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
             Some("shot") => {
                 let name = words.next().unwrap_or("shot");
                 wait(&mut app, &mut g, 0.01);
-                let (w, h, bytes) = g.shot();
+                let (w, h, mut bytes) = g.shot();
+                over_the_film(&g, &mut bytes, size);
                 let picture = image::RgbaImage::from_raw(w, h, bytes).expect("as large as said");
                 image::DynamicImage::from(picture).into_rgb8().save(pictures.join(format!("{name}.png"))).expect("saved");
             }

@@ -316,3 +316,40 @@ void main() {
 }"#,
     )
 }
+
+/// A slider's knob while it is held: clear in the middle, where nothing is drawn; the last points before the rim look in
+/// towards the middle, ever farther; and the rim has the colour of the line in it: deep above, bright at the sides, white below.
+pub fn knob() -> String {
+    with_head(
+        r#"uniform sampler2D near_; uniform vec4 box, dye; uniform float alpha, res;
+vec3 at_(vec2 p) { return texture(near_, vec2(p.x / 1920., 1. - p.y / 1080.)).rgb; }
+float part(float x, float w) { return x < w ? x - x * x / (2. * w) : .5 * w; }
+void main() {
+    vec2 off = px - box.xy; float small = min(box.z, box.w);
+    vec2 q = abs(off) - box.zw + small, way = vec2(off.x >= 0. ? 1. : -1., off.y >= 0. ? 1. : -1.);
+    float f = length(max(q, 0.)), d = f + min(max(q.x, q.y), 0.) - small;
+    float cov = clamp(.5 - d * res, 0., 1.); if (cov <= 0.) discard;
+    vec2 n = f > .001 ? max(q, 0.) / f * way : vec2(0.);
+    float s = small / 16., deep = max(-d, 0.) / s;
+    float zone = small * mix(.12, .52, smoothstep(0., .75, abs(n.x)) * (n.x > 0. ? .5 : 1.)) / s;
+    float edge = clamp(1. - deep / zone, 0., 1.), turn = edge * edge;
+    vec2 from = px - n * small * 1.05 * turn, apart = n * .9 * s * turn;
+    vec3 c = vec3(at_(from + apart).r, at_(from).g, at_(from - apart).b);
+    float much = smoothstep(0., .25, edge);
+    vec2 in_ = off / box.zw;
+    // The rim.
+    vec3 sea = vec3(dye.r, max(dye.g, .86 * dye.b), dye.b);
+    float below = smoothstep(.35, .95, n.y), above = smoothstep(.5, .98, -n.y);
+    vec3 hue = mix(mix(sea, dye.rgb * .86, above), vec3(1.), below);
+    float h = .5 / (s * res), line = clamp((part(deep + h, 1.5) - part(max(deep - h, 0.), 1.5)) / (2. * h) * 1.15, 0., 1.) * mix(.88, 1., below);
+    float glow = .16 * exp(-deep / 1.8) * (1. - above);
+    // White over all of it, less at the top, where it is in its own shade.
+    float veil = .12 * smoothstep(-1., .1, in_.y);
+    vec4 all = vec4(c * much, much);
+    all = all * (1. - veil) + vec4(vec3(veil), veil);
+    all = all * (1. - line) + vec4(hue * line, line);
+    all.rgb += hue * glow; all.a = min(all.a + glow, 1.);
+    o = clamp(all, 0., 1.) * cov * alpha;
+}"#,
+    )
+}

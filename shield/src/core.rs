@@ -10,14 +10,14 @@ use stremio_core::{
         catalogs_with_extra::{CatalogsWithExtra, Selected as Catalogs},
         continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
-        library_with_filters::{LibraryWithFilters, NotRemovedFilter},
         link::Link,
+        local_search::LocalSearch,
         meta_details::{MetaDetails, Selected as Film},
         player::Player,
     },
     runtime::{
         Env, EnvError, Runtime, RuntimeAction, RuntimeEvent,
-        msg::{Action, ActionCatalogsWithExtra, ActionCtx, ActionLink, ActionLoad, ActionPlayer},
+        msg::{Action, ActionCatalogsWithExtra, ActionCtx, ActionLink, ActionLoad, ActionMetaDetails, ActionPlayer, ActionSearch},
     },
     types::{
         addon::{ExtraValue, ResourcePath},
@@ -26,7 +26,7 @@ use stremio_core::{
         library::LibraryBucket,
         notifications::NotificationsBucket,
         profile::Profile,
-        resource::MetaItemPreview,
+        resource::{MetaItemPreview, Video},
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
         streams::StreamsBucket,
@@ -41,7 +41,10 @@ pub struct Stremio {
     pub going_on: ContinueWatchingPreview,
     pub board: CatalogsWithExtra,
     pub search: CatalogsWithExtra,
-    pub library: LibraryWithFilters<NotRemovedFilter>,
+    /// Everything of one genre.
+    pub genre: CatalogsWithExtra,
+    /// Titles while somebody types.
+    pub ideas: LocalSearch,
     pub film: MetaDetails,
     pub player: Player,
 }
@@ -80,15 +83,15 @@ pub async fn start(changed: impl Fn(Vec<StremioField>) + Send + 'static) -> Resu
         .unwrap_or_else(|| DismissedEventsBucket::new(uid.clone()));
 
     let (going_on, effects) = ContinueWatchingPreview::new(&library, &news);
-    let (shelf, more) = LibraryWithFilters::<NotRemovedFilter>::new(&library, &news);
-    let effects = effects.into_iter().chain(more).collect();
+    let effects = effects.into_iter().collect();
     let model = Stremio {
         ctx: Ctx::new(profile, library, streams, servers, news, searches, dismissed),
         link: Default::default(),
         going_on,
         board: Default::default(),
         search: Default::default(),
-        library: shelf,
+        genre: Default::default(),
+        ideas: Default::default(),
         film: Default::default(),
         player: Default::default(),
     };
@@ -188,6 +191,20 @@ pub fn search(words: &str) {
     load_rows(StremioField::Search, 30);
 }
 
+pub fn browse(genre: &str) {
+    let what = Catalogs { r#type: None, extra: vec![ExtraValue { name: "genre".into(), value: genre.into() }] };
+    act(Some(StremioField::Genre), Action::Load(ActionLoad::CatalogsWithExtra(what)));
+    load_rows(StremioField::Genre, 30);
+}
+
+/// Titles that begin like that. (The list of them comes once, the first time.)
+pub fn ideas(words: &str, most: usize) {
+    if read(|tv| tv.ideas.latest_records.is_none()).unwrap_or(false) {
+        act(Some(StremioField::Ideas), Action::Load(ActionLoad::LocalSearch));
+    }
+    act(Some(StremioField::Ideas), Action::Search(ActionSearch::Search { search_query: words.to_owned(), max_results: most }));
+}
+
 pub fn load_film(kind: &str, id: &str, video: Option<&str>) {
     act(
         Some(StremioField::Film),
@@ -227,4 +244,28 @@ pub fn sign_out() {
 pub fn keep(item: MetaItemPreview, keep: bool) {
     let action = if keep { ActionCtx::AddToLibrary(item) } else { ActionCtx::RemoveFromLibrary(item.id) };
     act(None, Action::Ctx(action));
+}
+
+/// Seen, or not seen after all.
+pub fn seen(item: MetaItemPreview, seen: bool) {
+    let known = read(|tv| tv.ctx.library.items.contains_key(&item.id)).unwrap_or(false);
+    let action = if known { ActionCtx::LibraryItemMarkAsWatched { id: item.id, is_watched: seen } } else { ActionCtx::MetaItemMarkAsWatched { meta_item: item, is_watched: seen } };
+    act(None, Action::Ctx(action));
+}
+
+/// Out of what is being watched.
+pub fn put_away(id: String) {
+    act(None, Action::Ctx(ActionCtx::RewindLibraryItem(id)));
+}
+
+pub fn part_seen(video: Video, seen: bool) {
+    act(Some(StremioField::Film), Action::MetaDetails(ActionMetaDetails::MarkVideoAsWatched(video, seen)));
+}
+
+pub fn season_seen(season: u32, seen: bool) {
+    act(Some(StremioField::Film), Action::MetaDetails(ActionMetaDetails::MarkSeasonAsWatched(season, seen)));
+}
+
+pub fn film_seen(seen: bool) {
+    act(Some(StremioField::Film), Action::MetaDetails(ActionMetaDetails::MarkAsWatched(seen)));
 }

@@ -188,8 +188,12 @@ pub struct Gfx {
     spread: OnceCell<Program>,
     lens: OnceCell<Program>,
     drops: OnceCell<Program>,
+    knob: OnceCell<Program>,
     low: Option<Target>,
     stage: Option<Target>,
+    /// The picture before this one, and one that was put aside: a page that is left goes away softly.
+    last: Option<Target>,
+    kept: Option<Target>,
     near: [Option<Target>; 2],
     far: [Option<Target>; 3],
     pub size: (u32, u32),
@@ -298,8 +302,11 @@ impl Gfx {
             spread: OnceCell::new(),
             lens: OnceCell::new(),
             drops: OnceCell::new(),
+            knob: OnceCell::new(),
             low: None,
             stage: None,
+            last: None,
+            kept: None,
             near: [None, None],
             far: [None, None, None],
             size: (0, 0),
@@ -392,8 +399,12 @@ impl Gfx {
             self.text.clear();
             self.signs.clear();
             self.stage = Some(self.target(w, h));
+            (self.last, self.kept) = (None, None);
             self.near = std::array::from_fn(|_| Some(self.target(w.div_ceil(2), h.div_ceil(2))));
             self.far = std::array::from_fn(|_| Some(self.target(w.div_ceil(8), h.div_ceil(8))));
+        } else {
+            let last = self.last.take().unwrap_or_else(|| self.target(size.0, size.1));
+            self.last = self.stage.replace(last);
         }
         self.onto(self.stage.as_ref().expect("just made"));
         unsafe {
@@ -456,6 +467,19 @@ impl Gfx {
         pass(d, e, 0., 1.1, None);
         unsafe { gl.enable(glow::BLEND) }
         self.onto(stage);
+    }
+
+    /// Puts the picture before this one aside, for [`Self::leaving`].
+    pub fn keep(&mut self) {
+        std::mem::swap(&mut self.last, &mut self.kept);
+    }
+
+    /// What was put aside: so much of it, and so large, seen from this point.
+    pub fn leaving(&self, alpha: f32, times: f32, from: (f32, f32)) {
+        let Some(kept) = &self.kept else { return };
+        let to = rect(from.0 - from.0 * times, from.1 - from.1 * times, W * times, H * times);
+        // (It stands on its head, as everything drawn into a target does.)
+        self.picture(&kept.tex, to, Look { tint: white(alpha), part: rect(0., 1., 1., -1.), ..Default::default() });
     }
 
     /// Only inside this, until the next one.
@@ -587,6 +611,31 @@ impl Gfx {
             ("clear", Is::F(glass.clear)),
             ("res", Is::F(self.size.0 as f32 / W)),
         ]);
+    }
+
+    /// The knob of a slider, as in Apple's film of it: white at rest, and clear glass while it is held (`clear` from 0 to 1),
+    /// with the line's own colour (`dye`) in its rim. What is behind it is seen since [`Self::look`].
+    pub fn knob(&self, to: Rect, clear: f32, dye: Color, alpha: f32) {
+        if alpha < 0.01 {
+            return;
+        }
+        self.shadow(to.moved(0., 3.), f32::MAX, 22., 0.30 * alpha);
+        if clear > 0.01
+            && let [_, Some(near)] = &self.near
+            && self.real_glass
+        {
+            let knob = self.knob.get_or_init(|| program(&self.gl, &shaders::knob()));
+            self.draw(knob, &[
+                ("box", Is::F4(to.middle())),
+                ("grow", Is::F(2.)),
+                ("tilt", Is::F2([0., 0.])),
+                ("near_", Is::T(0, &near.tex.id)),
+                ("dye", Is::F4(dye)),
+                ("alpha", Is::F(alpha)),
+                ("res", Is::F(self.size.0 as f32 / W)),
+            ]);
+        }
+        self.rect(to, f32::MAX, white(alpha * if self.real_glass { 1. - clear.clamp(0., 1.) } else { 1. - 0.25 * clear.clamp(0., 1.) }));
     }
 
     /// Slowly flowing light over the whole screen. `when`: how far round (0 to 1), `at`: where it is brightest.

@@ -61,6 +61,14 @@ pub fn at(cues: &[Cue], ms: u64) -> String {
     now.join("\n")
 }
 
+/// When something else is said (or nothing any more), after `ms`.
+pub fn next_change(cues: &[Cue], ms: u64) -> Option<u64> {
+    let end = cues.partition_point(|cue| cue.from <= ms);
+    let begins = cues.get(end).map(|cue| cue.from);
+    let ends = cues[end.saturating_sub(4)..end].iter().map(|cue| cue.to).filter(|to| *to > ms).min();
+    begins.into_iter().chain(ends).min()
+}
+
 fn time(text: &str) -> Option<u64> {
     let text = text.trim().split_whitespace().next()?.replace(',', ".");
     let mut seconds = 0.;
@@ -98,6 +106,10 @@ mod tests {
         assert_eq!(cues[2].from, 3_605_000);
         assert_eq!(at(&cues, 2_200), "Tidevandet\ner æøå\nTwo");
         assert_eq!(at(&cues, 5_000), "");
+        assert_eq!(next_change(&cues, 0), Some(1000));
+        assert_eq!(next_change(&cues, 1_200), Some(2000));
+        assert_eq!(next_change(&cues, 2_200), Some(2500));
+        assert_eq!(next_change(&cues, 3_606_500), None);
         let cues = parse("WEBVTT\n\n00:01.000 --> 00:02.000 align:middle\nHej &amp; farvel\n");
         assert_eq!(cues, [Cue { from: 1000, to: 2000, words: "Hej & farvel".into() }]);
     }
