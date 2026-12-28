@@ -460,6 +460,10 @@ pub fn going(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &I
     // (Only looking up from below the edge, it is a picture and nothing else.)
     let there = edge(y);
     g.text_at(&item.name, left, now.y + now.h - 74. * k, font(27., 700).within(to.w - 48., 1).color(white(there)), k, tilt, middle);
+    // (Without a picture it's its name.)
+    if there < 1. && pictures::missing(&item.card, Size::Wide) && pictures::missing(&item.other, Size::Wide) {
+        g.text_at(&item.name, left, now.y + 44. * k, font(27., 700).within(to.w - 48., 1).color(white(0.8 * (1. - there))), k, tilt, middle);
+    }
     // (What comes next hasn't begun.)
     let begun = item.goes_on && item.progress > 0.;
     let bar = if begun { 100. * k } else { 0. };

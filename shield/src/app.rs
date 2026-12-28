@@ -10,6 +10,7 @@ use crate::{
     sources::Src,
     stream_badges,
 };
+use serde::{Deserialize, Serialize};
 use std::{
     any::Any,
     collections::HashSet,
@@ -87,7 +88,8 @@ pub enum Zone {
 }
 
 /// Who liked it.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Friend {
     pub name: String,
     pub picture: String,
@@ -95,7 +97,8 @@ pub struct Friend {
     pub more: usize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(default)]
 pub struct Item {
     pub kind: String,
     pub id: String,
@@ -465,6 +468,8 @@ impl Tv {
             return;
         }
         self.me = me.clone();
+        // (As far as it was known the last time: the row is there from the beginning then.)
+        self.upcoming = if me.is_empty() { vec![] } else { crate::store::get(&format!("upcoming:{me}")) };
         crate::lists::opened(&me);
         crate::live::opened(&me);
         if me.is_empty() {
@@ -492,7 +497,6 @@ impl Tv {
         self.addons = addons();
         self.was_signed_in = true;
         self.whose();
-        self.upcoming.clear();
         core::load_home();
         self.ask_upcoming();
         self.fill();
@@ -630,6 +634,34 @@ impl Tv {
         }
     }
 
+    /// The internet is gone, or it's back: then whatever didn't come is asked for again.
+    pub fn internet(&mut self, there: bool) {
+        if !there {
+            if self.page != Page::Playing {
+                self.say("You’re not connected to the internet.");
+                self.fill();
+            }
+            return;
+        }
+        if !core::started() {
+            return;
+        }
+        self.who_again();
+        core::sync();
+        crate::profiles::look_again();
+        crate::pictures::again();
+        crate::friends::look(false);
+        self.ask_upcoming();
+        self.rows_again();
+        match self.page {
+            Page::Title => self.film_again(),
+            Page::Rows if self.tab == Tab::Live => self.live_again(),
+            Page::Rows if self.tab == Tab::Genre => self.genre_again(),
+            Page::Rows if self.tab == Tab::Search => self.search_again(),
+            _ => {}
+        }
+    }
+
     /// From the home screen: now, or once everything is there.
     pub fn asked_from_outside(&mut self, kind: String, id: String) {
         self.back_again();
@@ -681,6 +713,7 @@ impl Tv {
         if fields.contains(&Field::Calendar) && let Some(upcoming) = crate::home::upcoming() {
             tracing::info!(shows = upcoming.len(), "episodes to come");
             self.upcoming = upcoming;
+            crate::store::put(&format!("upcoming:{}", self.me), &self.upcoming);
             core::forget_upcoming();
         }
         if (self.page != Page::Playing || self.left.is_some()) && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {
@@ -774,7 +807,7 @@ impl Tv {
                 }
                 self.code = code.code;
             }
-            Some(Loadable::Err(_)) => self.say("Can’t reach Stremio. Check your internet connection."),
+            Some(Loadable::Err(_)) => self.say(crate::profiles::NO_INTERNET),
             _ => {}
         }
         if let Some(Loadable::Ready(key)) = data {

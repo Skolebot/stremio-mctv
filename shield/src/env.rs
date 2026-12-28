@@ -1,5 +1,6 @@
 //! What Stremio's core needs from the machine: the internet, and a place to keep things.
 
+use crate::{answers, online};
 use chrono::{DateTime, Utc};
 use futures::{Future, FutureExt, future};
 use futures::future::{BoxFuture, Shared};
@@ -67,11 +68,27 @@ fn known_early(link: &str) -> Option<Answer> {
 
 async fn answer_to(ask: reqwest::RequestBuilder, link: String) -> Result<Arc<Vec<u8>>, EnvError> {
     let failed = |error: reqwest::Error| {
+        if error.is_connect() || error.is_timeout() {
+            online::doubt();
+        }
         let error = error.without_url();
         tracing::warn!(from = hidden(&link), %error, "no answer");
         EnvError::Fetch(error.to_string())
     };
-    let answer = ask.send().await.map_err(failed)?;
+    let (mut ask, mut tries) = (ask, 0);
+    let answer = loop {
+        let again = ask.try_clone();
+        match (ask.send().await, again) {
+            (Ok(answer), _) => break answer,
+            // (A box that has just woken up finds the internet a few seconds later. So far nothing was sent.)
+            (Err(error), Some(again)) if error.is_connect() && tries < 5 && link.starts_with(&way("https://api.strem.io")) => {
+                online::doubt();
+                (ask, tries) = (again, tries + 1);
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+            }
+            (Err(error), _) => return Err(failed(error)),
+        }
+    };
     let status = answer.status();
     let bytes = answer.bytes().await.map_err(failed)?;
     if !status.is_success() {
@@ -157,6 +174,26 @@ fn file(key: &str) -> PathBuf {
     home().join("core").join(format!("{key}.json"))
 }
 
+/// Not more in a folder than this; the oldest go first.
+pub fn tidy(folder: PathBuf, most: u64) {
+    let Ok(folder) = std::fs::read_dir(folder) else { return };
+    let mut files: Vec<_> = folder
+        .flatten()
+        .filter_map(|file| {
+            let about = file.metadata().ok()?;
+            Some((about.modified().ok()?, about.len(), file.path()))
+        })
+        .collect();
+    files.sort_unstable_by_key(|file| std::cmp::Reverse(file.0));
+    let mut sum = 0;
+    for (_, size, path) in files {
+        sum += size;
+        if sum > most {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
 /// Written beside it first: a television loses its power at any time.
 pub fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     let beside = path.with_extension("new");
@@ -188,7 +225,12 @@ impl Env for TvEnv {
             match known_early(&link) {
                 Some(answer) => answer,
                 None => {
-                    let answer = answer_to(ask, link.clone()).boxed().shared();
+                    let to = link.clone();
+                    let ask = move || answer_to(ask.try_clone().expect("nothing is sent with it"), to.clone()).boxed();
+                    let answer = match answers::kind(&link) {
+                        Some(kind) => answers::get(link.clone(), kind, ask, |bytes| serde_json::from_slice::<OUT>(bytes).is_ok()).boxed().shared(),
+                        None => ask().shared(),
+                    };
                     if IS_EARLY.get() {
                         EARLY.lock().unwrap_or_else(PoisonError::into_inner).insert(link.clone(), (Instant::now(), answer.clone()));
                     }

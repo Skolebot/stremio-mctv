@@ -113,6 +113,15 @@ impl Tv {
         }
     }
 
+    /// The internet is back.
+    pub fn search_again(&mut self) {
+        let words = self.search.words.trim();
+        if self.home.lines.is_empty() && words.chars().count() > 1 {
+            core::act(Some(core::StremioField::Search), stremio_core::runtime::msg::Action::Unload);
+            core::search(words);
+        }
+    }
+
     /// Something was typed: suggestions at once, and the search when nobody types any more.
     fn look(&mut self) {
         self.search.who = None;

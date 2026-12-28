@@ -123,6 +123,13 @@ impl Tv {
         }
     }
 
+    /// The internet is back: that it wasn't there needn't be said any more.
+    pub fn who_again(&mut self) {
+        if self.who.error == profiles::NO_INTERNET {
+            self.who.error.clear();
+        }
+    }
+
     pub fn who_busy(&self) -> bool {
         self.who.busy
     }

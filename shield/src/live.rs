@@ -377,6 +377,13 @@ impl Tv {
         }
     }
 
+    /// The internet is back.
+    pub fn live_again(&mut self) {
+        if !self.live.loading {
+            self.load_live();
+        }
+    }
+
     fn load_live(&mut self) {
         let live = &mut self.live;
         let Some(source) = live.source().cloned() else { return };
@@ -892,7 +899,7 @@ fn nothing(live: &Live, g: &mut Gfx) {
     let words = if live.sources.is_empty() {
         "None of your add-ons has TV channels."
     } else if live.failed {
-        "Channels couldn’t be loaded. Open this page again to retry."
+        if crate::online::gone() { "You’re not connected to the internet. Trying again…" } else { "Channels couldn’t be loaded. Open this page again to retry." }
     } else if !live.loading && live.shelves.is_empty() {
         "Nothing here right now."
     } else {

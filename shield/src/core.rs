@@ -202,6 +202,13 @@ pub fn forget_home() {
     act(Some(StremioField::Board), Action::Unload);
 }
 
+/// All rows once more. (The core keeps one that didn't come as it is, whoever asks: so it has to forget them first.)
+pub fn home_again() {
+    forget_home();
+    load_home();
+    load_rows(StremioField::Board, 60);
+}
+
 pub fn load_rows(field: StremioField, to: usize) {
     act(Some(field), Action::CatalogsWithExtra(ActionCatalogsWithExtra::LoadRange(0..to)));
 }
@@ -227,6 +234,11 @@ pub fn ideas(words: &str, most: usize) {
         act(Some(StremioField::Ideas), Action::Load(ActionLoad::LocalSearch));
     }
     act(Some(StremioField::Ideas), Action::Search(ActionSearch::Search { search_query: words.to_owned(), max_results: most }));
+}
+
+/// The page of a title begins anew.
+pub fn forget_film() {
+    act(Some(StremioField::Film), Action::Unload);
 }
 
 pub fn load_film(kind: &str, id: &str, video: Option<&str>) {

@@ -8,6 +8,7 @@ use crate::{
     env,
     lists::One,
     menu::{Entry, Grows, Is},
+    online,
     peeks::Peeks,
     pictures::{self, Size},
     player::{self, Order, Said, Track},
@@ -115,6 +116,10 @@ struct Next {
 pub struct Play {
     pub paused: bool,
     pub waiting: bool,
+    /// It broke off, and somebody is finding out whether that's the source or the internet.
+    wonders: bool,
+    /// It's the internet: the film waits for it.
+    cut_off: bool,
     pub shown: bool,
     at: At,
     panel: Option<Panel>,
@@ -191,6 +196,8 @@ impl Default for Play {
         Self {
             paused: false,
             waiting: false,
+            wonders: false,
+            cut_off: false,
             shown: false,
             at: At::Line,
             panel: None,
@@ -773,20 +780,28 @@ impl Tv {
                     self.stop();
                 }
             }
-            Said::Failed { why } => {
+            Said::Failed { why } if !self.play.wonders => {
                 tracing::warn!(why, "a source didn't play");
                 cancel("slow");
                 self.film.at = if self.play.len > 0 { self.play.clock() } else { self.film.at };
-                if self.tried.len() < 4 {
-                    self.say("That source didn’t play. Trying the next one…");
-                    self.play.waiting = true;
-                    self.auto = Some(now() - Duration::from_secs(6));
-                    self.try_to_play();
-                } else {
-                    self.stop();
-                    self.open_sources();
-                    self.say("None of the sources played. Choose another one.");
+                self.play.waiting = true;
+                // (Without the internet the others wouldn't play either.)
+                if !["NETWORK", "IO_UNSPECIFIED"].iter().any(|word| why.contains(word)) {
+                    return self.another_source();
                 }
+                self.play.wonders = true;
+                let place = self.playing;
+                env::spawn(async move {
+                    let there = online::there().await;
+                    later(move |tv| {
+                        if tv.page != Page::Playing || tv.playing != place || !std::mem::take(&mut tv.play.wonders) {
+                        } else if there {
+                            tv.another_source();
+                        } else {
+                            tv.wait_for_internet();
+                        }
+                    });
+                });
             }
             Said::Seek { ms } => {
                 self.go(ms);
@@ -799,6 +814,34 @@ impl Tv {
             }
             _ => {}
         }
+    }
+
+    /// It didn't play: the next one that is as good.
+    fn another_source(&mut self) {
+        if self.tried.len() < 4 {
+            self.say("That source didn’t play. Trying the next one…");
+            self.auto = Some(now() - Duration::from_secs(6));
+            self.try_to_play();
+        } else {
+            self.stop();
+            self.open_sources();
+            self.say("None of the sources played. Choose another one.");
+        }
+    }
+
+    /// The internet is gone. The film waits for it, and goes on by itself from where it was.
+    fn wait_for_internet(&mut self) {
+        let Some(place) = self.playing else { return };
+        self.play.cut_off = true;
+        self.show_buttons(false);
+        env::spawn(async move {
+            online::back().await;
+            later(move |tv| {
+                if tv.page == Page::Playing && tv.playing == Some(place) && tv.play.cut_off {
+                    tv.start(place);
+                }
+            });
+        });
     }
 
     /// AV1, and no chip for it: another source if there is one, and from now on those come last.
@@ -1581,10 +1624,18 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     }
     words(tv, g, out, panel, rests);
     if tv.play.waiting && tv.play.asking.is_none() {
+        let there = g.glide("cut off", 0, if tv.play.cut_off { 1. } else { 0. }, 2.);
+        if there > 0.01 && tv.play.len > 0 {
+            g.rect(rect(0., 0., W, H), 0., black(0.55 * there));
+        }
         if tv.play.len == 0 {
             begins(tv, g);
         } else {
             busy(g, W / 2., H / 2.);
+        }
+        if there > 0.01 {
+            let y = if tv.play.len == 0 { 760. } else { H / 2. + 110. };
+            g.text("You’re not connected to the internet.\nThis goes on by itself when you are.", W / 2., y, font(31., 600).center().within(1200., 2).color(white(0.86 * there)));
         }
     }
     if rests > 0.01 {
@@ -2001,8 +2052,9 @@ fn chapters_under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32, col: usize) {
         }
         g.shadow(at.moved(0., 22. * lit), 24. * k, 64., 0.5 * lit.max(0.) * there);
         g.tilted_rect(at, 24. * k, [0.13, 0.13, 0.15, there], tilt);
-        // (A moment into it: at its very beginning it's often black.)
-        if let Some(tex) = play.peeks.at(g, chapter.at + 1500) {
+        // (A little into it: at its very beginning a film is often black.)
+        let len = play.chapters.get(c + 1).map_or(play.len, |next| next.at).saturating_sub(chapter.at);
+        if let Some(tex) = play.peeks.at(g, chapter.at + (len / 8).clamp(1500, 10_000).min(len / 2)) {
             g.picture(&tex, at, Look { radius: 24. * k, tint: white(there), tilt, shine: lit.max(0.), part: Gfx::cover(&tex, to), ..Default::default() });
         }
         let y = to.y + h + 36. + 10. * lit.clamp(0., 1.);

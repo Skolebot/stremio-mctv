@@ -16,11 +16,14 @@ use std::{
 };
 use stremio_core::{
     models::{catalogs_with_extra::CatalogsWithExtra, common::Loadable},
+    runtime::msg::Action,
     types::addon::Descriptor,
 };
 use tvkit::*;
 
 const TURN: Duration = Duration::from_secs(9);
+/// So long rows that are asked for once more stay as they were.
+const HOLD: Duration = Duration::from_secs(4);
 const GENRE: (f32, f32, f32) = (410., 190., 40.);
 /// The first row under the big picture.
 const FIRST: f32 = 850.;
@@ -96,6 +99,12 @@ pub struct Home {
     pub row: usize,
     pub asked_rows: usize,
     asking_again: bool,
+    /// Nothing came at all, and it is being asked for again.
+    cut_off: bool,
+    /// The same rows are asked for once more: they stay as they are until then.
+    hold: Option<Instant>,
+    /// The big ones at the top may be others too, the next time.
+    renew: bool,
     pub busy: bool,
     pub empty: &'static str,
     /// Which genre is open, and from which page.
@@ -116,6 +125,9 @@ impl Default for Home {
             row: 0,
             asked_rows: 0,
             asking_again: false,
+            cut_off: false,
+            hold: None,
+            renew: false,
             busy: true,
             empty: "",
             genre: String::new(),
@@ -185,8 +197,41 @@ impl Tv {
         home.empty = "";
     }
 
+    /// The add-ons say something else than the last time. Their rows are filled anew once nobody is in them: nothing
+    /// moves away under somebody's hands.
+    pub fn rows_are_new(&mut self) {
+        after("news", Duration::from_millis(700), Self::take_new_rows);
+    }
+
+    fn take_new_rows(&mut self) {
+        if self.page == Page::Rows && self.home.zone == Zone::Rows {
+            return after("news", Duration::from_secs(5), Self::take_new_rows);
+        }
+        // (Nobody has seen Home yet: the large ones at the top can be others too.)
+        self.home.renew |= self.page == Page::Who || self.opening;
+        self.rows_again();
+    }
+
+    /// All rows once more, those too that didn't come. What is there already comes from the disk.
+    pub fn rows_again(&mut self) {
+        self.home.hold = Some(now());
+        self.home.asked_rows = 60;
+        core::home_again();
+        after("hold", HOLD, |tv: &mut Self| {
+            if tv.home.hold.take().is_some() && tv.page != Page::Playing {
+                tv.fill();
+            }
+        });
+    }
+
     pub fn fill_rows(&mut self) {
         let (tab, words) = (self.tab, self.search.words.trim().to_owned());
+        if self.home.hold.is_some() && (self.has_hero() || (tab == Tab::Search && words.chars().count() < 2)) {
+            if still_asking(|tv| &tv.board) {
+                return;
+            }
+            self.home.hold = None;
+        }
         let typed = words.chars().count() > 1;
         let coming: Vec<Item> = match tab {
             Tab::Home => coming_up(&self.upcoming, 7),
@@ -245,7 +290,7 @@ impl Tv {
 
         let hero = self.has_hero();
         // The big ones at the top: of the first two rows of posters, in turns. They stay while they are looked at.
-        if hero && self.home.featured.is_empty() {
+        if hero && (self.home.featured.is_empty() || self.home.renew) {
             let mut from: Vec<_> = wanted.iter().filter(|row| matches!(row.1, Shape::Tall | Shape::Numbers)).take(2).map(|row| row.2.iter().filter(|item| !item.back.is_empty())).collect();
             let mut featured: Vec<Item> = Vec::new();
             for _ in 0..3 {
@@ -259,8 +304,11 @@ impl Tv {
             }
             // (Only one row has come yet: wait for the other, for both kinds.)
             if !(from.len() < 2 && featured.len() < 3) && !featured.is_empty() {
-                self.home.featured = featured;
-                self.turn_to(0);
+                self.home.renew = false;
+                if self.home.featured != featured {
+                    self.home.featured = featured;
+                    self.turn_to(0);
+                }
             }
         }
 
@@ -274,8 +322,9 @@ impl Tv {
                 None => Line { title, shape, items: vec![], col: 0 },
             };
             if line.items != items {
-                // (The one looked at stays the one looked at, wherever it went.)
-                let on = line.items.get(line.col).map(|item| item.id.clone());
+                // (The one looked at stays the one looked at, wherever it went. A row in which nobody is begins at its beginning.)
+                let looked_at = line.col > 0 || (home.zone == Zone::Rows && before.as_ref() == Some(&line.title));
+                let on = line.items.get(line.col).filter(|_| looked_at).map(|item| item.id.clone());
                 line.col = on.and_then(|id| items.iter().position(|item| item.id == id)).unwrap_or(line.col).min(items.len().saturating_sub(1));
                 line.items = items;
             }
@@ -301,16 +350,23 @@ impl Tv {
             Tab::Genre => home.lines.is_empty() && still_asking(|tv| &tv.genre),
             _ => home.lines.len() < 2 && home.featured.is_empty(),
         };
-        let cut_off = waiting && hero && no_answers();
+        // (What was watched and what friends liked is known without the internet: that alone isn't Home.)
+        if hero {
+            home.cut_off = no_answers() || (home.cut_off && home.featured.is_empty() && still_asking(|tv| &tv.board));
+        }
+        let cut_off = hero && home.cut_off;
         if cut_off && !home.asking_again {
             home.asking_again = true;
-            after("again", Duration::from_secs(6), |tv: &mut Self| {
+            after("again", Duration::from_secs(8), |tv: &mut Self| {
                 tv.home.asking_again = false;
-                core::load_home();
+                if tv.home.cut_off {
+                    core::home_again();
+                }
             });
         }
         home.empty = match tab {
-            _ if cut_off && home.lines.is_empty() => "Can’t connect. Check your internet connection. Trying again…",
+            _ if cut_off && crate::online::gone() => "You’re not connected to the internet. Trying again…",
+            _ if cut_off => "Your add-ons don’t answer. Trying again…",
             Tab::Search if typed && home.lines.is_empty() && !waiting => "No Results",
             Tab::Genre if home.lines.is_empty() && !waiting => "None of your add-ons has titles in this genre.",
             _ => "",
@@ -443,6 +499,14 @@ impl Tv {
         self.home.zone = Zone::Rows;
     }
 
+    /// The internet is back.
+    pub fn genre_again(&mut self) {
+        if self.home.lines.is_empty() {
+            core::act(Some(Field::Genre), Action::Unload);
+            core::browse(&self.home.genre);
+        }
+    }
+
     fn leave_genre(&mut self) {
         let from = self.home.genre_from;
         self.go_to(from);
@@ -531,7 +595,7 @@ fn coming_up(all: &[Coming], days: i64) -> Vec<Item> {
         .filter_map(|(at, item)| {
             let day = day_of(*at);
             let to = (day - today).num_days();
-            (to <= days).then(|| Item { chip: day_words(day, to), ..item.clone() })
+            (0..=days).contains(&to).then(|| Item { chip: day_words(day, to), ..item.clone() })
         })
         .take(12)
         .collect()

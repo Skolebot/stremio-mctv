@@ -1,5 +1,6 @@
 //! Stremio TV for Android TV: the PC app's sibling, made for a remote.
 
+mod answers;
 mod app;
 mod chapters;
 mod core;
@@ -27,6 +28,7 @@ mod live;
 #[allow(dead_code)]
 mod live_guide;
 mod menu;
+mod online;
 mod peeks;
 #[path = "../../app/src/people_find.rs"]
 #[allow(dead_code)]
@@ -88,7 +90,11 @@ pub fn begin(home: std::path::PathBuf) -> Box<dyn tvkit::App> {
         app::later(Tv::ready);
         updates::begin(app::wants_updates);
         peeks::tidy();
-        let _ = tokio::task::spawn_blocking(pictures::tidy).await;
+        let _ = tokio::task::spawn_blocking(|| {
+            pictures::tidy();
+            env::tidy(answers::folder(), 48 << 20);
+        })
+        .await;
     });
     Box::new(tv)
 }

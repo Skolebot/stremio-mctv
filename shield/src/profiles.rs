@@ -138,6 +138,8 @@ struct Session {
     user: Value,
 }
 
+pub const NO_INTERNET: &str = "Can’t reach Stremio. Check your internet connection.";
+
 /// A request to Stremio that its core doesn't know.
 #[derive(Clone, Serialize)]
 #[serde(transparent)]
@@ -173,7 +175,7 @@ async fn ask<T: for<'de> Deserialize<'de> + Send + 'static>(path: &'static str, 
             "Session does not exist" => "You’ve been signed out. Please sign in again.".to_owned(),
             message => message.to_owned(),
         }),
-        Err(_) => Err("Can’t reach Stremio. Check your internet connection.".to_owned()),
+        Err(_) => Err(NO_INTERNET.to_owned()),
     }
 }
 

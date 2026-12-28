@@ -275,7 +275,7 @@ impl Tv {
         if all_failed && !self.film.answered {
             self.film.answered = true;
             self.film.busy = false;
-            self.say("None of your add-ons has this title");
+            self.say(if crate::online::gone() { "You’re not connected to the internet." } else { "None of your add-ons has this title" });
         }
         if let Some(meta) = meta {
             self.fill_meta(&meta, item.as_ref(), |video| watched.as_ref().is_some_and(|watched| watched.get_video(&video.id)));
@@ -287,6 +287,23 @@ impl Tv {
             }
         }
         self.fill_sources();
+    }
+
+    /// The internet is back: whatever of this page didn't come is asked for again.
+    pub fn film_again(&mut self) {
+        let missing = |tv: &core::Stremio| {
+            let film = &tv.film;
+            film.meta_items.iter().all(|page| matches!(page.content, Some(Loadable::Err(_)))) || film.streams.iter().any(|page| matches!(page.content, Some(Loadable::Err(_))))
+        };
+        if !core::read(missing).unwrap_or(false) {
+            return;
+        }
+        if self.film.preview.is_none() {
+            (self.film.answered, self.film.busy) = (false, true);
+        }
+        self.sources_for.clear();
+        core::forget_film();
+        core::load_film(&self.film.kind, &self.film.id, None);
     }
 
     fn fill_meta(&mut self, meta: &MetaItem, item: Option<&LibraryItem>, seen: impl Fn(&Video) -> bool) {

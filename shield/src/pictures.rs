@@ -277,7 +277,12 @@ async fn fetch(link: &str, size: Size) -> Result<(u32, u32, Vec<u8>), Duration> 
     let bytes = match tokio::fs::read(&file).await {
         Ok(bytes) => bytes,
         Err(_) => {
-            let answer = env::client().get(env::way(link)).send().await.map_err(|error| if error.is_builder() { NEVER } else { LATER })?;
+            let answer = env::client().get(env::way(link)).send().await.map_err(|error| {
+                if error.is_connect() || error.is_timeout() {
+                    crate::online::doubt();
+                }
+                if error.is_builder() { NEVER } else { LATER }
+            })?;
             if !answer.status().is_success() {
                 return Err(if answer.status().is_server_error() { LATER } else { NEVER });
             }
@@ -344,23 +349,12 @@ fn prepare(bytes: &[u8], size: Size) -> Option<(u32, u32, Vec<u8>)> {
     Some((picture.width(), picture.height(), picture.into_raw()))
 }
 
-/// Not more on the disk than this; the oldest go first.
 pub fn tidy() {
-    const MOST: u64 = 250 << 20;
-    let Ok(folder) = std::fs::read_dir(env::home().join("pictures")) else { return };
-    let mut files: Vec<_> = folder
-        .flatten()
-        .filter_map(|file| {
-            let about = file.metadata().ok()?;
-            Some((about.modified().ok()?, about.len(), file.path()))
-        })
-        .collect();
-    files.sort_unstable_by_key(|file| std::cmp::Reverse(file.0));
-    let mut sum = 0;
-    for (_, size, path) in files {
-        sum += size;
-        if sum > MOST {
-            let _ = std::fs::remove_file(path);
-        }
-    }
+    env::tidy(env::home().join("pictures"), 250 << 20);
+}
+
+/// The internet is back: whatever didn't come is asked for at once, not after a while.
+pub fn again() {
+    let soon = tvkit::now() + LATER;
+    ALL.with_borrow_mut(|all| all.retain(|_, is| !matches!(is, Is::Missing(until) if *until <= soon)));
 }

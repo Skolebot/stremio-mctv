@@ -34,6 +34,13 @@ mod pretend {
         std::env::var("TV_LEN").ok().and_then(|len| len.parse().ok()).unwrap_or(1_440_000)
     }
 
+    const NO_NET: &str = r#"{"t":"failed","why":"ERROR_CODE_IO_NETWORK_CONNECTION_FAILED HttpDataSourceException"}"#;
+
+    /// With `TV_NET` a film breaks off when the lab's server is gone, as one does without the internet.
+    fn there() -> bool {
+        std::env::var("TV_NET").is_err() || std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], 7001).into(), Duration::from_millis(200)).is_ok()
+    }
+
     fn tracks(now: &Pretend) {
         if now.len.is_some() {
             let track = |id: &str, lang: &str, label: &str, on: &str| json!({"id": id, "lang": lang, "label": label, "on": id == on});
@@ -69,6 +76,10 @@ mod pretend {
                 "load" => {
                     if order["url"].as_str().is_some_and(|url| url.contains("dead")) {
                         stremio_tv::said(r#"{"t":"failed","why":"pretended"}"#);
+                        return;
+                    }
+                    if !there() {
+                        stremio_tv::said(NO_NET);
                         return;
                     }
                     // (TV_AT: every film begins there, whatever is asked.)
@@ -192,6 +203,10 @@ mod pretend {
                 if now.on && now.live {
                     drop(now);
                     stremio_tv::said(r#"{"t":"pos","ms":0,"len":0,"ready":0}"#);
+                } else if now.on && !there() {
+                    *now = Pretend::default();
+                    drop(now);
+                    stremio_tv::said(NO_NET);
                 } else if now.on {
                     let len = now.len.unwrap_or(len);
                     let ms = now.ms + now.since.map_or(0., |since| passed_since(since).as_secs_f64() * 1000. * now.speed) as u64;
