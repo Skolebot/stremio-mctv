@@ -676,7 +676,7 @@ export component DetailsPage inherits Rectangle {
                             ? (root.resumed
                                 ? @tr("Resume S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num)
                                 : @tr("Play S{}, E{}", root.active-season, root.episodes[root.next-episode()].episode-num))
-                            : root.resumed ? @tr("Resume")
+                            : root.resumed && !root.is-channel ? @tr("Resume")
                             : (root.play-soon || (root.streams.length == 0 && root.stream-loading-count > 0) ? @tr("Loading…") : @tr("PLAYER_PLAY" => "Play"));
                         tail: 38 * u;
                         busy: root.eager || root.play-soon || root.asked;

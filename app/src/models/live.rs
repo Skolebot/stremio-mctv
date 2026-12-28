@@ -22,6 +22,15 @@ use stremio_core::runtime::Runtime;
 
 /// The page's number in the interface.
 pub const PAGE: i32 = 12;
+thread_local! {
+    /// The channel that was opened from here last. Its own page is only on the way: whoever leaves it is here again.
+    static OPENED: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+pub fn opened_here(title: Option<&str>) -> bool {
+    title.is_some_and(|title| OPENED.with_borrow(|opened| opened == title))
+}
+
 /// A programme's data gets old quickly.
 const FRESH: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 const MOST_CARDS: usize = 24;
@@ -394,6 +403,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |id, kind| {
             let id = id.to_string();
+            OPENED.set(id.clone());
             if let Some(ui) = weak.upgrade() {
                 open_details_route(&ui, &runtime, &navigation, &id);
                 // One click is enough: the best source starts as soon as there is one.
@@ -434,6 +444,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |channel, kind, programme| {
             let id = channel.to_string();
+            OPENED.set(id.clone());
             if let Some(ui) = weak.upgrade() {
                 open_details_route(&ui, &runtime, &navigation, &id);
                 ui.set_detail_asked(true);
