@@ -63,11 +63,19 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
     }
     crate::menu::draw(tv, g);
     // The page before goes away over the new one.
-    let left = g.glide("left", 0, 0., if page == Page::Playing { 1.1 } else { 1.7 });
+    let left = g.glide("left", 0, 0., if page == Page::Playing { 1.1 } else { 1.9 });
     if left > 0.01 {
         let near = 1. - left;
         let from = tv.from;
-        g.leaving(left * left, if DEEPER.get() { 1. + 0.10 * near } else { 1. - 0.05 * near }, from);
+        // It goes out of focus, and the new one comes into it: the words of both never stand on each other.
+        let soft = |from: f32, to: f32| {
+            let k = ((left - from) / (to - from)).clamp(0., 1.);
+            k * k * (3. - 2. * k)
+        };
+        if page != Page::Playing {
+            g.soften(soft(0.12, 0.62));
+        }
+        g.leaving(left * left, soft(0.60, 1.), if DEEPER.get() { 1. + 0.10 * near } else { 1. }, from);
     }
     if tv.who_seen() && !(tv.opening && tv.opened.is_none_or(|when| since(when).as_secs_f32() < 1.6)) {
         crate::who::frame(tv, g);

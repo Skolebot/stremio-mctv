@@ -195,6 +195,8 @@ pub struct Gfx {
     /// The picture before this one, and one that was put aside: a page that is left goes away softly.
     last: Option<Target>,
     kept: Option<Target>,
+    /// The same, out of focus.
+    gone: Option<Target>,
     near: [Option<Target>; 2],
     far: [Option<Target>; 3],
     pub size: (u32, u32),
@@ -309,6 +311,7 @@ impl Gfx {
             stage: None,
             last: None,
             kept: None,
+            gone: None,
             near: [None, None],
             far: [None, None, None],
             size: (0, 0),
@@ -419,7 +422,7 @@ impl Gfx {
             self.text.clear();
             self.signs.clear();
             self.stage = Some(self.target(w, h));
-            (self.last, self.kept) = (None, None);
+            (self.last, self.kept, self.gone) = (None, None, None);
             self.near = std::array::from_fn(|_| Some(self.target(w.div_ceil(2), h.div_ceil(2))));
             self.far = std::array::from_fn(|_| Some(self.target(w.div_ceil(8), h.div_ceil(8))));
         } else {
@@ -462,10 +465,13 @@ impl Gfx {
 
     /// What glass from here on sees: everything drawn until now.
     pub fn look(&mut self) {
-        if !self.real_glass {
-            return;
+        if self.real_glass {
+            self.out_of_focus(self.stage.as_ref().expect("begun"));
         }
-        let stage = self.stage.as_ref().expect("begun");
+    }
+
+    /// A little of it into `near`, and a lot into `far`.
+    fn out_of_focus(&self, from: &Target) {
         let [Some(a), Some(b)] = &self.near else { return };
         let [Some(c), Some(d), Some(e)] = &self.far else { return };
         let gl = &self.gl;
@@ -480,26 +486,54 @@ impl Gfx {
             more.push(("film", Is::T(1, film.map_or(&from.tex.id, |film| &film.id))));
             self.draw_whole(&self.blur, &from.tex.id, &more);
         };
-        pass(stage, a, 0.46, 0., film);
+        pass(from, a, 0.46, 0., film);
         pass(a, b, 0., 0.46, None);
         pass(b, c, 0.45, 0.45, None);
         pass(c, d, 1.1, 0., None);
         pass(d, e, 0., 1.1, None);
         unsafe { gl.enable(glow::BLEND) }
-        self.onto(stage);
+        self.onto(self.stage.as_ref().expect("begun"));
+    }
+
+    /// Everything drawn until now goes out of focus: 1 is all of the way, and nought is sharp.
+    pub fn soften(&mut self, strong: f32) {
+        if !self.real_glass || strong < 0.01 {
+            return;
+        }
+        self.look();
+        let (all, part) = (rect(0., 0., W, H), rect(0., 1., 1., -1.));
+        for (from, much) in [(&self.near[1], strong * 2.), (&self.far[2], strong * 2. - 1.)] {
+            if let Some(from) = from.as_ref().filter(|_| much > 0.) {
+                self.picture(&from.tex, all, Look { tint: white(much.min(1.)), part, ..Default::default() });
+            }
+        }
     }
 
     /// Puts the picture before this one aside, for [`Self::leaving`].
     pub fn keep(&mut self) {
         std::mem::swap(&mut self.last, &mut self.kept);
+        if self.real_glass && let Some(kept) = &self.kept {
+            self.out_of_focus(kept);
+            if self.gone.is_none() {
+                self.gone = self.far[2].as_ref().map(|far| self.target(far.tex.w, far.tex.h));
+                self.onto(self.stage.as_ref().expect("begun"));
+            }
+            std::mem::swap(&mut self.far[2], &mut self.gone);
+        }
     }
 
-    /// What was put aside: so much of it, and so large, seen from this point.
-    pub fn leaving(&self, alpha: f32, times: f32, from: (f32, f32)) {
+    /// What was put aside: so much of it, how sharp it still is, and how large, seen from this point.
+    pub fn leaving(&self, alpha: f32, sharp: f32, times: f32, from: (f32, f32)) {
         let Some(kept) = &self.kept else { return };
         let to = rect(from.0 - from.0 * times, from.1 - from.1 * times, W * times, H * times);
         // (It stands on its head, as everything drawn into a target does.)
-        self.picture(&kept.tex, to, Look { tint: white(alpha), part: rect(0., 1., 1., -1.), ..Default::default() });
+        let part = rect(0., 1., 1., -1.);
+        if let Some(gone) = self.gone.as_ref().filter(|_| self.real_glass) {
+            self.picture(&gone.tex, to, Look { tint: white(alpha), part, ..Default::default() });
+            self.picture(&kept.tex, to, Look { tint: white(alpha * sharp), part, ..Default::default() });
+        } else {
+            self.picture(&kept.tex, to, Look { tint: white(alpha), part, ..Default::default() });
+        }
     }
 
     /// Only inside this, until the next one.
