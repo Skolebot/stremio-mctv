@@ -12,7 +12,15 @@ def shot(name):
     except Exception as e: print('no picture', name, e, raw[:80]); return
     size = im.size; im.thumbnail((1280, 720)); b = io.BytesIO(); im.save(b, 'JPEG', quality=80); t = base64.b64encode(b.getvalue()).decode()
     print(f'PIC {name} {size}'); [print('P|' + t[i:i + 3000]) for i in range(0, len(t), 3000)]; print('END', flush=True)
-DEV = []
+DEV = []; ARROWS = dict(up='0067', down='006c', left='0069', right='006a', ok='001c')
+def held(key, seconds):
+    '''A key of the real keyboard, down for so long: Android repeats it by itself.'''
+    dev = None
+    for l in sh('getevent -p').splitlines():
+        if l.startswith('add device'): dev = l.split(': ')[1]
+        elif dev and ARROWS[key] in l.split() and '0110' not in l:
+            c = int(ARROWS[key], 16); return sh(f'sendevent {dev} 1 {c} 1; sendevent {dev} 0 0 0; sleep {seconds}; sendevent {dev} 1 {c} 0; sendevent {dev} 0 0 0')
+    print('no key', key)
 def press(*waits):
     """The Home button from the television's own keyboard: pretended key events never reach the service."""
     def go(dev, code, waits):
@@ -42,6 +50,7 @@ def do(step):
     if what == 'once': return press(.05)
     if what == 'long': return press(1.2)
     if what == 'hold': return sh(f'input keyevent --longpress {KEYS[rest]}')
+    if what == 'held': k, n = rest.split(); return print('held', held(k, n))
     if what == 'text': return sh(f'input text {rest}')
     if what == 'homestart': return print(sh('am start -W -n io.github.skolebot.tvhome/.Home'))
     if what == 'start': return print(sh(f'am start -W -n {APP}/.Tv'))
@@ -49,12 +58,14 @@ def do(step):
 print(sh('getprop ro.build.version.release; wm size; wm density; dumpsys SurfaceFlinger | grep -i "GLES"'))
 [print(a, (lambda r: r.stdout.decode() + r.stderr.decode())(adb('install', '-r', a))) for a in sys.argv[1:]]
 import glob, os
-sh(f'run-as {APP} mkdir -p files/core')
+sh(f'run-as {APP} mkdir -p files/core files/kept')
 for f in glob.glob('home/core/*'):
     r = subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/core/{os.path.basename(f)}'"], stdin=open(f, 'rb'), capture_output=True); print(f, r.returncode, r.stderr.decode()[:200])
 for f in glob.glob('home/*.json'):
     subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/{os.path.basename(f)}'"], stdin=open(f, 'rb'))
-print(sh(f'run-as {APP} ls -la files/core files'))
+for f in glob.glob('home/kept/*.json'):
+    subprocess.run(['adb', 'shell', f"run-as {APP} sh -c 'cat > files/kept/{os.path.basename(f)}'"], stdin=open(f, 'rb'))
+print(sh(f'run-as {APP} ls -la files/core files files/kept'))
 adb('root'); time.sleep(3); adb('wait-for-device'); sh('setenforce 0')
 adb('logcat', '-c')
 for s in STEPS.strip().splitlines():
@@ -62,5 +73,5 @@ for s in STEPS.strip().splitlines():
         print('>', s, flush=True)
         try: do(s.strip())
         except Exception as e: print('!!', e)
-print('=== log'); print(sh('logcat -d -v time -s StremioTV:* TvHome:* AndroidRuntime:E DEBUG:* libc:F ExoPlayerImpl:* MediaCodec:E | tail -150'))
+print('=== log'); print(sh('logcat -d -v time -s StremioTV:* TvHome:* RustStdoutStderr:* AndroidRuntime:E DEBUG:* libc:F ExoPlayerImpl:* MediaCodec:E | tail -260'))
 print('=== frames'); print(sh(f'dumpsys gfxinfo {APP} | head -20; dumpsys meminfo {APP} | grep -E "TOTAL|Graphics|Native Heap" | head -5; top -b -n 1 | head -12'))

@@ -19,14 +19,14 @@ jobs:
           pattern: "test-only"
           merge-multiple: true
           path: app
-          run-id: 52046423560
+          run-id: 52223725474
           github-token: ${{ github.token }}
       - name: Films to play with
         run: |
           curl -sSfL -o rel.apk https://github.com/Skolebot/stremio-mctv/releases/download/shield-v0.3.0/Stremio-TV-Shield.apk
           pip install -q pillow --break-system-packages
           cd lab && (LAB_HOST=10.0.2.2:7001 nohup python3 server.py > server.out 2>&1 &)
-          sleep 2; DUR=170 HALF=40 python3 seed.py ../home films,subs; ls -la ../home/core; cd ..; python3 lab/who.py home
+          sleep 2; DUR=170 HALF=40 python3 seed.py ../home films,subs,tv; ls -la ../home/core; cd ..; python3 lab/who.py home; mkdir -p home/kept; echo '{"lab":{"follows":["davidehrlich"],"at":1000}}' > home/kept/friend-links.json
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
