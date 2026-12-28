@@ -41,6 +41,8 @@ pub struct Peeks {
     out: usize,
     came: HashMap<usize, Came>,
     here: HashMap<usize, Rc<Tex>>,
+    /// Those on which nothing is to be seen.
+    black: HashSet<usize>,
     /// The oldest go first.
     order: VecDeque<usize>,
     /// The one that was shown last, until the next is here.
@@ -152,6 +154,9 @@ impl Peeks {
         let index = list.frames.at(ms as f64 / 1000.);
         self.want(index);
         for (index, (w, h, bytes)) in self.came.drain() {
+            if is_black(&bytes) {
+                self.black.insert(index);
+            }
             self.here.insert(index, Rc::new(g.upload(w, h, &bytes, false)));
             self.order.push_back(index);
             if self.order.len() > MOST
@@ -163,6 +168,20 @@ impl Peeks {
         }
         // (Until it comes one from nearby is better than none.)
         (0..6).flat_map(|off| [index.checked_sub(off), Some(index + off)]).flatten().find_map(|near| self.here.get(&near).cloned())
+    }
+
+    /// What a part of the film looks like: a little into it, as it begins black as often as not, or else further in.
+    pub fn of_part(&mut self, g: &Gfx, from: u64, to: u64) -> Option<Rc<Tex>> {
+        let long = to.saturating_sub(from);
+        let mut found = None;
+        for ms in [from + (long / 2).min(4000), from + long / 3, from + long * 2 / 3] {
+            found = self.at(g, ms).or(found);
+            let index = self.list.as_ref()?.frames.at(ms as f64 / 1000.);
+            if !self.black.contains(&index) {
+                break;
+            }
+        }
+        found
     }
 
     /// The same for somebody who looks for a place: the one before stays until there is another.
@@ -210,6 +229,16 @@ impl Peeks {
             });
         }
     }
+}
+
+/// Nothing to be seen but perhaps a few letters.
+fn is_black(rgba: &[u8]) -> bool {
+    let (mut sum, mut many) = (0u64, 0u64);
+    for pixel in rgba.chunks_exact(4).step_by(7) {
+        sum += u64::from(pixel[0].max(pixel[1]).max(pixel[2]));
+        many += 1;
+    }
+    sum < many * 14
 }
 
 /// What was left when the app was ended in the middle of it.

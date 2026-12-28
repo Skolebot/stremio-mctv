@@ -21,7 +21,7 @@ pub fn gone() -> bool {
 /// Does anybody answer at all? (Any answer will do. These three are asked for other things anyway.)
 pub async fn there() -> bool {
     let ask = |link: &'static str| env::client().head(env::way(link)).timeout(Duration::from_secs(7)).send().boxed();
-    select_ok(["https://api.strem.io/", "https://v3-cinemeta.strem.io/manifest.json", "https://api.github.com/"].map(ask)).await.is_ok()
+    select_ok(["https://api.strem.io/", "https://v3-cinemeta.strem.io/manifest.json", "https://www.stremio.com/"].map(ask)).await.is_ok()
 }
 
 /// Once it's there again. (At once, if it isn't gone.)

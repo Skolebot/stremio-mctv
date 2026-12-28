@@ -2052,9 +2052,8 @@ fn chapters_under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32, col: usize) {
         }
         g.shadow(at.moved(0., 22. * lit), 24. * k, 64., 0.5 * lit.max(0.) * there);
         g.tilted_rect(at, 24. * k, [0.13, 0.13, 0.15, there], tilt);
-        // (A little into it: at its very beginning a film is often black.)
-        let len = play.chapters.get(c + 1).map_or(play.len, |next| next.at).saturating_sub(chapter.at);
-        if let Some(tex) = play.peeks.at(g, chapter.at + (len / 8).clamp(1500, 10_000).min(len / 2)) {
+        let ends = play.chapters.get(c + 1).map_or(play.len, |next| next.at);
+        if let Some(tex) = play.peeks.of_part(g, chapter.at, ends) {
             g.picture(&tex, at, Look { radius: 24. * k, tint: white(there), tilt, shine: lit.max(0.), part: Gfx::cover(&tex, to), ..Default::default() });
         }
         let y = to.y + h + 36. + 10. * lit.clamp(0., 1.);
