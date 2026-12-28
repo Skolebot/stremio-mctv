@@ -573,6 +573,8 @@ impl Tv {
         self.sources_for = id.to_owned();
         self.film.video = id.to_owned();
         self.sources.clear();
+        // (They are only asked for now.)
+        self.loading = 1;
         core::load_film(&self.film.kind, &self.film.id, Some(id));
     }
 

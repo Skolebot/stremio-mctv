@@ -32,6 +32,8 @@ pub struct Set {
     pub trailers: bool,
     /// The next episode's card.
     pub card: bool,
+    /// Not asked for: this box turned out to have no chip for AV1.
+    pub av1_last: bool,
     /// "Are you still watching?"
     pub awake: bool,
     /// The television runs as fast as the film.
@@ -59,6 +61,7 @@ impl Default for Set {
             size: 1.,
             trailers: true,
             card: true,
+            av1_last: false,
             awake: true,
             rate: true,
             voices: false,

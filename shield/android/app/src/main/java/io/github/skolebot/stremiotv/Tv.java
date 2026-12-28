@@ -40,11 +40,13 @@ import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
+import androidx.media3.common.util.Util;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.analytics.AnalyticsListener;
+import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.video.VideoFrameMetadataListener;
 import androidx.media3.extractor.DefaultExtractorsFactory;
@@ -105,6 +107,14 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     /** What was last loaded, for a player made anew. */
     private JSONObject last;
     private boolean live, rate;
+    /** The sound goes past us as it is, to a receiver or the television: it can't be made faster then. */
+    private boolean direct;
+    /** Not the usual speed; and whether this player was made to decode all sound itself. */
+    private boolean fast, decoding;
+    /** The app isn't on the screen. */
+    private boolean away;
+    /** That this source can't be shown was said already. */
+    private boolean refused;
     private final Loud loud = new Loud();
     private volatile long lateUs;
     private boolean scrubbing;
@@ -116,6 +126,8 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     private float fps;
     private boolean paced;
     private String picture = "";
+    /** The decoder of the picture, where it is a program and not a part of the chip. */
+    private String soft = "";
     private VideoFrameMetadataListener timer;
 
     private boolean frames, copying;
@@ -255,7 +267,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
                 one.seekTo(ms);
             }
             case "scrub" -> scrub(one, order.getBoolean("on"));
-            case "speed" -> one.setPlaybackSpeed((float) order.getDouble("to"));
+            case "speed" -> speed(one, (float) order.getDouble("to"));
             case "audio" -> choose(C.TRACK_TYPE_AUDIO, order.getString("id"));
             case "text" -> choose(C.TRACK_TYPE_TEXT, order.getString("id"));
         }
@@ -289,6 +301,14 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         loud.voices = voices;
         loud.night = night;
         if (player != null && was != loud.on()) anew();
+    }
+
+    private void speed(ExoPlayer one, float to) {
+        fast = to != 1;
+        one.setPlaybackSpeed(to);
+        if (one != player) return;
+        // Dolby and DTS that aren't decoded here only know one speed. (Back at that one they may go past us again.)
+        if (fast ? direct : decoding && !loud.on()) anew();
     }
 
     private void listen() {
@@ -349,6 +369,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
             var how = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             how.setAppPackageName(getPackageName());
             id = all.createSession(how);
+            getPreferences(MODE_PRIVATE).edit().putInt("putting", id).apply();
             try (PackageInstaller.Session session = all.openSession(id)) {
                 try (OutputStream to = session.openWrite("app", 0, file.length()); FileInputStream from = new FileInputStream(file)) {
                     byte[] part = new byte[1 << 16];
@@ -371,6 +392,8 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     /** What Android says to that. */
     private boolean putIn(Intent intent) {
         if (!PUT_IN.equals(intent.getAction())) return false;
+        // (Only about what this app itself asked for: anybody can send it such a word.)
+        if (intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -2) != getPreferences(MODE_PRIVATE).getInt("putting", -1)) return true;
         int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent ask = intent.getParcelableExtra(Intent.EXTRA_INTENT);
@@ -402,6 +425,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         last = order;
         slow = 0;
         lateUs = 0;
+        fast = false;
         Notes.read();
         live = order.optBoolean("live");
         rate = order.optBoolean("rate");
@@ -429,11 +453,14 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         DefaultHttpDataSource.Factory web = new DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15000).setReadTimeoutMs(30000)
                 .setUserAgent(agent).setDefaultRequestProperties(headers);
-        ExoPlayer.Builder how = new ExoPlayer.Builder(this, new Renderers(this, () -> lateUs, loud))
+        decoding = loud.on() || fast;
+        ExoPlayer.Builder how = new ExoPlayer.Builder(this, new Renderers(this, () -> lateUs, loud, decoding))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(kept == null ? web : kept.over(web), new DefaultExtractorsFactory()))
                 .setLoadControl(Buffer.control(this))
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+                // (Headphones that are gone: not on loudspeakers then.)
+                .setHandleAudioBecomingNoisy(true);
         if (rate) how.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF);
         player = how.build();
         if (chosen != null) {
@@ -456,9 +483,10 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         // A channel begins where it is now.
         if (at == C.TIME_UNSET) player.setMediaItem(item);
         else player.setMediaItem(item, at);
-        player.setPlayWhenReady(play);
+        // (Asked for while somebody was here, and now nobody is: it waits.)
+        player.setPlayWhenReady(play && !away);
         player.prepare();
-        session.active(true);
+        session.active(!away);
         changed();
         here.removeCallbacks(tell);
         here.post(tell);
@@ -490,6 +518,9 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         fps = 0;
         paced = false;
         picture = "";
+        direct = false;
+        refused = false;
+        soft = "";
         if (notes != null) {
             notes.close();
             notes = null;
@@ -628,10 +659,25 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         if (MimeTypes.VIDEO_DOLBY_VISION.equals(shape.sampleMimeType)) hdr = "Dolby Vision";
         else if (colour != null && colour.colorTransfer == C.COLOR_TRANSFER_HLG) hdr = "HLG";
         else if (colour != null && colour.colorTransfer == C.COLOR_TRANSFER_ST2084 && colour.colorSpace == C.COLOR_SPACE_BT2020) hdr = "HDR10";
-        String now = shape.width + " " + shape.height + " " + hdr + " " + fps;
+        // (AV1 is the one that boxes without a chip for it still try, a few pictures a second.)
+        boolean jerky = !soft.isEmpty() && MimeTypes.VIDEO_AV1.equals(shape.sampleMimeType) && shape.height >= 1000;
+        String now = shape.width + " " + shape.height + " " + hdr + " " + fps + jerky;
         if (now.equals(picture)) return;
         picture = now;
-        say("picture", "w", shape.width, "h", shape.height, "hdr", hdr, "rate", fps);
+        say("picture", "w", shape.width, "h", shape.height, "hdr", hdr, "rate", fps, "soft", jerky);
+    }
+
+    @Override
+    public void onVideoDecoderInitialized(AnalyticsListener.EventTime when, String decoder, long at, long took) {
+        String name = decoder.toLowerCase(java.util.Locale.ROOT);
+        soft = name.startsWith("c2.android.") || name.startsWith("omx.google.") ? decoder : "";
+        picture();
+    }
+
+    @Override
+    public void onAudioTrackInitialized(AnalyticsListener.EventTime when, AudioSink.AudioTrackConfig how) {
+        direct = !Util.isEncodingLinearPcm(how.encoding);
+        say("sound", "direct", direct);
     }
 
     private void pace(float fps) {
@@ -818,6 +864,12 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
             }
         }
         say("tracks", "audio", audio, "text", text);
+        // Nothing here can show this picture: the player would go on with the sound alone.
+        if (!refused && player != null && tracks.containsType(C.TRACK_TYPE_VIDEO) && !tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            refused = true;
+            player.setPlayWhenReady(false);
+            say("failed", "why", "nothing decodes this picture");
+        }
     }
 
     // ---------------------------------------------------------------- small copies for the glass
@@ -850,6 +902,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     @Override
     protected void onStart() {
         super.onStart();
+        away = false;
         if (player == null) return;
         session.active(true);
         // (A television switched off and on again has forgotten the pace.)
@@ -859,6 +912,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     @Override
     protected void onStop() {
         super.onStop();
+        away = true;
         // Nothing plays unseen, and nothing outside can start it.
         session.active(false);
         if (trailer != null && trailer.sound) trailer.player.pause();

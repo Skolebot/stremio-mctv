@@ -105,12 +105,14 @@ impl Tv {
         let mut order: Vec<(bool, usize)> = ranked.iter().map(|one| (one.filtered, one.input.original_index)).collect();
         // The same kind as the episode before, then the good ones.
         let group = self.last_group.clone();
+        // (This box was found to be too slow for it.)
+        let av1_last = self.set.av1_last;
         order.sort_by_key(|(filtered, place)| {
             let source = &found[*place];
             let same = group.as_ref().is_some_and(|(base, group)| {
                 source.request.base.as_str() == base && source.stream.behavior_hints.binge_group.as_ref() == Some(group)
             });
-            (!(same && source.good), !source.good, *filtered)
+            (!(same && source.good), !source.good, av1_last && source.is_av1(), *filtered)
         });
         let on = self.sources.get(self.source).map(|source| source.url.clone());
         let mut found: Vec<Option<Src>> = found.into_iter().map(Some).collect();
@@ -231,6 +233,10 @@ fn words_of(stream: &Stream) -> String {
 }
 
 impl Src {
+    pub fn is_av1(&self) -> bool {
+        self.badges.badges.iter().any(|badge| badge == "AV1")
+    }
+
     /// What is written small under it.
     pub fn facts(&self) -> String {
         if self.badges.plain {

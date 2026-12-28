@@ -34,7 +34,8 @@ impl Size {
             Self::Poster => (280, 420),
             Self::Wide => (480, 270),
             Self::Logo => (760, 260),
-            Self::Full => (1280, 720),
+            // (The television makes 4K of what is drawn here: more would only cost.)
+            Self::Full => (1920, 1080),
             Self::Mark => (300, 150),
             Self::Face => (160, 160),
             Self::Portrait => (220, 220),
@@ -47,13 +48,17 @@ enum Is {
     Asked,
     /// And when, in pictures of the screen.
     Came(u32, u32, Vec<u8>, u64),
+    /// A large one on its way to the graphics chip: how many rows are there, and when the last of them went.
+    Coming(Rc<Tex>, Vec<u8>, u32, u64),
     Here(Rc<Tex>, u64),
     /// Until then it isn't asked for again.
     Missing(Instant),
 }
 
 /// So much of the graphics chip's memory: about 60 cards and a few backgrounds.
-const MOST: u64 = 96 << 20;
+const MOST: u64 = 112 << 20;
+/// So many rows of a large one with each picture of the screen.
+const ROWS: u32 = 216;
 
 thread_local! {
     static ALL: RefCell<HashMap<(String, Size), Is>> = RefCell::default();
@@ -95,6 +100,23 @@ pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
                 return None;
             }
             Some(Is::Asked | Is::Missing(_)) => return None,
+            Some(Is::Coming(tex, bytes, done, since)) => {
+                g.moving = true;
+                if *since == now {
+                    return None;
+                }
+                let (row, from) = (tex.w as usize * 4, *done);
+                let to = (from + ROWS).min(tex.h);
+                g.rows(tex, from, &bytes[from as usize * row..to as usize * row], to == tex.h);
+                (*done, *since) = (to, now);
+                if to < tex.h {
+                    return None;
+                }
+                let tex = tex.clone();
+                g.put("picture", which, 0.);
+                all.insert(key, Is::Here(tex.clone(), now));
+                return Some((tex, 0.));
+            }
             Some(Is::Came(..)) => {}
             None => {
                 ask(key.clone());
@@ -111,7 +133,8 @@ pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
             return None;
         }
         let Some(Is::Came(w, h, bytes, _)) = all.remove(&key) else { return None };
-        let tex = Rc::new(g.upload(w, h, &bytes, true));
+        let large = size == Size::Full;
+        let tex = Rc::new(if large { g.room_for(w, h) } else { g.upload(w, h, &bytes, true) });
         let sum = CLOCK.with_borrow_mut(|clock| {
             clock.1 += size_of(&tex);
             clock.1
@@ -135,8 +158,12 @@ pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
                 }
             }
         }
-        g.put("picture", which, 0.);
         g.moving = true;
+        if large {
+            all.insert(key, Is::Coming(tex, bytes, 0, now));
+            return None;
+        }
+        g.put("picture", which, 0.);
         all.insert(key, Is::Here(tex.clone(), now));
         Some((tex, 0.))
     })
@@ -176,7 +203,13 @@ fn ask(key: (String, Size)) {
         static ROOM: OnceLock<Arc<Semaphore>> = OnceLock::new();
         let room = ROOM.get_or_init(|| Arc::new(Semaphore::new(6))).clone();
         let _place = room.acquire_owned().await;
-        let mut came = fetch(&key.0, key.1).await;
+        let mut came = match sharper(&key.0, key.1) {
+            Some(link) => fetch(&link, key.1).await,
+            None => Err(NEVER),
+        };
+        if came.is_err() {
+            came = fetch(&key.0, key.1).await;
+        }
         // (A card has its colours behind it.)
         let tones = came.as_mut().ok().filter(|_| key.1 == Size::Card).map(|(w, h, bytes)| {
             let colours = bytes.split_off((*w * *h * 4) as usize);
@@ -212,6 +245,11 @@ fn ask(key: (String, Size)) {
             });
         });
     });
+}
+
+/// Stremio's own pictures are there in full size as well.
+fn sharper(link: &str, size: Size) -> Option<String> {
+    (size == Size::Full && link.starts_with("https://images.metahub.space/background/medium/")).then(|| link.replace("/medium/", "/large/"))
 }
 
 const LATER: Duration = Duration::from_secs(45);
@@ -286,6 +324,7 @@ fn prepare(bytes: &[u8], size: Size) -> Option<(u32, u32, Vec<u8>)> {
             }
             image::DynamicImage::from(image::imageops::crop_imm(&whole, l, t, r - l, b - t).to_image()).resize(w, h, Triangle)
         }
+        _ if (picture.width(), picture.height()) == (w, h) => picture,
         _ => picture.resize_to_fill(w, h, Triangle),
     }
     .into_rgba8();

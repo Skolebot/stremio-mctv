@@ -71,8 +71,18 @@ pub enum Said {
     State { playing: bool, waiting: bool },
     Pos { ms: u64, len: u64, ready: u64 },
     Tracks { audio: Vec<Track>, text: Vec<Track> },
-    /// What the picture is: how large, "HDR10", "HLG", "Dolby Vision" or nothing, and how many a second.
-    Picture { w: u32, h: u32, hdr: String, rate: f32 },
+    /// What the picture is: how large, "HDR10", "HLG", "Dolby Vision" or nothing, and how many a second. `soft`: this
+    /// box has no chip for it, and a program is too slow.
+    Picture {
+        w: u32,
+        h: u32,
+        hdr: String,
+        rate: f32,
+        #[serde(default)]
+        soft: bool,
+    },
+    /// Whether the sound goes to the receiver as it is. It knows only one speed then.
+    Sound { direct: bool },
     Ended,
     Failed { why: String },
     /// A trailer's first picture is there; or it's over, or didn't come.

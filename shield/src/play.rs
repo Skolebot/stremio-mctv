@@ -162,6 +162,8 @@ pub struct Play {
     offered: Option<((Skips, u64), Instant)>,
     /// What the player was told last about the pictures for the glass.
     frames: (bool, bool),
+    /// The sound goes to the receiver as it is: held down, it can't go faster at once.
+    direct: bool,
     /// A slow source was given up already.
     raced: bool,
     /// It begins before the place where it was left.
@@ -216,6 +218,7 @@ impl Default for Play {
             passed: HashSet::new(),
             offered: None,
             frames: (false, false),
+            direct: false,
             raced: false,
             back: false,
         }
@@ -652,7 +655,12 @@ impl Tv {
                 self.words_by_themselves();
                 self.refresh_menu();
             }
-            Said::Picture { w, h, hdr, .. } => {
+            Said::Sound { direct } => self.play.direct = direct,
+            Said::Picture { w, h, hdr, soft, .. } => {
+                if soft {
+                    self.no_av1();
+                    return;
+                }
                 let size = match (w, h) {
                     (3200.., _) | (_, 1800..) => "4K",
                     (1800.., _) | (_, 1000..) => "1080p",
@@ -704,6 +712,21 @@ impl Tv {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// AV1, and no chip for it: another source if there is one, and from now on those come last.
+    fn no_av1(&mut self) {
+        if !self.set.av1_last {
+            self.set.av1_last = true;
+            self.set.keep();
+        }
+        let other = self.sources.iter().position(|source| source.good && !source.is_av1() && !self.tried.contains(&source.url));
+        if let Some(place) = other {
+            tracing::info!("this box is too slow for AV1: another source");
+            self.film.at = if self.play.len > 0 { self.play.clock() } else { self.film.at };
+            self.say("Switched to a source that plays smoothly here");
+            self.start(place);
         }
     }
 
@@ -921,7 +944,7 @@ impl Tv {
     /// Held: faster, as long as it's held.
     pub fn play_held(&mut self) -> bool {
         let play = &self.play;
-        if play.live || play.paused || play.asking.is_some() || (play.shown && play.at != At::Line) || (!play.shown && (play.offered.is_some() || play.card.is_some())) {
+        if play.live || play.direct || play.paused || play.asking.is_some() || (play.shown && play.at != At::Line) || (!play.shown && (play.offered.is_some() || play.card.is_some())) {
             return false;
         }
         self.show_buttons(false);
@@ -1653,7 +1676,9 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
     if play.len > 0 {
         g.text(&format!("Ends at {}", ends_at(play.len.saturating_sub(play.clock()), play.speed)), W - SIDE, 116. - 20. * (1. - out), font(23., 600).right().color(white(0.66 * out)));
     }
-    let quiet = 1. - 0.4 * clear_panel;
+    // (While one looks for a place there is only the line, and the picture of that place.)
+    let looks = g.glide("signs away", 0, if play.to.is_some() && play.peeks.there() { 1. } else { 0. }, 4.);
+    let quiet = (1. - 0.4 * clear_panel) * (1. - looks);
     // What it is.
     let mut facts = if play.live { tv.live_title() } else { play.line.clone() };
     if !play.live && facts.is_empty() {
@@ -1670,8 +1695,8 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
     }
     g.text(&film.name, SIDE, y(824.), font(54., 700).within(1200., 1).color(white(out * quiet)));
     g.look();
-    // The signs, over the end of the line. (They make room for the picture of a place that is looked for.)
-    let signs_there = out * (1. - g.glide("signs away", 0, if play.to.is_some() && play.peeks.there() { 1. } else { 0. }, 4.));
+    // The signs, over the end of the line.
+    let signs_there = out * (1. - looks);
     for (i, (_, sign)) in signs.iter().enumerate() {
         let to = rect(W - SIDE - (signs.len() - i) as f32 * 92. + 16., y(786.), 76., 76.);
         let on = play.at == At::Sign(i) && tv.menu.is_none() && !tv.out;

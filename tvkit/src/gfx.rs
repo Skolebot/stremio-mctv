@@ -338,6 +338,24 @@ impl Gfx {
         upload(&self.gl, w, h, rgba, small_ones)
     }
 
+    /// A large picture comes in parts, a few rows with each picture of the screen: all at once would be seen as a jerk.
+    pub fn room_for(&self, w: u32, h: u32) -> Tex {
+        Tex { gl: self.gl.clone(), id: self.empty(w, h, true), w, h }
+    }
+
+    /// So many rows of it, from this one on. `last`: it is whole now.
+    pub fn rows(&self, tex: &Tex, from: u32, rgba: &[u8], last: bool) {
+        let many = rgba.len() as i32 / (tex.w as i32 * 4);
+        unsafe {
+            self.gl.active_texture(glow::TEXTURE0);
+            self.gl.bind_texture(glow::TEXTURE_2D, Some(tex.id));
+            self.gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, from as i32, tex.w as i32, many, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(rgba)));
+            if last {
+                self.gl.generate_mipmap(glow::TEXTURE_2D);
+            }
+        }
+    }
+
     /// New contents for a picture of the same size.
     pub fn refill(&self, tex: &Tex, rgba: &[u8]) {
         unsafe {

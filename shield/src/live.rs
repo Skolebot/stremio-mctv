@@ -906,8 +906,8 @@ fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: f32) {
     let whole: f32 = widths.iter().sum::<f32>() + gap * (widths.len() - 1) as f32;
     let at = live.chip.min(chips.len() - 1);
     let to_here: f32 = widths[..at].iter().map(|w| w + gap).sum();
-    let room = W - 2. * SIDE - 160.;
-    let from = ((W - whole) / 2.).max(SIDE + 214.);
+    let room = W - 2. * SIDE - 190.;
+    let from = ((W - whole) / 2.).max(SIDE + 246.);
     let mut x = from - g.glide("live chips", 0, (to_here - 800.).clamp(0., (whole - room).max(0.)), 2.4);
     let on = live.spot == Spot::Chips && tv.side.is_none();
     g.look();

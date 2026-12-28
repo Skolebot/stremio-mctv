@@ -1,6 +1,7 @@
 package io.github.skolebot.stremiotv;
 
 import android.content.Context;
+import android.os.Handler;
 import android.os.Looper;
 
 import androidx.media3.common.util.UnstableApi;
@@ -10,7 +11,10 @@ import androidx.media3.exoplayer.ForwardingRenderer;
 import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.text.TextOutput;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
 
 import java.util.ArrayList;
 import java.util.function.LongSupplier;
@@ -20,16 +24,25 @@ import java.util.function.LongSupplier;
 final class Renderers extends DefaultRenderersFactory {
     private final LongSupplier lateUs;
     private final Loud loud;
-    /** The sound is changed, so it has to be decoded here. */
+    /** The sound is changed, or goes faster, so it has to be decoded here. */
     private final boolean decoded;
 
-    Renderers(Context context, LongSupplier lateUs, Loud loud) {
+    Renderers(Context context, LongSupplier lateUs, Loud loud, boolean decoded) {
         super(context);
         this.lateUs = lateUs;
         this.loud = loud;
-        decoded = loud.on();
+        this.decoded = decoded;
         setExtensionRendererMode(EXTENSION_RENDERER_MODE_ON);
         setEnableDecoderFallback(true);
+    }
+
+    @Override
+    protected void buildVideoRenderers(Context context, int mode, MediaCodecSelector selector, boolean fallback, Handler handler,
+            VideoRendererEventListener listener, long joining, ArrayList<Renderer> out) {
+        // (As in the usual ones; those that come with extensions aren't in this app.)
+        out.add(new Picture(context, new MediaCodecVideoRenderer.Builder(context).setCodecAdapterFactory(getCodecAdapterFactory())
+                .setMediaCodecSelector(selector).setAllowedJoiningTimeMs(joining).setEnableDecoderFallback(fallback)
+                .setEventHandler(handler).setEventListener(listener).setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)));
     }
 
     @Override
