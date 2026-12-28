@@ -11,7 +11,7 @@ use std::{
 use stremio_core::types::addon::Descriptor;
 
 pub const MOST_CHANNELS: usize = 600;
-const MOST_CHIPS: usize = 14;
+const MOST_CHIPS: usize = 40;
 /// How much of the guide is one day's.
 pub const HOURS: i64 = 24;
 const SPORT: [&str; 27] = [
@@ -349,6 +349,22 @@ pub fn genres_of(channels: &[Channel]) -> Vec<String> {
     all.into_iter().map(|(genre, _)| genre.clone()).collect()
 }
 
+/// The groups that the channels themselves are in, as their list has them: somebody may have sorted it with care. (Not
+/// what their programmes are about.) None if most are in no group.
+pub fn groups_of(channels: &[Channel]) -> Vec<String> {
+    let mut groups: Vec<String> = Vec::new();
+    let mut grouped = 0;
+    for channel in channels {
+        grouped += usize::from(!channel.genres.is_empty());
+        for genre in &channel.genres {
+            if !groups.contains(genre) {
+                groups.push(genre.clone());
+            }
+        }
+    }
+    if grouped * 2 < channels.len() { Vec::new() } else { groups }
+}
+
 /// Lines and boxes that lists draw with.
 fn is_sign(c: char) -> bool {
     matches!(c, '\u{2190}'..='\u{2bff}' | '\u{1f300}'..='\u{1faff}' | '\u{fe0f}')
@@ -671,7 +687,10 @@ pub fn shelves(channels: &[Channel], favourite: impl Fn(&str) -> bool) -> Vec<Sh
     let others = out.len();
     let mut rest;
     if channels.iter().all(|channel| channel.country.is_empty()) {
-        let mut genres = genres_of(channels);
+        let mut genres = groups_of(channels);
+        if genres.is_empty() {
+            genres = genres_of(channels);
+        }
         genres.sort_by_key(|genre| !is_sport([genre]));
         for genre in &genres {
             out.push(shelf(genre, those(&|channel| of_genre(channel, genre))));
@@ -825,5 +844,12 @@ mod tests {
         with[0].genres = vec!["News".into()];
         with[1].genres = vec!["Sports".into()];
         assert_eq!(shelves(&with, |_| false).iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), [SPORTS, "News", MORE]);
+        // The list's own order, not which has the most.
+        let mut sorted = plain_list(&["DR1", "Film A", "Film B", "Sporten", "Jul"]);
+        for (channel, group) in sorted.iter_mut().zip(["Dansk TV", "Film", "Film", "Sport", "Jul"]) {
+            channel.genres = vec![group.into()];
+        }
+        assert_eq!(groups_of(&sorted), ["Dansk TV", "Film", "Sport", "Jul"]);
+        assert_eq!(shelves(&sorted, |_| false).iter().map(|row| row.title.as_str()).collect::<Vec<_>>(), ["Sport", "Dansk TV", "Film", "Jul"]);
     }
 }

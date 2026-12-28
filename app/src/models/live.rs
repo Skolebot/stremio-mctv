@@ -3,7 +3,7 @@
 //! gives channels with programmes, one that doesn't gives only channels.
 
 use crate::live_guide::{
-    ALL_CHANNELS, Channel, FAVORITES, HOURS, MORE, SPORTS, Shelf, Show, Source, ask, chips, clock, day_name, is_sport, of_genre, remaining, shelves,
+    ALL_CHANNELS, Channel, FAVORITES, HOURS, MORE, SPORTS, Shelf, Show, Source, ask, chips, clock, day_name, groups_of, is_sport, of_genre, remaining, shelves,
     sources, tidy, wanted_genre, window,
 };
 use crate::models::details::{load_meta_details_for_video, open_details_route};
@@ -48,6 +48,8 @@ struct State {
     /// Days from today.
     day: i64,
     channels: Vec<Channel>,
+    /// The groups as the whole list has them. (An add-on tells them by the alphabet.)
+    order: Vec<String>,
     loaded: Option<Instant>,
     loading: bool,
     failed: bool,
@@ -87,6 +89,9 @@ fn load(weak: &slint::Weak<MainWindow>, quietly: bool) {
                 Ok(channels) => {
                     tracing::info!(channels = channels.len(), guide = source.guide, "live channels");
                     state.channels = tidy(channels);
+                    if genre.is_empty() {
+                        state.order = groups_of(&state.channels);
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(%error, "the channels didn't come");
@@ -172,6 +177,9 @@ fn show(ui: &MainWindow) {
 
     let here = source.is_none_or(|source| source.genres.is_empty());
     let mut chips = chips(source, &state.channels);
+    if !here && !state.order.is_empty() {
+        chips.sort_by_key(|chip| (!is_sport([chip]), state.order.iter().position(|group| group == chip).unwrap_or(usize::MAX)));
+    }
     let loved = state.channels.iter().filter(|channel| crate::live_kept::is_favorite(&channel.id)).count();
     if loved > 0 {
         chips.insert(0, FAVORITES.to_owned());

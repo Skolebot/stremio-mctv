@@ -431,7 +431,9 @@ export component DetailsPage inherits Rectangle {
     private property <bool> airs: root.is-channel && OnAir.id == root.title-id;
     private property <bool> on-air: root.airs && OnAir.title != "";
     private property <bool> airs-later: root.airs && OnAir.coming.length > 0;
-    private property <bool> pictured: root.background-image.width >= (root.is-channel ? 600 : 1);
+    private property <bool> pictured: root.background-image.width >= (root.is-channel ? 600 : 1) && (!root.is-channel || root.background-image.width * 10 >= root.background-image.height * 13);
+    // A cover, which would be cut in half: it stands by itself.
+    private property <bool> covered-by-art: root.on-air && !root.loading && !root.pictured && root.background-image.width >= 200 && root.background-image.width * 10 < root.background-image.height * 13;
     private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : root.airs-later ? 230 * u : 0px) + root.peek;
     in property <string> title-id;
     changed title-id => { root.leave-trailer(); root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; root.reading = -1; }
@@ -603,6 +605,18 @@ export component DetailsPage inherits Rectangle {
         transform-scale: self.ready ? 1 : 1.04;
         animate opacity { duration: 420ms; easing: ease-out; }
         animate transform-scale { duration: 900ms; easing: Motion.glide; }
+    }
+    if (root.covered-by-art) : Rectangle {
+        height: clamp(root.height - root.shelf - 300 * u, 160 * u, 420 * u);
+        width: self.height * root.background-image.width / max(1, root.background-image.height);
+        x: parent.width - self.width - root.edge - 20 * u;
+        y: 84 * u - root.down;
+        border-radius: 16 * u;
+        background: black;
+        drop-shadow-blur: 40 * u;
+        drop-shadow-offset-y: 14 * u;
+        drop-shadow-color: #00000080;
+        Rectangle { border-radius: 16 * u; clip: true; Image { width: 100%; height: 100%; source: root.background-image; image-fit: cover; } }
     }
     // Left alone at the top of the page for a moment, its trailer plays there.
     in property <bool> covered;

@@ -115,7 +115,7 @@ fn plain(title: &str) -> String {
 fn searchable(show: &Show) -> Option<String> {
     let about = |words: &[&str]| show.genres.iter().any(|genre| words.iter().any(|word| genre.to_lowercase().contains(word)));
     let title = plain(&show.title);
-    (show.picture.is_empty() && !is_sport(&show.genres) && !about(&["news", "nyheder", "weather", "vejr"]) && title.chars().count() > 3).then_some(title)
+    ((show.picture.is_empty() || squarish(&show.picture)) && !is_sport(&show.genres) && !about(&["news", "nyheder", "weather", "vejr"]) && title.chars().count() > 3).then_some(title)
 }
 
 /// The number of the one that is called exactly so. The first is the best known.
@@ -135,8 +135,15 @@ async fn look_up(title: &str, minutes: i64) -> Result<String, reqwest::Error> {
     Ok(String::new())
 }
 
+/// Whether the address asks for a picture that is about as high as wide: a cover, no picture for a whole window.
+fn squarish(link: &str) -> bool {
+    let size = |name: &str| link.split_once('?')?.1.split('&').find_map(|part| part.strip_prefix(name)?.strip_prefix('=')?.parse::<f32>().ok());
+    matches!((size("w"), size("h")), (Some(w), Some(h)) if w < h * 1.3)
+}
+
 fn picture_of(show: &Show) -> String {
-    if show.picture.is_empty() { searchable(show).and_then(|title| found().get(&title).cloned()).unwrap_or_default() } else { show.picture.clone() }
+    let wide = searchable(show).and_then(|title| found().get(&title).cloned()).filter(|picture| !picture.is_empty());
+    wide.unwrap_or_else(|| show.picture.clone())
 }
 
 /// Pictures for those that came without one, one after the other.
@@ -319,6 +326,13 @@ mod tests {
         for (title, genre, picture) in [("Hammerslag", "", "http://a"), ("Danmark – Norge", "Fodbold", ""), ("TV Avisen", "Nyheder", ""), ("24", "Drama", "")] {
             assert_eq!(searchable(&show(title, genre, picture)), None, "{title}");
         }
+    }
+
+    #[test]
+    fn covers_are_no_backdrops() {
+        assert!(squarish("https://images.example/tile.jpg?fill=blur&fit=fill&fm=jpg&h=900&q=75&w=900"));
+        assert!(!squarish("https://images.example/wide.jpg?w=1600&h=900") && !squarish("https://images.example/900x900.jpg"));
+        assert!(searchable(&show("Hell's Kitchen", "Series", "http://a/t.jpg?h=900&w=900")).is_some());
     }
 
     #[test]
