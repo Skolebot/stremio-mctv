@@ -30,7 +30,6 @@ static CURRENT_MEDIA_ID: OnceLock<Mutex<String>> = OnceLock::new();
 pub struct MediaRatings {
     pub rotten_tomatoes: Option<String>,
     pub metacritic: Option<String>,
-    pub letterboxd: Option<String>,
     pub anilist: Option<String>,
     pub kitsu: Option<String>,
 }
@@ -54,7 +53,6 @@ pub fn leave(ui: &MainWindow, media_id: &str) {
         clear_current_media();
         ui.set_detail_rt_rating("".into());
         ui.set_detail_metacritic_rating("".into());
-        ui.set_detail_letterboxd_rating("".into());
         ui.set_detail_anilist_rating("".into());
         ui.set_detail_kitsu_rating("".into());
     }
@@ -79,7 +77,6 @@ pub fn fetch_and_project(
         if let Some(ui) = weak_init.upgrade() {
             ui.set_detail_rt_rating("".into());
             ui.set_detail_metacritic_rating("".into());
-            ui.set_detail_letterboxd_rating("".into());
             ui.set_detail_anilist_rating("".into());
             ui.set_detail_kitsu_rating("".into());
         }
@@ -98,7 +95,7 @@ pub fn fetch_and_project(
 
         let mut ratings = MediaRatings::default();
 
-        let (ani_res, kit_res, rt_res, mc_res, lb_res) = tokio::join!(
+        let (ani_res, kit_res, rt_res, mc_res) = tokio::join!(
             async {
                 if is_anime {
                     fetch_anilist_rating(&title).await
@@ -114,20 +111,12 @@ pub fn fetch_and_project(
                 }
             },
             fetch_rotten_tomatoes_rating(&title, year.as_deref(), is_series),
-            fetch_metacritic_rating(&title, is_series),
-            async {
-                if !is_series {
-                    fetch_letterboxd_rating(&title).await
-                } else {
-                    None
-                }
-            }
+            fetch_metacritic_rating(&title, is_series)
         );
         ratings.anilist = ani_res;
         ratings.kitsu = kit_res;
         ratings.rotten_tomatoes = rt_res;
         ratings.metacritic = mc_res;
-        ratings.letterboxd = lb_res;
 
         let ratings_arc = Arc::new(ratings);
         RATINGS_CACHE.insert(cache_key, ratings_arc.clone()).await;
@@ -149,7 +138,6 @@ fn project_if_current(ui_weak: &slint::Weak<MainWindow>, target_id: &str, rating
     let weak = ui_weak.clone();
     let rt = ratings.rotten_tomatoes.clone().unwrap_or_default();
     let mc = ratings.metacritic.clone().unwrap_or_default();
-    let lb = ratings.letterboxd.clone().unwrap_or_default();
     let ani = ratings.anilist.clone().unwrap_or_default();
     let kit = ratings.kitsu.clone().unwrap_or_default();
 
@@ -157,7 +145,6 @@ fn project_if_current(ui_weak: &slint::Weak<MainWindow>, target_id: &str, rating
         if let Some(ui) = weak.upgrade() {
             ui.set_detail_rt_rating(rt.into());
             ui.set_detail_metacritic_rating(mc.into());
-            ui.set_detail_letterboxd_rating(lb.into());
             ui.set_detail_anilist_rating(ani.into());
             ui.set_detail_kitsu_rating(kit.into());
         }
@@ -359,29 +346,6 @@ async fn fetch_metacritic_rating(title: &str, is_tv: bool) -> Option<String> {
                 }
             }
         }
-    }
-
-    None
-}
-
-// -----------------------------------------------------------------------------
-// Letterboxd
-// -----------------------------------------------------------------------------
-async fn fetch_letterboxd_rating(title: &str) -> Option<String> {
-    let slug = sanitize_for_slug(title);
-    let url = format!("https://letterboxd.com/film/{slug}/");
-
-    let resp = HTTP_CLIENT.get(&url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-
-    let html = resp.text().await.ok()?;
-    if let Some(val) = parse_json_ld_rating(&html) {
-        if let Ok(float_val) = val.parse::<f64>() {
-            return Some(format!("{:.1}", float_val));
-        }
-        return Some(val);
     }
 
     None
