@@ -79,8 +79,13 @@ pub async fn find(query: &str) -> Vec<Person> {
             .build()
             .unwrap_or_default()
     });
-    let Ok(url) = url::Url::parse_with_params("https://en.wikipedia.org/w/rest.php/v1/search/title", [("q", query), ("limit", "8")])
-    else {
+    let mut site = std::borrow::Cow::Borrowed("https://en.wikipedia.org");
+    // (For trying the app out on a computer: invented people instead of the real ones.)
+    #[cfg(debug_assertions)]
+    if let Ok(lab) = std::env::var("FRIENDS_LAB") {
+        site = format!("{lab}/wiki").into();
+    }
+    let Ok(url) = url::Url::parse_with_params(&format!("{site}/w/rest.php/v1/search/title"), [("q", query), ("limit", "8")]) else {
         return Vec::new();
     };
     let asked = async { CLIENT.get(url).send().await?.error_for_status()?.json::<Answer>().await };

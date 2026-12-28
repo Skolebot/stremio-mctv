@@ -1837,8 +1837,8 @@ export component PlayerPage inherits Rectangle {
             }
         }
         MenuLine { u: Tv.p; }
-        MenuRow { u: Tv.p; label: @tr("Louder Voices"); checked: root.louder-voices; clicked => { root.change-sound(!root.louder-voices, root.night-sound); } }
-        MenuRow { u: Tv.p; label: @tr("Night Mode"); checked: root.night-sound; clicked => { root.change-sound(root.louder-voices, !root.night-sound); } }
+        MenuRow { u: Tv.p; label: @tr("Enhance Dialogue"); checked: root.louder-voices; clicked => { root.change-sound(!root.louder-voices, root.night-sound); } }
+        MenuRow { u: Tv.p; label: @tr("Reduce Loud Sounds"); checked: root.night-sound; clicked => { root.change-sound(root.louder-voices, !root.night-sound); } }
         MenuLine { u: Tv.p; }
         StepRow { label: @tr("DELAY" => "Delay"); unit: " s"; value: audio-delay-seconds; step: 0.25; minimum: -10; maximum: 10; normal: 0; changed(value) => { audio-delay-seconds = value; change-audio-delay(value); } }
     }
