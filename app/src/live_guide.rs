@@ -69,7 +69,7 @@ pub struct Show {
     pub to: DateTime<Utc>,
 }
 
-fn is_live(kind: &str) -> bool {
+pub fn is_live(kind: &str) -> bool {
     let kind = kind.to_lowercase();
     kind == "tv" || ["live", "sport", "event", "iptv"].iter().any(|word| kind.contains(word))
 }

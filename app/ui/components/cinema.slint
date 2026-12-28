@@ -828,6 +828,18 @@ export component Stars inherits HorizontalLayout {
     Text { text: root.stars; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 700; vertical-alignment: center; }
 }
 
+// What is on now, or when it comes.
+export component Badge inherits Rectangle {
+    in property <length> u;
+    in property <bool> live;
+    in property <string> text;
+    width: words.preferred-width + 14 * u;
+    height: 20 * u;
+    border-radius: 6 * u;
+    background: root.live ? #ff3b30 : #000000a6;
+    words := Text { text: root.live ? @tr("LIVE") : root.text; color: white; font-family: Tv.text-font; font-size: 10.5 * u; font-weight: 700; letter-spacing: root.live ? 0.5 * u : 0px; }
+}
+
 export component TvCard inherits Rectangle {
     in property <length> u: 1px;
     in property <MediaCardItem> item;
@@ -846,6 +858,9 @@ export component TvCard inherits Rectangle {
     in property <string> place;
     // Its title, below the picture.
     in property <bool> titled;
+    // A channel's picture is a sign: whole, in the middle.
+    private property <bool> signed: root.wide && root.item.live;
+    private property <image> nothing;
     function ask() {
         if (root.wide && root.item.backdrop.width == 0 && root.item.backdrop-url != "") { root.wide-requested(root.item.backdrop-url); }
         if (root.item.poster.width == 0 && root.item.poster-url != "") { root.poster-requested(root.item.poster-url); }
@@ -855,7 +870,7 @@ export component TvCard inherits Rectangle {
 
     face := Lift {
         u: root.u;
-        picture: root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster;
+        picture: root.signed ? root.nothing : root.wide && root.item.backdrop.width > 0 ? root.item.backdrop : root.item.poster;
         // (Cards that pass under a resting pointer while the page moves stay calm.)
         hovered: (hit.has-hover || bin.has-hover) && !Motion.scrolling;
         pressed: hit.pressed;
@@ -886,18 +901,24 @@ export component TvCard inherits Rectangle {
             }
             Stars { u: root.u; stars: root.item.friend-stars; }
         }
-        if (root.wide) : Rectangle {
+        if (root.signed && root.item.poster.width > 0) : Image { y: 18 * u; width: parent.width * 0.5; height: parent.height * 0.42; source: root.item.poster; image-fit: contain; }
+        if (root.signed && root.item.poster.width == 0) : Text {
+            x: 14 * u; y: (parent.height - 24 * u - self.height) / 2; width: parent.width - 28 * u; height: min(self.preferred-height, 2.6 * self.font-size);
+            text: root.item.title; color: white; font-family: Tv.font; font-size: 19 * u; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; overflow: elide;
+        }
+        if (root.signed) : Badge { x: 14 * u; y: parent.height - 32 * u; height: 18 * u; u: root.u; live: true; }
+        if (root.wide && !root.signed) : Rectangle {
             y: parent.height * 0.45;
             height: parent.height * 0.55 + 1px;
             background: @linear-gradient(180deg, #00000000 0%, #000000bf 100%);
         }
-        if (root.wide) : Text {
+        if (root.wide && !(root.signed && root.item.poster.width == 0)) : Text {
             x: 14 * u;
             y: parent.height - 56 * u;
             width: parent.width - 28 * u;
             text: root.item.title; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 600; overflow: elide;
         }
-        if (root.wide) : HorizontalLayout {
+        if (root.wide && !root.signed) : HorizontalLayout {
             x: 14 * u;
             y: parent.height - 32 * u;
             width: parent.width - 28 * u;

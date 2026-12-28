@@ -597,9 +597,11 @@ pub fn sync(
             let library_item = &item.library_item;
             let prog = library_item.progress();
             let poster_url = library_item.poster.as_ref().map(Url::as_str).unwrap_or_default();
+            // A channel goes on for ever: no minutes left, and a sign for a picture.
+            let live = crate::live_guide::is_live(&library_item.r#type);
             // (A title without a wide picture shows the upper part of its poster.)
             let backdrop_url = metahub_picture("background", &library_item.id)
-                .unwrap_or_else(|| poster_url.to_owned());
+                .unwrap_or_else(|| if live { String::new() } else { poster_url.to_owned() });
             items.push(MediaCardItem {
                 id: library_item.id.as_str().into(),
                 media_type: library_item.r#type.as_str().into(),
@@ -614,6 +616,7 @@ pub fn sync(
                 title: crate::live_guide::plain_name(&library_item.r#type, &library_item.name).as_ref().into(),
                 poster_url: poster_url.into(),
                 poster: image_cache::kept(Size::Card, poster_url),
+                live,
                 description: if library_item.state.time_offset == 0 {
                     progress_words(&library_item.r#type, comes_next.as_deref(), 0, 0)
                 } else {
@@ -630,7 +633,7 @@ pub fn sync(
                 }
                 .into(),
                 show_checkmark: false,
-                show_progress: prog > 0.0,
+                show_progress: prog > 0.0 && !live,
                 progress_value: (prog / 100.0).clamp(0.0, 1.0) as f32,
                 new_videos: i32::try_from(item.notifications.min(99)).unwrap_or(99),
                 can_play,

@@ -16,6 +16,8 @@ export struct MediaCardItem {
     progress-value: float,
     new-videos: int,
     can-play: bool,
+    // A channel: it has a sign and no time left.
+    live: bool,
     backdrop-url: string,
     backdrop: image,
     // A friend who recommends it, what they gave it, and how many more do.
