@@ -235,6 +235,12 @@ export component MediaCard inherits Rectangle {
             Image { x: (parent.width - self.width) / 2 + 0.05 * root.unit; width: 1.35 * root.unit; height: 1.35 * root.unit; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: root.on-play ? black : white; }
         }
 
+        // (Darker at the bottom, so that the line doesn't lie across a title's letters.)
+        if (root.item.show-progress) : Rectangle {
+            y: parent.height * 0.7;
+            height: parent.height * 0.3 + 1px;
+            background: @linear-gradient(180deg, #00000000 0%, #000000bf 100%);
+        }
         if (root.item.show-progress) : Rectangle {
             x: root.unit;
             y: parent.height - 1.45 * root.unit;
