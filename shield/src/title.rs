@@ -35,6 +35,8 @@ const DEEP: usize = 12;
 
 #[derive(Clone)]
 pub struct Part {
+    /// Not seen yet, and spoilers are to be hidden.
+    pub veiled: bool,
     pub id: String,
     pub season: u32,
     pub episode: u32,
@@ -297,6 +299,7 @@ impl Tv {
         }
         let first = !self.film.answered;
         let kept = self.is_kept(&preview.id);
+        let hides = core::read(|tv| tv.ctx.profile.settings.hide_spoilers).unwrap_or(false);
         let playing = self.page == Page::Playing || self.auto.is_some();
         let film = &mut self.film;
         film.answered = true;
@@ -355,7 +358,9 @@ impl Tv {
                 .map(|video| {
                     let (season, episode) = number(video);
                     let on = video.id == going && at > 0;
+                    let seen_it = seen(video);
                     Part {
+                        veiled: hides && !on && !seen_it,
                         id: video.id.clone(),
                         season,
                         episode,
@@ -366,7 +371,7 @@ impl Tv {
                         },
                         picture: video.thumbnail.clone().unwrap_or_default(),
                         progress: if on { state.map_or(0., |state| share(at, state.duration)) } else { 0. },
-                        seen: seen(video) && !on,
+                        seen: seen_it && !on,
                         video: (*video).clone(),
                     }
                 })
@@ -931,7 +936,7 @@ fn parts(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
         let part = &film.parts[film.in_season[c]];
         let on = here && c == col;
         let which = hash(&part.id);
-        let (now, k) = wide_card(g, which, to, on, tv.lean, &part.picture, &film.back, part.progress);
+        let (now, k) = wide_card(g, which, to, on, tv.lean, &part.picture, &film.back, part.progress, part.veiled);
         if part.seen {
             let (x, y) = (now.x + now.w - 38. * k, now.y + 38. * k);
             g.rect(rect(x - 18., y - 18., 36., 36.), 18., white(0.94));
@@ -944,7 +949,7 @@ fn parts(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
         let y = to.y + h + 38. + down;
         g.text(&format!("Episode {}", part.episode), to.x + 2., y, font(23., 600).color(white(0.62)));
         g.text(&part.title, to.x + 2., y + 35., font(27., 700).within(w, 1));
-        g.text(&part.words, to.x + 2., y + 71., font(23., 500).within(w, 3).color(white(0.62)));
+        g.text(if part.veiled { "" } else { &part.words }, to.x + 2., y + 71., font(23., 500).within(w, 3).color(white(0.62)));
     }
 }
 

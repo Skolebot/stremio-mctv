@@ -13,7 +13,7 @@ use crate::{
 use std::{
     any::Any,
     collections::HashSet,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 use stremio_core::{
     models::common::Loadable,
@@ -23,6 +23,8 @@ use tvkit::{Gfx, Press, Tex, after, cancel, now};
 
 /// So long OK is held for a menu (or for faster).
 const HOLD: Duration = Duration::from_millis(480);
+/// Put away for so long, the app begins anew when somebody comes back.
+const EVENING: Duration = Duration::from_secs(3 * 3600);
 /// Places in the sidebar besides the pages.
 pub const SIDE_WHO: usize = 100;
 pub const SIDE_UPDATE: usize = 101;
@@ -111,6 +113,8 @@ pub struct Item {
     pub progress: f32,
     /// Being watched: choosing it goes on at once.
     pub goes_on: bool,
+    /// So many episodes are out since somebody was here last.
+    pub new: u32,
     pub friend: Option<Friend>,
 }
 
@@ -166,6 +170,8 @@ pub struct Tv {
     pub auto: Option<Instant>,
     /// It would have begun, but the app was put away.
     waits: bool,
+    /// Since when it is put away, by the clock on the wall: the other one stands still while the box sleeps.
+    left: Option<SystemTime>,
     pub tried: HashSet<String>,
     pub playing: Option<usize>,
     pub last_group: Option<(String, String)>,
@@ -308,7 +314,11 @@ impl tvkit::App for Tv {
     }
 
     fn shown(&mut self, shown: bool) {
+        if shown {
+            self.back_again();
+        }
         if !shown {
+            self.left.get_or_insert_with(SystemTime::now);
             self.stop_trailer();
             if self.page == Page::Playing && !self.play.paused {
                 self.pause(true);
@@ -362,6 +372,7 @@ impl Tv {
             source: 0,
             auto: None,
             waits: false,
+            left: None,
             tried: HashSet::new(),
             playing: None,
             last_group: None,
@@ -487,8 +498,38 @@ impl Tv {
         self.open(&item, self.set.best);
     }
 
+    /// Somebody is here again. Android keeps the app for days, and meanwhile something was watched on the phone.
+    fn back_again(&mut self) {
+        let Some(left) = self.left.take() else { return };
+        let gone = left.elapsed().unwrap_or_default();
+        #[cfg(not(target_os = "android"))]
+        let gone = std::env::var("TV_GONE").ok().and_then(|gone| gone.parse().ok()).map_or(gone, Duration::from_secs);
+        if gone < Duration::from_secs(5) || !core::started() {
+            return;
+        }
+        core::sync();
+        if gone > Duration::from_secs(10 * 60) {
+            self.live.is_old();
+            if self.page == Page::Rows && self.tab == Tab::Live {
+                self.look_at_live();
+            }
+        }
+        // Another evening: as if it had just been opened. (A film that was stopped halfway is still there.)
+        if gone > EVENING && !self.opening && core::signed_in() && !matches!(self.page, Page::Playing | Page::Who | Page::SignIn) {
+            self.waits = false;
+            self.side = None;
+            self.page = Page::Rows;
+            core::forget_home();
+            self.start_over();
+            if crate::profiles::start() {
+                self.ask_who(true);
+            }
+        }
+    }
+
     /// From the home screen: now, or once everything is there.
     pub fn asked_from_outside(&mut self, kind: String, id: String) {
+        self.back_again();
         if self.page != Page::Who && core::started() && !self.addons.is_empty() {
             self.open_wanted(kind, id);
         } else {

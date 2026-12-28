@@ -95,6 +95,9 @@ pub fn run(make: impl FnOnce(&mut Gfx) -> Box<dyn App>, pictures: &Path) {
             Some("wait") => {
                 wait(&mut app, &mut g, words.next().and_then(|s| s.parse().ok()).unwrap_or(1.));
             }
+            // The home screen, and back.
+            Some("away") => app.shown(false),
+            Some("here") => app.shown(true),
             Some("film") => {
                 let name = pictures.join(words.next().unwrap_or("film.mp4"));
                 let of = format!("{}x{}", size.0, size.1);

@@ -326,6 +326,10 @@ impl Live {
             self.spot = Spot::Chips;
         }
     }
+
+    pub fn is_old(&mut self) {
+        self.loaded = None;
+    }
 }
 
 fn on_now(channel: &Channel, now: DateTime<Utc>) -> Option<&Show> {
@@ -356,7 +360,12 @@ impl Tv {
         }
         live.opening.clear();
         live.spot = if live.shelves.is_empty() { Spot::Chips } else if live.guide { Spot::Guide } else { Spot::Cards };
-        if live.loaded.is_none_or(|loaded| since(loaded) > FRESH) && !live.loading {
+        self.look_at_live();
+    }
+
+    /// Asks for the channels anew if they were asked for too long ago.
+    pub fn look_at_live(&mut self) {
+        if self.live.loaded.is_none_or(|loaded| since(loaded) > FRESH) && !self.live.loading {
             self.load_live();
         }
     }
@@ -780,7 +789,7 @@ fn channel_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, chann
         }
         return;
     }
-    let (at, k, tilt) = card(g, which, to, on, from, draw::Card { link: picture, other: picture, size: Size::Wide, radius: 24., grow: 1.085 }, 0.85);
+    let (at, k, tilt) = card(g, which, to, on, from, draw::Card { veiled: false, link: picture, other: picture, size: Size::Wide, radius: 24., grow: 1.085 }, 0.85);
     if let Some(show) = show {
         words(g, at, k, tilt, to.w, show, Some(channel), now, false);
     }

@@ -187,7 +187,7 @@ impl Tv {
                     .iter()
                     .filter(|item| if kind.is_empty() { !is_live(&item.library_item.r#type) } else { item.library_item.r#type == kind })
                     .take(20)
-                    .map(|item| going_on(&item.library_item))
+                    .map(|item| Item { new: item.notifications as u32, ..going_on(&item.library_item) })
                     .collect();
                 if !going.is_empty() {
                     rows.push(("Continue Watching".to_owned(), Shape::Wide, going));
@@ -785,8 +785,8 @@ pub fn cell(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &It
 
 /// A wide card with words under it: an episode, a chapter, something in a playlist.
 #[allow(clippy::too_many_arguments)]
-pub fn wide_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, link: &str, other: &str, done: f32) -> (Rect, f32) {
-    let (now, k, tilt) = card(g, which, to, on, from, draw::Card { link, other, size: Size::Wide, radius: 24., grow: 1.08 }, if done > 0. { 0.4 } else { 0. });
+pub fn wide_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, link: &str, other: &str, done: f32, veiled: bool) -> (Rect, f32) {
+    let (now, k, tilt) = card(g, which, to, on, from, draw::Card { veiled, link, other, size: Size::Wide, radius: 24., grow: 1.08 }, if done > 0. { 0.4 } else { 0. });
     if done > 0. {
         progress(g, rect(now.x + 20. * k, now.y + now.h - 26. * k, now.w - 40. * k, 7. * k), done, 1., tilt);
     }

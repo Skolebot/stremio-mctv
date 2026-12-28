@@ -121,12 +121,18 @@ pub async fn start(changed: impl Fn(Vec<StremioField>) + Send + 'static) -> Resu
             }
         }
     });
+    sync();
+    Ok(())
+}
+
+/// What was changed and watched elsewhere since, and whether new episodes are out.
+pub fn sync() {
     if signed_in() {
         act(None, Action::Ctx(ActionCtx::PullUserFromAPI { token: None }));
         act(None, Action::Ctx(ActionCtx::PullAddonsFromAPI));
         act(None, Action::Ctx(ActionCtx::SyncLibraryWithAPI));
     }
-    Ok(())
+    act(None, Action::Ctx(ActionCtx::PullNotifications));
 }
 
 fn said(event: &stremio_core::runtime::msg::Event) {
@@ -176,6 +182,11 @@ pub fn load_home() {
     let all = Catalogs { r#type: None, extra: vec![] };
     act(Some(StremioField::Board), Action::Load(ActionLoad::CatalogsWithExtra(all)));
     load_rows(StremioField::Board, 5);
+}
+
+/// The rows are asked for again the next time, not taken from before.
+pub fn forget_home() {
+    act(Some(StremioField::Board), Action::Unload);
 }
 
 pub fn load_rows(field: StremioField, to: usize) {
@@ -255,7 +266,8 @@ pub fn seen(item: MetaItemPreview, seen: bool) {
 
 /// Out of what is being watched.
 pub fn put_away(id: String) {
-    act(None, Action::Ctx(ActionCtx::RewindLibraryItem(id)));
+    act(None, Action::Ctx(ActionCtx::RewindLibraryItem(id.clone())));
+    act(None, Action::Ctx(ActionCtx::DismissNotificationItem(id)));
 }
 
 pub fn part_seen(video: Video, seen: bool) {

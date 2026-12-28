@@ -1923,7 +1923,7 @@ fn under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32) {
                 }
                 let part = &film.parts[film.in_season[c]];
                 let playing = part.id == film.video;
-                crate::home::wide_card(g, hash(&part.id) ^ 71, to, on(c), tv.lean, &part.picture, &film.back, if playing { share(play.clock(), play.len) } else { part.progress });
+                crate::home::wide_card(g, hash(&part.id) ^ 71, to, on(c), tv.lean, &part.picture, &film.back, if playing { share(play.clock(), play.len) } else { part.progress }, part.veiled && !playing);
                 let y = to.y + h + 36. + 10. * g.glide("part down", hash(&part.id) ^ 71, if on(c) { 1. } else { 0. }, 3.);
                 g.text(&format!("{}. {}", part.episode, part.title), to.x + 2., y, font(25., 700).within(w, 1).color(white(there)));
                 if playing {

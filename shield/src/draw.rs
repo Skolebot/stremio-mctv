@@ -271,6 +271,8 @@ pub fn lean(g: &mut Gfx, which: usize, on: bool, lean: Lean) -> (f32, f32) {
 }
 
 pub struct Card<'a> {
+    /// Out of focus: it would give something away.
+    pub veiled: bool,
     pub link: &'a str,
     pub other: &'a str,
     pub size: Size,
@@ -298,7 +300,7 @@ pub fn card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, card: Car
             if there < 1. {
                 g.tilted_rect(now, radius, [0.17, 0.17, 0.19, 1. - there * 0.9], tilt);
             }
-            g.picture(&tex, now, Look { radius, tint: white(there), tilt, shine: lift.max(0.), dim, part: Gfx::cover(&tex, to), ..Default::default() });
+            g.picture(&tex, now, Look { radius, tint: white(there), tilt, shine: lift.max(0.), dim, soft: if card.veiled { 4.6 } else { 0. }, part: Gfx::cover(&tex, to), ..Default::default() });
         }
         None => g.tilted_rect(now, radius, mix([0.17, 0.17, 0.19, 1.], [0.27, 0.27, 0.30, 1.], lift.clamp(0., 1.)), tilt),
     }
@@ -413,7 +415,7 @@ pub fn slide(g: &mut Gfx, which: usize, col: usize, many: usize, (w, _, gap): (f
 }
 
 pub fn poster(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &Item) -> (Rect, f32) {
-    let (now, k, tilt) = card(g, which, to, on, from, Card { link: &item.card, other: &item.other, size: Size::Poster, radius: 22., grow: 1.10 }, if item.progress > 0. { -0.62 } else { 0. });
+    let (now, k, tilt) = card(g, which, to, on, from, Card { veiled: false, link: &item.card, other: &item.other, size: Size::Poster, radius: 22., grow: 1.10 }, if item.progress > 0. { -0.62 } else { 0. });
     let middle = (now.cx(), now.cy());
     if pictures::missing(&item.card, Size::Poster) && pictures::missing(&item.other, Size::Poster) {
         g.text_at(&item.name, now.cx(), now.cy(), font(27., 700).center().within(to.w - 40., 3), k, tilt, middle);
@@ -435,8 +437,12 @@ pub fn named(g: &mut Gfx, which: usize, to: Rect, on: bool, name: &str) {
 
 /// What is being watched: the picture, and on it how far.
 pub fn going(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &Item) {
-    let (now, k, tilt) = card(g, which, to, on, from, Card { link: &item.card, other: &item.other, size: Size::Wide, radius: 24., grow: 1.09 }, 0.82);
+    let (now, k, tilt) = card(g, which, to, on, from, Card { veiled: false, link: &item.card, other: &item.other, size: Size::Wide, radius: 24., grow: 1.09 }, 0.82);
     let middle = (now.cx(), now.cy());
+    if item.new > 0 {
+        let words = if item.new == 1 { "New Episode".to_owned() } else { format!("{} New Episodes", item.new) };
+        tag(g, &words, now.x + 18. * k, now.y + 18. * k, k, 1.);
+    }
     let left = now.x + 24. * k;
     let y = now.y + now.h - 32. * k;
     // (Only looking up from below the edge, it is a picture and nothing else.)

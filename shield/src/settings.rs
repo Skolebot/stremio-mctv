@@ -129,7 +129,7 @@ impl Part {
             Self::Words => "Languages, size, timing and clearer dialogue.",
             Self::Home => "Choose which rows appear on Home, and in what order. It’s saved in your Stremio account.",
             Self::Friends => "See what your friends thought, from Trakt and Letterboxd.",
-            Self::Look => "Glass, filler marks and cast photos.",
+            Self::Look => "Glass, spoilers, filler marks and cast photos.",
         }
     }
 }
@@ -263,6 +263,18 @@ impl Tv {
             Part::Look => vec![
                 on("Liquid Glass", set.glass, |set| set.glass = !set.glass).hint("Glass that bends what’s behind it. Turn it off for a simpler look that’s easier on the device."),
                 on("Mark Filler Episodes", set.fillers, |set| set.fillers = !set.fillers).hint("Adds a small mark to anime episodes that aren’t in the manga. Nothing is skipped. Data from animefillerlist.com."),
+                {
+                    // (Stremio's own setting: it holds for every app of the account.)
+                    let hides = core::read(|tv| tv.ctx.profile.settings.hide_spoilers).unwrap_or(false);
+                    Entry::new("Hide Spoilers", move |_, _| {
+                        if let Some(mut settings) = core::read(|tv| tv.ctx.profile.settings.clone()) {
+                            settings.hide_spoilers = !hides;
+                            core::set(settings);
+                        }
+                    })
+                    .is(Is::Switch(hides))
+                    .hint("Blurs pictures and leaves out descriptions of episodes you haven’t watched. Saved in your Stremio account.")
+                },
                 on("Cast Photos", set.people, |set| set.people = !set.people).hint("Shows photos of the cast, and people in Search. Uses Wikipedia."),
             ],
             Part::About => vec![
