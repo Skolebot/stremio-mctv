@@ -189,7 +189,7 @@ impl Tv {
         if who.editing {
             who.editing = false;
         } else if who.gate && who.here == who.account.main {
-            who.error = "Open the main profile first, then hold OK on one to edit it.".to_owned();
+            who.error = "Open the main profile first to edit profiles.".to_owned();
         } else if who.here != who.account.main {
             who.error = "Only the main profile can edit profiles.".to_owned();
         } else {
@@ -540,7 +540,7 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         let words = if who.editing { "Done" } else if main && who.account.people.len() < who.account.room { "Add Profile" } else { "Cancel" };
         let seen = smooth((came - 0.5) / 0.4) * there;
         if main {
-            g.text(if who.editing { "Press OK on one to change it" } else { "Hold OK on a profile to edit it" }, W / 2., 894., font(26., 500).center().color(white(0.55 * seen)));
+            g.text(if who.editing { "Choose a profile to edit" } else { "Press and hold OK on a profile to edit it" }, W / 2., 894., font(26., 500).center().color(white(0.55 * seen)));
         }
         if seen > 0.6 {
             g.look();

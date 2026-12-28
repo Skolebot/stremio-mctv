@@ -21,8 +21,11 @@ fn answers() -> MutexGuard<'static, HashMap<String, (Instant, Direct)>> {
     ANSWERS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// `id`: YouTube's own number of the video.
+/// `id`: YouTube's own number of the video, or a link that needs no asking.
 pub async fn find(id: &str) -> Option<Direct> {
+    if id.starts_with("http") {
+        return Some(Direct { video: id.to_owned(), audio: None });
+    }
     #[cfg(all(debug_assertions, not(target_os = "android")))]
     if std::env::var("TV_LAB").is_ok() {
         return Some(Direct { video: format!("https://films.lab/{id}.m3u8"), audio: None });

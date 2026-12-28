@@ -162,8 +162,6 @@ pub struct Play {
     offered: Option<((Skips, u64), Instant)>,
     /// What the player was told last about the pictures for the glass.
     frames: (bool, bool),
-    /// Nothing at all is drawn over the film.
-    pub clear: bool,
 }
 
 impl Default for Play {
@@ -214,7 +212,6 @@ impl Default for Play {
             passed: HashSet::new(),
             offered: None,
             frames: (false, false),
-            clear: false,
         }
     }
 }
@@ -341,7 +338,7 @@ impl Tv {
                 let still = tv.page == Page::Playing && tv.playing == Some(place) && tv.play.len == 0 && tv.play.waiting;
                 if there && still && tv.sources.get(next).is_some_and(|source| source.url == link) {
                     tracing::info!("the next source was there first");
-                    tv.say("That one was slow. Here’s the next…");
+                    tv.say("Switched to a faster source");
                     tv.start(next);
                 }
             });
@@ -482,7 +479,7 @@ impl Tv {
             return;
         };
         let own = self.playing.and_then(|place| self.sources.get(place)).map(|source| source.stream.subtitles.clone()).unwrap_or_default();
-        outer.extend(own.into_iter().map(|one| (one.lang, "The Source".to_owned(), one.url.to_string())));
+        outer.extend(own.into_iter().map(|one| (one.lang, "This Source".to_owned(), one.url.to_string())));
         // The languages of this home first, no more than three of each.
         let ours = [self.words_language(), self.set.subs2.clone(), "eng".to_owned(), "dan".to_owned()];
         let rank = |lang: &str| ours.iter().position(|one| !one.is_empty() && short(one) == short(lang)).unwrap_or(9);
@@ -551,7 +548,7 @@ impl Tv {
                 if cues.is_empty() {
                     from.clear();
                     if !second {
-                        tv.say("Those subtitles couldn't be fetched");
+                        tv.say("Those subtitles couldn’t be loaded");
                     }
                     return;
                 }
@@ -598,11 +595,8 @@ impl Tv {
             }
             Said::Spoken { words } => return self.spoken(&words),
             Said::Trailer { on } => return self.trailer_said(on),
-            Said::Pos { ms, len, .. } if self.trailer.full => {
-                // (Only for its end, which it says itself.)
-                let _ = (ms, len);
-                return;
-            }
+            // (A trailer over the whole screen says its end itself.)
+            Said::Pos { .. } if self.trailer.full => return,
             _ => {}
         }
         if self.page != Page::Playing {
@@ -675,14 +669,14 @@ impl Tv {
                 cancel("slow");
                 self.film.at = if self.play.len > 0 { self.play.clock() } else { self.film.at };
                 if self.tried.len() < 4 {
-                    self.say("That one didn't play. Trying the next…");
+                    self.say("That source didn’t play. Trying the next one…");
                     self.play.waiting = true;
                     self.auto = Some(now() - Duration::from_secs(6));
                     self.try_to_play();
                 } else {
                     self.stop();
                     self.open_sources();
-                    self.say("None of the first four played. Choose another.");
+                    self.say("None of the sources played. Choose another one.");
                 }
             }
             Said::Seek { ms } => {
@@ -1277,8 +1271,8 @@ impl Tv {
         }
         let sleep = match self.play.sleep {
             Sleep::Off => "Off".to_owned(),
-            Sleep::End => "After This One".to_owned(),
-            Sleep::At(when, _) => format!("in {} min", when.saturating_duration_since(now()).as_secs().div_ceil(60)),
+            Sleep::End => if self.film.kind == "movie" { "End of Movie" } else { "End of Episode" }.to_owned(),
+            Sleep::At(when, _) => format!("{} min", when.saturating_duration_since(now()).as_secs().div_ceil(60)),
         };
         rows.push(Entry::new("Sleep Timer", |tv, by| tv.turn_sleep(by)).value(sleep).sign("clock").is(Is::Turn));
         rows.extend(sound_switches(self));
@@ -1373,14 +1367,14 @@ pub fn sound_switches(tv: &Tv) -> [Entry; 2] {
         })
         .sign("voice")
         .is(Is::Switch(tv.set.voices))
-        .hint("Talk stands out over music and noise. The sound is worked out here then, not in the receiver."),
-        Entry::new("Night Sound", move |tv, _| {
+        .hint("Makes dialogue stand out over music and effects. The sound is decoded here instead of in your receiver."),
+        Entry::new("Night Mode", move |tv, _| {
             tv.set.night = !tv.set.night;
             tell(tv);
         })
         .sign("moon")
         .is(Is::Switch(tv.set.night))
-        .hint("Loud scenes become quieter and quiet ones louder, so that nobody wakes up."),
+        .hint("Softens loud scenes and lifts quiet ones."),
     ]
 }
 
@@ -1429,8 +1423,6 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     if tv.play.asking.is_some() || g.glide("asking", 0, 0., 3.) > 0.01 {
         asking(tv, g);
     }
-    let alone = out < 0.01 && rests < 0.01 && !tv.play.waiting && !tv.play.fast && tv.play.offered.is_none() && tv.play.card.is_none();
-    tv.play.clear = alone && tv.menu.is_none() && !tv.out && tv.note.is_empty() && tv.play.words_now().0.is_empty() && !g.moving;
     if out < 0.01 {
         return;
     }
@@ -1773,14 +1765,69 @@ fn live_line(tv: &Tv, g: &mut Gfx, out: f32, y: f32) {
     g.text("LIVE", x + 40., y + 44.5, font(21., 800).center().color(white(out)));
 }
 
-fn under(tv: &Tv, g: &mut Gfx, top: f32, there: f32) {
-    let (film, play) = (&tv.film, &tv.play);
+/// The film's parts, each with a picture out of it where the file gives one.
+fn chapters_under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32, col: usize) {
+    let from = tv.lean;
+    let play = &mut tv.play;
+    let pictures = play.peeks.there();
+    let size @ (w, h, gap) = if pictures { (330., 186., 34.) } else { (300., 116., 28.) };
+    let many = play.chapters.len();
+    let now = play.chapters.iter().rposition(|chapter| chapter.at <= play.clock());
+    let slide = draw::slide(g, 72, if col == usize::MAX { now.unwrap_or(0) } else { col }, many, size, if pictures { 1 } else { 2 });
+    if !pictures {
+        g.look();
+    }
+    for c in draw::over(many, col.min(many)) {
+        let to = rect(SIDE + c as f32 * (w + gap) - slide, top + if pictures { 6. } else { 20. }, w, h);
+        if to.x > W + 40. || to.x + w < -40. {
+            continue;
+        }
+        let on = c == col;
+        let chapter = &play.chapters[c];
+        let time = if now == Some(c) { format!("{}  ·  Now", clock(chapter.at)) } else { clock(chapter.at) };
+        let lit = g.spring("chapter", c, if on { 1. } else { 0. }, if pictures { 2.6 } else { 3.2 }, if pictures { 0.72 } else { 0.78 });
+        if !pictures {
+            let at = to.times(1. + 0.05 * lit);
+            if on {
+                draw::set_spot(to);
+            }
+            g.glass(at, Glass { radius: 30., cover: white(0.93 * lit.clamp(0., 1.)), alpha: there, ..Default::default() });
+            let ink = fade(mix(WHITE, INK, lit.clamp(0., 1.)), there);
+            g.text(&chapter.name, at.x + 28., at.y + 42., font(26., 700).within(w - 56., 1).color(ink));
+            g.text(&time, at.x + 28., at.y + 78., font(23., 600).color(fade(ink, 0.62)));
+            continue;
+        }
+        let press = g.glide("press", 0, 0., 5.) * if on { 1. } else { 0. };
+        let tilt = draw::lean(g, c ^ 0x3C00, on, from);
+        let k = 1. + 0.08 * lit - 0.05 * press;
+        let at = to.times(k);
+        if on {
+            draw::set_spot(at);
+        }
+        g.shadow(at.moved(0., 22. * lit), 24. * k, 64., 0.5 * lit.max(0.) * there);
+        g.tilted_rect(at, 24. * k, [0.13, 0.13, 0.15, there], tilt);
+        // (A moment into it: at its very beginning it's often black.)
+        if let Some(tex) = play.peeks.at(g, chapter.at + 1500) {
+            g.picture(&tex, at, Look { radius: 24. * k, tint: white(there), tilt, shine: lit.max(0.), part: Gfx::cover(&tex, to), ..Default::default() });
+        }
+        let y = to.y + h + 36. + 10. * lit.clamp(0., 1.);
+        g.text(&chapter.name, to.x + 2., y, font(25., 700).within(w, 1).color(white(there)));
+        g.text(&time, to.x + 2., y + 32., font(22., 600).color(white(0.6 * there)));
+    }
+}
+
+fn under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32) {
     thread_local!(static LAST: std::cell::Cell<Panel> = const { std::cell::Cell::new(Panel::Info) });
-    if let Some(panel) = play.panel {
+    if let Some(panel) = tv.play.panel {
         LAST.set(panel);
     }
+    let col = if let At::Panel(col) = tv.play.at { col } else { usize::MAX };
+    if LAST.get() == Panel::Chapters {
+        return chapters_under(tv, g, top, there, col);
+    }
+    let tv = &*tv;
+    let (film, play) = (&tv.film, &tv.play);
     let on = |col: usize| play.at == At::Panel(col);
-    let col = if let At::Panel(col) = play.at { col } else { usize::MAX };
     match LAST.get() {
         Panel::Info => {
             let to = rect(SIDE, top, W - 2. * SIDE, 286.);
@@ -1800,7 +1847,7 @@ fn under(tv: &Tv, g: &mut Gfx, top: f32, there: f32) {
             if !play.live && there > 0.5 {
                 let x = to.x + to.w - 400.;
                 button(g, 91, rect(x, to.y + 58., 364., 74.), on(0), "again", "From Beginning");
-                button(g, 92, rect(x, to.y + 154., 364., 74.), on(1), "info", if part.is_some() { "Go to Show" } else { "Go to Film" });
+                button(g, 92, rect(x, to.y + 154., 364., 74.), on(1), "info", if part.is_some() { "Go to Show" } else { "Go to Movie" });
             }
         }
         Panel::Episodes => {
@@ -1821,29 +1868,7 @@ fn under(tv: &Tv, g: &mut Gfx, top: f32, there: f32) {
                 }
             }
         }
-        Panel::Chapters => {
-            let size @ (w, h, gap) = (300., 116., 28.);
-            let many = play.chapters.len();
-            let now = play.chapters.iter().rposition(|chapter| chapter.at <= play.clock());
-            let slide = draw::slide(g, 72, if col == usize::MAX { now.unwrap_or(0) } else { col }, many, size, 2);
-            g.look();
-            for c in draw::over(many, col.min(many)) {
-                let to = rect(SIDE + c as f32 * (w + gap) - slide, top + 20., w, h);
-                if to.x > W + 40. || to.x + w < -40. {
-                    continue;
-                }
-                let chapter = &play.chapters[c];
-                let lit = g.spring("chapter", c, if on(c) { 1. } else { 0. }, 3.2, 0.78);
-                if on(c) {
-                    draw::set_spot(to);
-                }
-                let now_ = to.times(1. + 0.05 * lit);
-                g.glass(now_, Glass { radius: 30., cover: white(0.93 * lit.clamp(0., 1.)), alpha: there, ..Default::default() });
-                let ink = fade(mix(WHITE, INK, lit.clamp(0., 1.)), there);
-                g.text(&chapter.name, now_.x + 28., now_.y + 42., font(26., 700).within(w - 56., 1).color(ink));
-                g.text(&if now == Some(c) { format!("{}  ·  Now", clock(chapter.at)) } else { clock(chapter.at) }, now_.x + 28., now_.y + 78., font(23., 600).color(fade(ink, 0.62)));
-            }
-        }
+        Panel::Chapters => {}
         Panel::Channels => crate::live::around(tv, g, top, there, col),
     }
 }

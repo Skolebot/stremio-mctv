@@ -2,11 +2,11 @@
 //! `live_guide.rs`, which the PC app has as well.)
 
 use crate::{
-    app::{Lean, Page, Tv},
+    app::{Item, Lean, Page, Tv, or},
     core,
     draw::{self, HEAD, SIDE, UNDER, WIDE, card, lean, over, tag},
     env,
-    live_guide::{self as guide, Channel, FAVORITES, SPORTS, Shelf, Show, Source},
+    live_guide::{self as guide, Channel, FAVORITES, MORE, SPORTS, Show, Source},
     menu::{Entry, Grows, Is},
     pictures::{self, Size},
     play::Play,
@@ -150,6 +150,64 @@ enum Chip {
     Genre(String),
 }
 
+/// A row of cards: channels, or something that begins later on one of them.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Shelf {
+    title: String,
+    cards: Vec<Card>,
+}
+
+/// Which channel, and which of its programmes if it isn't the one that is on.
+type Card = (usize, Option<usize>);
+
+const ON_NOW: &str = "On Now";
+const COMING: &str = "Sports Coming Up";
+const MOST_NOW: usize = 40;
+const MOST_COMING: usize = 24;
+
+fn is_sporty(channel: &Channel, show: Option<&Show>) -> bool {
+    match show.filter(|show| !show.genres.is_empty()) {
+        Some(show) => guide::is_sport(&show.genres),
+        None => guide::is_sport(&channel.genres),
+    }
+}
+
+/// The rows where programmes are known: what is on, the sports to come, and every channel once, among its own kind.
+fn with_programmes(channels: &[Channel], now: DateTime<Utc>, favourite: impl Fn(&str) -> bool) -> Vec<Shelf> {
+    let all = || channels.iter().enumerate();
+    let loved: Vec<Card> = all().filter(|(_, channel)| favourite(&channel.id)).map(|(i, _)| (i, None)).collect();
+    let mut on: Vec<(bool, usize)> = all().filter_map(|(i, channel)| on_now(channel, now).map(|show| (!is_sporty(channel, Some(show)), i))).collect();
+    on.sort_unstable();
+    let mut coming: Vec<(DateTime<Utc>, usize, usize)> = all()
+        .flat_map(|(i, channel)| channel.shows.iter().enumerate().filter(|(_, show)| show.from > now && is_sporty(channel, Some(show))).map(move |(s, show)| (show.from, i, s)))
+        .collect();
+    coming.sort_unstable();
+    // (A repeat right after it is no news.)
+    let mut had: Vec<(usize, &str)> = Vec::new();
+    coming.retain(|(_, i, s)| {
+        let one = (*i, channels[*i].shows[*s].title.as_str());
+        let new = !had.contains(&one);
+        had.push(one);
+        new
+    });
+    let mut out = vec![
+        Shelf { title: FAVORITES.to_owned(), cards: loved },
+        Shelf { title: ON_NOW.to_owned(), cards: on.into_iter().take(MOST_NOW).map(|(_, i)| (i, None)).collect() },
+        Shelf { title: COMING.to_owned(), cards: coming.into_iter().take(MOST_COMING).map(|(_, i, s)| (i, Some(s))).collect() },
+    ];
+    let mut kinds: Vec<Shelf> = Vec::new();
+    for (i, channel) in all() {
+        let kind = if is_sporty(channel, None) { SPORTS } else { channel.genres.first().map_or(MORE, String::as_str) };
+        match kinds.iter_mut().find(|shelf| shelf.title == kind) {
+            Some(shelf) => shelf.cards.push((i, None)),
+            None => kinds.push(Shelf { title: kind.to_owned(), cards: vec![(i, None)] }),
+        }
+    }
+    kinds.sort_by_key(|shelf| (shelf.title == MORE, shelf.title != SPORTS));
+    out.extend(kinds);
+    out
+}
+
 #[derive(Default)]
 pub struct Live {
     sources: Vec<Source>,
@@ -209,8 +267,16 @@ impl Live {
         self.shelves.get(self.row).and_then(|shelf| self.cols.get(&shelf.title)).copied().unwrap_or(0)
     }
 
-    fn chosen(&self) -> Option<&Channel> {
-        self.shelves.get(self.row).and_then(|shelf| shelf.channels.get(self.col())).and_then(|place| self.channels.get(*place))
+    /// The card that the remote is on: its channel, and what begins on it later.
+    fn chosen(&self) -> Option<(&Channel, Option<&Show>)> {
+        let (place, show) = *self.shelves.get(self.row)?.cards.get(self.col())?;
+        let channel = self.channels.get(place)?;
+        Some((channel, show.and_then(|show| channel.shows.get(show))))
+    }
+
+    /// The page has gone up.
+    pub fn is_deep(&self) -> bool {
+        self.spot == Spot::Cards && self.row > 0
     }
 
     /// The channels of the guide: favourites first.
@@ -223,17 +289,22 @@ impl Live {
 
     fn arrange(&mut self) {
         let genres = self.source().is_some_and(|source| !source.genres.is_empty());
-        let shelves = if self.genre.is_empty() || genres {
-            guide::shelves(&self.channels, is_favorite)
+        let plain = |shelf: guide::Shelf| Shelf { title: shelf.title, cards: shelf.channels.into_iter().map(|place| (place, None)).collect() };
+        let shelves = if !self.genre.is_empty() && !genres {
+            let of = (0..self.channels.len()).filter(|i| guide::of_genre(&self.channels[*i], &self.genre)).map(|i| (i, None)).collect();
+            vec![Shelf { title: self.genre.clone(), cards: of }]
+        } else if self.channels.iter().any(|channel| !channel.shows.is_empty()) {
+            with_programmes(&self.channels, Utc::now(), is_favorite)
         } else {
-            let of: Vec<usize> = (0..self.channels.len()).filter(|i| guide::of_genre(&self.channels[*i], &self.genre)).collect();
-            vec![Shelf { title: self.genre.clone(), channels: of }]
+            guide::shelves(&self.channels, is_favorite).into_iter().map(plain).collect()
         };
-        self.shelves = shelves.into_iter().filter(|shelf| !shelf.channels.is_empty()).collect();
-        self.row = self.row.min(self.shelves.len().saturating_sub(1));
+        // (Where the remote is, it stays, whatever came above it.)
+        let on = self.shelves.get(self.row).map(|shelf| shelf.title.clone());
+        self.shelves = shelves.into_iter().filter(|shelf| !shelf.cards.is_empty()).collect();
+        self.row = on.and_then(|on| self.shelves.iter().position(|shelf| shelf.title == on)).unwrap_or(self.row).min(self.shelves.len().saturating_sub(1));
         for shelf in &self.shelves {
             if let Some(col) = self.cols.get_mut(&shelf.title) {
-                *col = (*col).min(shelf.channels.len() - 1);
+                *col = (*col).min(shelf.cards.len() - 1);
             }
         }
         if self.shelves.is_empty() {
@@ -411,7 +482,7 @@ impl Tv {
     fn press_live_cards(&mut self, key: &str) {
         let live = &mut self.live;
         let Some(shelf) = live.shelves.get(live.row) else { return self.open_side() };
-        let (title, many, col) = (shelf.title.clone(), shelf.channels.len(), live.col());
+        let (title, many, col) = (shelf.title.clone(), shelf.cards.len(), live.col());
         match key {
             "left" if col > 0 => {
                 live.cols.insert(title, col - 1);
@@ -430,8 +501,15 @@ impl Tv {
                 live.spot = Spot::Chips;
             }
             "ok" => {
-                let list = shelf.channels.iter().map(|place| live.channels[*place].clone()).collect();
-                self.watch(list, col, None);
+                let cards = shelf.cards.clone();
+                match self.live.chosen().map(|(channel, show)| (channel.clone(), show.cloned())) {
+                    // Not yet: a word when it begins.
+                    Some((channel, Some(show))) if show.from > Utc::now() => self.remind_me(&channel, &show),
+                    _ => {
+                        let list = cards.iter().map(|(place, _)| self.live.channels[*place].clone()).collect();
+                        self.watch(list, col, None);
+                    }
+                }
             }
             "left" => self.open_side(),
             _ => {}
@@ -498,7 +576,7 @@ impl Tv {
 
     fn remind_me(&mut self, channel: &Channel, show: &Show) {
         let on = toggle_reminder(Reminder { channel: channel.id.clone(), kind: channel.kind.clone(), name: channel.name.clone(), title: show.title.clone(), from: show.from });
-        self.say(&if on { format!("You’ll hear when it begins, at {}", guide::clock(show.from)) } else { "No reminder any more".to_owned() });
+        self.say(&if on { format!("We’ll remind you at {}", guide::clock(show.from)) } else { "Reminder removed".to_owned() });
     }
 
     /// Looks whether something begins that somebody wanted to know of.
@@ -516,10 +594,10 @@ impl Tv {
         save();
         let Some(found) = found else { return };
         if self.menu.is_some() || self.typing.is_some() || self.page == Page::Who || self.page == Page::SignIn {
-            return self.say(&format!("“{}” begins on {}", found.title, found.name));
+            return self.say(&format!("“{}” is starting on {}", found.title, found.name));
         }
         let from = rect(W - 60., 40., 0., 0.);
-        let title = format!("{} begins at {}", found.title, guide::clock(found.from));
+        let title = format!("{} starts at {}", found.title, guide::clock(found.from));
         self.open_menu(&title, from, Grows::Beside, move |_| {
             let channel = Channel { id: found.channel.clone(), kind: found.kind.clone(), name: found.name.clone(), ..Channel::default() };
             vec![Entry::new(format!("Watch {}", found.name), move |tv, _| tv.watch(vec![channel.clone()], 0, None)).sign("play"), Entry::new("Not Now", |_, _| {})]
@@ -531,9 +609,9 @@ impl Tv {
             Spot::Chips => return false,
             Spot::Cards => {
                 let live = &self.live;
-                let Some(channel) = live.chosen().cloned() else { return false };
-                let list: Vec<Channel> = live.shelves[live.row].channels.iter().map(|place| live.channels[*place].clone()).collect();
-                (channel, None, list, live.col())
+                let Some((channel, show)) = live.chosen().map(|(channel, show)| (channel.clone(), show.cloned())) else { return false };
+                let list: Vec<Channel> = live.shelves[live.row].cards.iter().map(|(place, _)| live.channels[*place].clone()).collect();
+                (channel, show, list, live.col())
             }
             Spot::Guide => {
                 let Some((channel, place)) = self.in_guide() else { return false };
@@ -550,7 +628,7 @@ impl Tv {
                 Entry::new(if loved { "Remove from Favorites" } else { "Add to Favorites" }, move |tv, _| {
                     let on = toggle_favorite(&id);
                     tv.live.arrange();
-                    tv.say(if on { "It’s among your favorites now" } else { "No favorite any more" });
+                    tv.say(if on { "Added to Favorites" } else { "Removed from Favorites" });
                 })
                 .sign("star"),
             ];
@@ -564,6 +642,14 @@ impl Tv {
     }
 
     // ------------------------------------------------------------ watching
+
+    /// A channel from the library or from a search.
+    pub fn watch_item(&mut self, item: &Item) {
+        let logo = or(item.logo.clone(), item.other.clone());
+        let channel = Channel { id: item.id.clone(), kind: item.kind.clone(), name: item.name.clone(), own_logo: !logo.is_empty(), logo, ..Channel::default() };
+        self.say(&format!("Opening {}…", item.name));
+        self.watch(vec![channel], 0, None);
+    }
 
     fn watch(&mut self, list: Vec<Channel>, on: usize, video: Option<String>) {
         let Some(channel) = list.get(on).cloned() else { return };
@@ -632,11 +718,6 @@ impl Tv {
     pub fn live_title(&self) -> String {
         self.live.list.get(self.live.on).and_then(|channel| on_now(channel, Utc::now())).map(|show| show.title.clone()).unwrap_or_default()
     }
-
-    /// Nothing came for a channel.
-    pub fn live_failed(&mut self) {
-        self.live.opening.clear();
-    }
 }
 
 // ------------------------------------------------------------------------------- how it looks
@@ -655,8 +736,10 @@ fn sign(g: &mut Gfx, channel: &Channel, to: Rect, k: f32, tilt: (f32, f32), most
     g.text_at(&channel.name, to.cx(), to.cy(), font(size, 700).center().within(most.0 + 100., 2), k, tilt, (to.cx(), to.cy()));
 }
 
-fn channel_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, channel: &Channel, now: DateTime<Utc>, opening: bool) {
-    let show = on_now(channel, now);
+/// `later`: what begins on it, if that is what the card is about. `where_`: the country, where a row has several.
+#[allow(clippy::too_many_arguments)]
+fn channel_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, channel: &Channel, later: Option<&Show>, where_: &str, now: DateTime<Utc>, opening: bool) {
+    let show = later.or_else(|| on_now(channel, now));
     let picture = show.map_or("", |show| show.picture.as_str());
     if picture.is_empty() {
         let lift = g.spring("lift", which, if on { 1. } else { 0. }, 2.6, 0.72);
@@ -675,10 +758,11 @@ fn channel_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, chann
         let middle = if show.is_some() { at.moved(0., -34. * k) } else { at };
         sign(g, channel, middle, k, tilt, (210., if show.is_some() { 84. } else { 112. }));
         if let Some(show) = show {
-            words(g, at, k, tilt, to.w, show, None, now, light);
-        } else if !channel.quality.is_empty() {
-            let face = font(19., 700).color(if light { black(0.5) } else { white(0.55) }).right();
-            g.text_at(&channel.quality, at.x + at.w - 20. * k, at.y + 28. * k, face, k, tilt, (at.cx(), at.cy()));
+            words(g, at, k, tilt, to.w, show, later.map(|_| channel), now, light);
+        } else {
+            let face = font(19., 700).color(if light { black(0.5) } else { white(0.55) });
+            g.text_at(&channel.quality, at.x + at.w - 20. * k, at.y + 28. * k, face.right(), k, tilt, (at.cx(), at.cy()));
+            g.text_at(where_, at.x + 22. * k, at.y + at.h - 28. * k, font(21., 600).within(to.w - 44., 1).color(if light { black(0.5) } else { white(0.55) }), k, tilt, (at.cx(), at.cy()));
         }
         if opening {
             draw::busy(g, at.cx(), at.y + at.h - 50.);
@@ -687,26 +771,34 @@ fn channel_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, chann
     }
     let (at, k, tilt) = card(g, which, to, on, from, draw::Card { link: picture, other: picture, size: Size::Wide, radius: 24., grow: 1.085 }, 0.85);
     if let Some(show) = show {
-        words(g, at, k, tilt, to.w, show, Some(&channel.name), now, false);
+        words(g, at, k, tilt, to.w, show, Some(channel), now, false);
     }
     if opening {
         draw::busy(g, at.cx(), at.cy());
     }
 }
 
-/// What is on, on its card.
+/// What is on, or what will be, on its card. `named`: with the channel's name at the top.
 #[allow(clippy::too_many_arguments)]
-fn words(g: &mut Gfx, at: Rect, k: f32, tilt: (f32, f32), wide: f32, show: &Show, name: Option<&str>, now: DateTime<Utc>, light: bool) {
+fn words(g: &mut Gfx, at: Rect, k: f32, tilt: (f32, f32), wide: f32, show: &Show, named: Option<&Channel>, now: DateTime<Utc>, light: bool) {
     let middle = (at.cx(), at.cy());
     let ink = if light { INK } else { WHITE };
-    if let Some(name) = name {
-        tag(g, name, at.x + 18. * k, at.y + 18. * k, k, 1.);
+    if let Some(channel) = named {
+        tag(g, &channel.name, at.x + 18. * k, at.y + 18. * k, k, 1.);
     }
     g.text_at(&show.title, at.x + 22. * k, at.y + at.h - 70. * k, font(26., 700).within(wide - 44., 1).color(ink), k, tilt, middle);
     let y = at.y + at.h - 32. * k;
+    let small = font(22., 600).color(fade(ink, 0.8));
+    if show.from > now {
+        g.text_at(&times(show), at.x + 22. * k, y, small, k, tilt, middle);
+        if named.is_some_and(|channel| is_reminded(&channel.id, show.from)) {
+            g.sign("bell", at.x + at.w - 36. * k, y, 28. * k, ink);
+        }
+        return;
+    }
     g.tilted_rect(rect(at.x + 22. * k, y - 3. * k, 90. * k, 6. * k), 3., fade(ink, 0.3), tilt);
     g.tilted_rect(rect(at.x + 22. * k, y - 3. * k, (90. * done(show, now)).max(6.) * k, 6. * k), 3., ink, tilt);
-    g.text_at(&guide::remaining((show.to - now).num_minutes()), at.x + 126. * k, y, font(22., 600).color(fade(ink, 0.8)), k, tilt, middle);
+    g.text_at(&guide::remaining((show.to - now).num_minutes()), at.x + 126. * k, y, small, k, tilt, middle);
 }
 
 pub fn draw(tv: &mut Tv, g: &mut Gfx) {
@@ -716,12 +808,12 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let guide_there = g.glide("guide", 0, if live.guide { 1. } else { 0. }, 2.2);
     if guide_there > 0.5 {
         draw_guide(tv, g, time, (guide_there - 0.5) * 2.);
-        chips(tv, g, 86., (guide_there - 0.5) * 2.);
+        chips(tv, g, 45., (guide_there - 0.5) * 2.);
         return;
     }
     let there = 1. - guide_there * 2.;
     let height = UNDER + WIDE.1 + 82.;
-    let first = 208.;
+    let first = 160.;
     let in_cards = live.spot == Spot::Cards;
     let wanted = if in_cards && live.row > 0 { (first + live.row as f32 * height + UNDER + WIDE.1 / 2. - H / 2.).max(0.) } else { 0. };
     let up = g.glide("live scroll", 0, wanted, 1.9);
@@ -737,18 +829,22 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         g.text(&shelf.title, SIDE, y + 22. - 14. * room, HEAD.color(white(there)));
         let col = live.cols.get(&shelf.title).copied().unwrap_or(0);
         let size @ (w, h, gap) = WIDE;
-        let slide = draw::slide(g, mark, col, shelf.channels.len(), size, 1);
+        let slide = draw::slide(g, mark, col, shelf.cards.len(), size, 1);
+        let mixed = [SPORTS, FAVORITES, MORE].contains(&shelf.title.as_str());
         // (Hundreds of channels in a row: only those in sight.)
         let from_c = (((slide - SIDE - w) / (w + gap)).floor().max(0.)) as usize;
-        let to_c = (from_c + 7).min(shelf.channels.len());
-        for c in (from_c..to_c).filter(|c| *c != col).chain(Some(col).filter(|c| *c < shelf.channels.len())) {
+        let to_c = (from_c + 7).min(shelf.cards.len());
+        for c in (from_c..to_c).filter(|c| *c != col).chain(Some(col).filter(|c| *c < shelf.cards.len())) {
             let to = rect(SIDE + c as f32 * (w + gap) - slide, y + UNDER, w, h);
             if to.x > W + 60. || to.x + w < -60. {
                 continue;
             }
-            let channel = &live.channels[shelf.channels[c]];
+            let (place, show) = shelf.cards[c];
+            let channel = &live.channels[place];
+            let show = show.and_then(|show| channel.shows.get(show));
             let opening = live.opening == channel.id && tv.auto.is_some();
-            channel_card(g, hash(&channel.id) ^ mark, to, here && c == col, from, channel, time, opening);
+            let which = hash(&channel.id) ^ mark ^ show.map_or(0, |show| show.from.timestamp() as usize);
+            channel_card(g, which, to, here && c == col, from, channel, show, if mixed { &channel.country } else { "" }, time, opening);
         }
     }
     if live.loading && live.shelves.is_empty() {
@@ -757,16 +853,16 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         }
     }
     nothing(live, g);
-    chips(tv, g, 86. - up, there);
+    chips(tv, g, 45. - up, there);
 }
 
 fn nothing(live: &Live, g: &mut Gfx) {
     let words = if live.sources.is_empty() {
-        "None of your add-ons has channels."
+        "None of your add-ons has TV channels."
     } else if live.failed {
-        "The channels didn’t come. They are asked for again when you come back."
+        "Channels couldn’t be loaded. Open this page again to retry."
     } else if !live.loading && live.shelves.is_empty() {
-        "There’s nothing here right now."
+        "Nothing here right now."
     } else {
         return;
     };
@@ -795,14 +891,14 @@ fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: f32) {
     let at = live.chip.min(chips.len() - 1);
     let to_here: f32 = widths[..at].iter().map(|w| w + gap).sum();
     let room = W - 2. * SIDE - 160.;
-    let from = ((W - whole) / 2.).max(SIDE + 200.);
+    let from = ((W - whole) / 2.).max(SIDE + 214.);
     let mut x = from - g.glide("live chips", 0, (to_here - 800.).clamp(0., (whole - room).max(0.)), 2.4);
     let on = live.spot == Spot::Chips && tv.side.is_none();
     g.look();
     for (i, ((name, sign, chosen), wide)) in shown.iter().zip(&widths).enumerate() {
         let lit = g.spring("live chip", i, if on && i == at { 1. } else { 0. }, 3.2, 0.78);
         let press = g.glide("press", 0, 0., 5.) * if on && i == at { 1. } else { 0. };
-        let to = rect(x, y - 2., *wide, 64.).times(1. + 0.05 * lit - 0.04 * press);
+        let to = rect(x, y, *wide, 64.).times(1. + 0.05 * lit - 0.04 * press);
         if on && i == at {
             draw::set_spot(to);
         }
@@ -907,8 +1003,9 @@ fn draw_guide(tv: &Tv, g: &mut Gfx, now: DateTime<Utc>, there: f32) {
         g.rect(rect(0., y, left - 6., LINE), 0., [0.055, 0.06, 0.08, there]);
         let name = rect(SIDE, y + 3., NAMES - 20., LINE - 8.);
         if channel.own_logo && pictures::get(g, &channel.logo, Size::Mark).is_some() {
-            sign(g, channel, rect(name.x, name.y, 120., name.h), 1., (0., 0.), (110., 56.));
-            g.text(&channel.name, name.x + 134., name.cy(), font(22., 600).within(name.w - 136., 2).color(white((if here { 1. } else { 0.72 }) * there)));
+            // (Its sign says enough; its name is over the guide as soon as one is on it.)
+            let k = g.glide("guide sign", hash(&channel.id), if here { 1. } else { 0. }, 4.);
+            sign(g, channel, name, 1. + 0.08 * k, (0., 0.), (190., 58.));
         } else {
             g.text(&channel.name, name.x, name.cy(), font(25., 700).within(name.w - 10., 2).color(white((if here { 1. } else { 0.78 }) * there)));
         }
@@ -938,7 +1035,7 @@ pub fn around(tv: &Tv, g: &mut Gfx, top: f32, there: f32, col: usize) {
         if to.x > W + 40. || to.x + w < -40. || there < 0.05 {
             continue;
         }
-        channel_card(g, hash(&list[c].id) ^ 73, to, c == col, tv.lean, &list[c], now, false);
+        channel_card(g, hash(&list[c].id) ^ 73, to, c == col, tv.lean, &list[c], None, "", now, false);
         if c == on {
             g.text("Now Playing", to.x + 2., to.y + h + 34., font(22., 600).color(white(0.6 * there)));
         }
@@ -957,6 +1054,21 @@ mod tests {
         assert_eq!(due(&mut all, now).map(|reminder| reminder.title).as_deref(), Some("now"));
         assert_eq!(all.len(), 1);
         assert_eq!(due(&mut all, now), None);
+    }
+
+    #[test]
+    fn rows_where_programmes_are_known() {
+        let now = Utc::now();
+        let show = |title: &str, genre: &str, from: i64| Show { id: String::new(), title: title.into(), text: String::new(), picture: String::new(), genres: vec![genre.into()], from: now + chrono::Duration::minutes(from), to: now + chrono::Duration::minutes(from + 60) };
+        let channel = |id: &str, genres: &[&str], shows: Vec<Show>| Channel { id: id.into(), genres: genres.iter().map(|genre| (*genre).to_owned()).collect(), shows, ..Channel::default() };
+        let all = [
+            channel("news", &["News"], vec![show("Report", "News", -10), show("Tennis Special", "Tennis", 90)]),
+            channel("arena", &["Football", "Tennis"], vec![show("Final", "Football", -30), show("Cup", "Football", 60), show("Cup", "Football", 120)]),
+            channel("quiet", &[], vec![]),
+        ];
+        let rows: Vec<(String, Vec<Card>)> = with_programmes(&all, now, |id| id == "quiet").into_iter().map(|shelf| (shelf.title, shelf.cards)).collect();
+        let row = |title: &str, cards: &[Card]| (title.to_owned(), cards.to_vec());
+        assert_eq!(rows, [row(FAVORITES, &[(2, None)]), row(ON_NOW, &[(1, None), (0, None)]), row(COMING, &[(1, Some(1)), (0, Some(1))]), row(SPORTS, &[(1, None)]), row("News", &[(0, None)]), row(MORE, &[(2, None)])]);
     }
 
     #[test]

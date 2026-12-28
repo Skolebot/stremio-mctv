@@ -141,7 +141,10 @@ impl Tv {
         (row.act)(self, by);
         match (&mut self.menu, old) {
             // It opened the next one, which leads back here.
-            (Some(new), Some(old)) if row.is == Is::Go => new.before = Some(Box::new(old)),
+            (Some(new), Some(old)) if row.is == Is::Go => {
+                (new.from, new.grows) = (old.from, old.grows);
+                new.before = Some(Box::new(old));
+            }
             (Some(_), _) | (None, None) => {}
             (None, Some(old)) if matches!(row.is, Is::Switch(_) | Is::Turn) => {
                 self.menu = Some(old);
@@ -261,7 +264,7 @@ fn title_rows(tv: &Tv, item: &Item) -> Vec<Entry> {
         rows.push(Entry::new("Resume", with(|tv, item| tv.open(item, true))).sign("play"));
     }
     let go = match item.kind.as_str() {
-        "movie" => "Go to Film",
+        "movie" => "Go to Movie",
         "series" => "Go to Show",
         _ => "Open",
     };
@@ -269,7 +272,7 @@ fn title_rows(tv: &Tv, item: &Item) -> Vec<Entry> {
     if matches!(item.kind.as_str(), "movie" | "series") || known {
         rows.push(Entry::new(if kept { "Remove from Library" } else { "Add to Library" }, with(Tv::keep)).sign(if kept { "bin" } else { "plus" }));
         let act: fn(&mut Tv, &Item) = if seen { |tv, item| tv.seen(item, false) } else { |tv, item| tv.seen(item, true) };
-        rows.push(Entry::new(if seen { "Mark as Not Watched" } else { "Mark as Watched" }, with(act)).sign(if seen { "again" } else { "tick" }));
+        rows.push(Entry::new(if seen { "Mark as Unwatched" } else { "Mark as Watched" }, with(act)).sign(if seen { "again" } else { "tick" }));
         let one = One::of(item);
         let from = tv.menu.as_ref().map_or_else(Rect::default, |menu| menu.from);
         rows.push(Entry::new("Add to Playlist", move |tv, _| tv.into_list(from, Grows::Beside, one.clone())).sign("lists").is(Is::Go));
@@ -284,7 +287,7 @@ impl Tv {
     pub fn seen(&mut self, item: &Item, seen: bool) {
         if let Some(preview) = preview_of(item) {
             core::seen(preview, seen);
-            self.say(if seen { "Marked as watched" } else { "Marked as not watched" });
+            self.say(if seen { "Marked as Watched" } else { "Marked as Unwatched" });
         }
     }
 }
@@ -474,13 +477,13 @@ fn draw_reader(tv: &mut Tv, g: &mut Gfx) {
 
 fn draw_typing(tv: &Tv, g: &mut Gfx) {
     let k = g.glide("typing", 0, if tv.typing.is_some() { 1. } else { 0. }, 2.8);
-    let Some(typing) = tv.typing.as_ref().filter(|_| k > 0.01) else {
-        if k > 0.01 {
-            g.rect(rect(0., 0., W, H), 0., black(0.72 * k));
-        }
-        return;
-    };
-    g.rect(rect(0., 0., W, H), 0., black(0.72 * k));
+    if k > 0.01 {
+        // The page behind it is only a glimmer.
+        g.look();
+        g.glass(rect(-90., -90., W + 180., H + 180.), Glass { menu: true, radius: 0., alpha: k, ..Default::default() });
+        g.rect(rect(0., 0., W, H), 0., black(0.52 * k));
+    }
+    let Some(typing) = tv.typing.as_ref().filter(|_| k > 0.01) else { return };
     g.look();
     let up = 30. * (1. - k);
     g.text(&typing.title, W / 2., 330. + up, font(54., 700).center().color(white(k)));

@@ -29,10 +29,11 @@ pub struct Trailer {
     over: String,
 }
 
-/// YouTube's number of a title's trailer.
+/// YouTube's number of a title's trailer, or a link right to it.
 pub fn of(preview: &MetaItemPreview) -> Option<String> {
     preview.trailer_streams.iter().find_map(|stream| match &stream.source {
         StreamSource::YouTube { yt_id } if yt_id.len() == 11 => Some(yt_id.clone()),
+        StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => Some(url.to_string()),
         _ => None,
     })
 }
@@ -99,7 +100,7 @@ impl Tv {
                 }
                 let Some(found) = found else {
                     tv.stop_trailer();
-                    return tv.say("The trailer can’t be shown right now");
+                    return tv.say("The trailer isn’t available right now");
                 };
                 cancel("trailer stop");
                 tv.trailer.asked = true;

@@ -27,7 +27,7 @@ enum Chip {
     Surprise,
 }
 
-const CHIPS: [(Chip, &str); 6] = [(Chip::All, "All"), (Chip::Films, "Films"), (Chip::Series, "Series"), (Chip::Lists, "Playlists"), (Chip::Sort, ""), (Chip::Surprise, "Surprise Me")];
+const CHIPS: [(Chip, &str); 6] = [(Chip::All, "All"), (Chip::Films, "Movies"), (Chip::Series, "TV Shows"), (Chip::Lists, "Playlists"), (Chip::Sort, ""), (Chip::Surprise, "Surprise Me")];
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 enum Sort {
@@ -44,7 +44,7 @@ impl Sort {
         match self {
             Self::Latest => "Latest",
             Self::Name => "A to Z",
-            Self::New => "Not Watched",
+            Self::New => "Unwatched",
         }
     }
 }
@@ -69,6 +69,13 @@ pub struct Shelf {
 /// Something not yet seen if there is any, and not the same as last time.
 fn any<'a>(items: impl Iterator<Item = &'a LibraryItem>, last: &str) -> Option<&'a LibraryItem> {
     crate::people_find::any(items, last, lists::chance() / 97)
+}
+
+impl Shelf {
+    /// The page has gone up.
+    pub fn is_deep(&self) -> bool {
+        self.chip.is_none() && self.open.is_none() && self.at >= if self.chosen == Chip::Lists { LISTS_ACROSS } else { ACROSS }
+    }
 }
 
 impl Tv {
@@ -233,7 +240,7 @@ impl Tv {
                 self.shelf.last.clone_from(&item.id);
                 self.open(&item, false);
             }
-            None => self.say("There’s nothing in your library to pick from"),
+            None => self.say("Your library is empty"),
         }
     }
 
@@ -249,7 +256,7 @@ impl Tv {
                 "right" if many > 0 => shelf.on_buttons = false,
                 "ok" => match shelf.button {
                     0 | 1 => {
-                        let Some(list) = lists::get(open).filter(|list| !list.items.is_empty()) else { return self.say("There’s nothing in it yet") };
+                        let Some(list) = lists::get(open).filter(|list| !list.items.is_empty()) else { return self.say("This playlist is empty") };
                         let items = if self.shelf.button == 1 { lists::shuffled(list.items, lists::chance()) } else { list.items };
                         self.play_list(VecDeque::from(items));
                     }
@@ -286,7 +293,7 @@ impl Tv {
 
     fn name_list(&mut self, id: &str) {
         let (id, name) = (id.to_owned(), lists::get(id).map(|list| list.name).unwrap_or_default());
-        self.type_words("The Playlist’s Name", "", &name, move |tv, words| {
+        self.type_words("Playlist Name", "", &name, move |tv, words| {
             lists::rename(&id, &words);
             tv.fill_library();
         });
@@ -294,7 +301,7 @@ impl Tv {
 
     fn ask_remove(&mut self, id: &str) {
         let id = id.to_owned();
-        self.open_menu("Remove This Playlist?", draw::spot(), Grows::Beside, move |_| {
+        self.open_menu("Delete Playlist?", draw::spot(), Grows::Beside, move |_| {
             let id = id.clone();
             vec![
                 Entry::new("Cancel", |_, _| {}),
@@ -341,7 +348,7 @@ fn entry_rows(id: &str, at: usize) -> Vec<Entry> {
             tv.shelf.at = at.saturating_add_signed(by);
         }
     };
-    let mut rows = vec![Entry::new(if one.kind == "movie" { "Go to Film" } else { "Go to Show" }, move |tv, _| tv.open(&one.shown(), false)).sign("info")];
+    let mut rows = vec![Entry::new(if one.kind == "movie" { "Go to Movie" } else { "Go to Show" }, move |tv, _| tv.open(&one.shown(), false)).sign("info")];
     if at > 0 {
         rows.push(Entry::new("Move Up", shift(-1)).sign("up"));
     }
@@ -350,7 +357,7 @@ fn entry_rows(id: &str, at: usize) -> Vec<Entry> {
     }
     let id = id.to_owned();
     rows.push(
-        Entry::new("Take Out", move |tv, _| {
+        Entry::new("Remove from Playlist", move |tv, _| {
             lists::take_out(&id, at);
             tv.fill_library();
             tv.shelf.at = tv.shelf.at.min(tv.many_here().saturating_sub(1));
@@ -388,7 +395,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let (across, size, below) = if is_lists { (LISTS_ACROSS, WIDE, 118.) } else { (ACROSS, TALL, 86.) };
     let step = size.1 + below;
     let row = shelf.at / across;
-    let top = 218.;
+    let top = 180.;
     let wanted = if shelf.chip.is_some() || row == 0 { 0. } else { (top + row as f32 * step + size.1 / 2. - H / 2. - 10.).max(0.) };
     let up = g.glide("library scroll", shelf.chosen as usize, wanted, 1.9);
     let many = if is_lists { shelf.lists.len() } else { shelf.items.len() };
@@ -406,12 +413,12 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     }
     if many == 0 {
         let words = match shelf.chosen {
-            Chip::Lists => "No playlists yet. Hold OK on a film, a show or an episode, and choose Add to Playlist.",
-            _ => "Nothing here yet. Films and series you add with + come here.",
+            Chip::Lists => "No playlists yet. Press and hold OK on a movie, show or episode, then choose Add to Playlist.",
+            _ => "Movies and shows you add with + appear here.",
         };
         g.text(words, W / 2., 560., font(33., 500).center().within(1000., 3).color(white(0.62)));
     }
-    chips(tv, g, 86. - up, there);
+    chips(tv, g, 45. - up, there);
 }
 
 fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: bool) {
@@ -522,7 +529,7 @@ fn one_list(tv: &Tv, list: &List, g: &mut Gfx, come: f32) {
         button(g, 51 + i, to, shelf.on_buttons && shelf.button == i && tv.side.is_none(), sign, words);
     }
     if list.items.is_empty() {
-        g.text("Hold OK on a film, a show or an episode, and choose Add to Playlist.", 1260., 540., font(30., 500).center().within(760., 3).color(white(0.62)));
+        g.text("Press and hold OK on a movie, show or episode, then choose Add to Playlist.", 1260., 540., font(30., 500).center().within(760., 3).color(white(0.62)));
         return;
     }
     let step = 132.;

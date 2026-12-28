@@ -99,12 +99,12 @@ impl Part {
     fn name(self) -> &'static str {
         match self {
             Self::All => "Settings",
-            Self::Playing => "Playing",
-            Self::Words => "Subtitles and Sound",
+            Self::Playing => "Playback",
+            Self::Words => "Subtitles and Audio",
             Self::Home => "Home",
             Self::Friends => "Friends",
-            Self::Look => "Look",
-            Self::About => "This App",
+            Self::Look => "Appearance",
+            Self::About => "About",
         }
     }
     fn sign(self) -> &'static str {
@@ -120,12 +120,13 @@ impl Part {
     }
     fn hint(self) -> &'static str {
         match self {
-            Self::All | Self::About => "",
-            Self::Playing => "Which source plays, what comes after it, trailers.",
-            Self::Words => "Languages, size, timing, and talk that is easier to hear.",
-            Self::Home => "Which rows Home shows, and in which order. It’s the same in every Stremio app of your account, if the account can hold it.",
-            Self::Friends => "What your friends thought of films, from Trakt and Letterboxd.",
-            Self::Look => "Glass, trailers and small marks.",
+            Self::All => "",
+            Self::About => "Version and updates.",
+            Self::Playing => "Sources, what plays next, and trailers.",
+            Self::Words => "Languages, size, timing and clearer dialogue.",
+            Self::Home => "Choose which rows appear on Home, and in what order. It’s saved in your Stremio account.",
+            Self::Friends => "See what your friends thought, from Trakt and Letterboxd.",
+            Self::Look => "Glass, filler marks and cast photos.",
         }
     }
 }
@@ -167,17 +168,17 @@ impl Tv {
                 rows.push(if core::signed_in() {
                     Entry::new("Sign Out", |tv, _| tv.ask_out()).sign("person").hint(format!("Signed in as {account}. Your library stays in your account."))
                 } else {
-                    Entry::new("Sign In", |tv, _| tv.sign_in()).sign("person").hint("Your library and add-ons from your Stremio account.")
+                    Entry::new("Sign In", |tv, _| tv.sign_in()).sign("person").hint("Get your library and add-ons from your Stremio account.")
                 });
                 rows
             }
             Part::Playing => vec![
-                on("Play the Best Source by Itself", set.best, |set| set.best = !set.best).hint("Play starts the best source that is ready. Off: you choose each time."),
-                on("Help a Slow Source", set.race, |set| set.race = !set.race).hint("When a source takes long, the next one is asked as well, and whichever is there first plays."),
-                on("Match the Film’s Speed", set.rate, |set| set.rate = !set.rate).hint("The television shows as many pictures a second as the film has, so that nothing jerks. It may go black for a moment when a film begins."),
-                on("Next Episode by Itself", set.card, |set| set.card = !set.card).hint("A card with the next episode comes with the credits, and goes on after a few seconds. Back puts it away."),
-                on("Ask if Somebody Is There", set.awake, |set| set.awake = !set.awake).hint("After three episodes without a touch of the remote it waits for a word."),
-                on("Trailers by Themselves", set.trailers, |set| set.trailers = !set.trailers).hint("A trailer without sound plays behind the big picture after a few seconds. It comes from YouTube."),
+                on("Play Best Source Automatically", set.best, |set| set.best = !set.best).hint("Play starts the best source that’s ready. When off, you choose a source each time."),
+                on("Switch When a Source Is Slow", set.race, |set| set.race = !set.race).hint("If a source takes too long to start, the next one is tried too. Whichever is ready first plays."),
+                on("Match Frame Rate", set.rate, |set| set.rate = !set.rate).hint("Switches the TV to the video’s own frame rate for smoother motion. The screen may go black for a moment."),
+                on("Play Next Episode Automatically", set.card, |set| set.card = !set.card).hint("The next episode is offered during the credits and starts after a few seconds. Press Back to stay."),
+                on("Ask If Still Watching", set.awake, |set| set.awake = !set.awake).hint("After three episodes in a row without the remote, playback waits for you."),
+                on("Autoplay Trailers", set.trailers, |set| set.trailers = !set.trailers).hint("Trailers play silently behind the artwork after a few seconds. They come from YouTube."),
             ],
             Part::Words => {
                 let words = self.words_language();
@@ -186,17 +187,17 @@ impl Tv {
                     Entry::new("Subtitles", |tv, _| tv.choose_language("Subtitles", "Off", |tv| tv.words_language(), |set, code| set.subs = if code.is_empty() { "off" } else { code }.to_owned()))
                         .value(none(&words, "Off"))
                         .is(Is::Go)
-                        .hint("Which subtitles come on by themselves. What you choose for a show is remembered for that show."),
+                        .hint("The language that turns on automatically. What you choose for a show is remembered."),
                     Entry::new("Second Language", |tv, _| tv.choose_language("Second Language", "Off", |tv| tv.set.subs2.clone(), |set, code| set.subs2 = code.to_owned()))
                         .value(none(&set.subs2, "Off"))
                         .is(Is::Go)
-                        .hint("Two languages at once, the second one smaller over the first. Good for learning."),
+                        .hint("Shows two languages at once, the second one smaller. Good for learning."),
                     Entry::new("Size", |tv, by| tv.size_words(if by < 0 { -1 } else { 1 })).value(format!("{:.0} %", set.size * 100.)).is(Is::Turn).hint("How large subtitles are."),
-                    on("Put Subtitles Right", set.fit, |set| set.fit = !set.fit).hint("Subtitles from an add-on are compared with those inside the film, and moved to where they belong."),
+                    on("Sync Subtitles", set.fit, |set| set.fit = !set.fit).hint("Subtitles from add-ons are compared with the ones in the video and moved into place."),
                     Entry::new("Audio Language", |tv, _| tv.choose_language("Audio Language", "Original", |tv| tv.set.audio.clone(), |set, code| set.audio = code.to_owned()))
                         .value(none(&set.audio, "Original"))
                         .is(Is::Go)
-                        .hint("Which sound a film starts with, when it has several."),
+                        .hint("The audio track a video starts with when it has several."),
                 ];
                 rows.extend(sound_switches(self).into_iter().map(|row| row.sign("")));
                 rows
@@ -205,9 +206,10 @@ impl Tv {
                 let list = core::read(|tv| rows_order::list(&tv.board, &tv.ctx.profile.addons)).unwrap_or_default();
                 list.iter()
                     .enumerate()
+                    .filter(|(_, one)| !one.live)
                     .map(|(place, one)| {
                         let name = one.title.clone().unwrap_or_else(|| one.name.clone());
-                        Entry::new(name, move |tv, _| tv.row_menu(place)).value(if one.hidden { "Hidden" } else { "" }).is(Is::Go).hint(format!("From {}. OK: move it, hide it, or give it another name.", one.addon))
+                        Entry::new(name, move |tv, _| tv.row_menu(place)).value(if one.hidden { "Hidden" } else { "" }).is(Is::Go).hint(format!("From {}. Press OK to move, hide or rename it.", one.addon))
                     })
                     .collect()
             }
@@ -218,24 +220,24 @@ impl Tv {
                 if friends::has_trakt() {
                     let was = own.trakt.clone();
                     rows.push(
-                        Entry::new("Trakt", move |tv, _| tv.type_words("Your Name on Trakt", "Whom you follow there is known by itself. Your profile has to be public. Nothing: it’s taken away again.", &was, |_, words| friends::be(Place::Trakt, &words)))
+                        Entry::new("Trakt", move |tv, _| tv.type_words("Trakt Username", "People you follow there are found automatically. Your profile must be public. Leave empty to unlink.", &was, |_, words| friends::be(Place::Trakt, &words)))
                             .value(name(&own.trakt))
                             .is(Is::Go)
-                            .hint("Your ratings show up for the other profiles, and those of everybody you follow for you."),
+                            .hint("Your ratings appear for the other profiles. Ratings from people you follow appear for you."),
                     );
                 }
                 let was = own.letterboxd.clone();
                 rows.push(
-                    Entry::new("Letterboxd", move |tv, _| tv.type_words("Your Name on Letterboxd", "Nothing: it’s taken away again.", &was, |_, words| friends::be(Place::Letterboxd, &words)))
+                    Entry::new("Letterboxd", move |tv, _| tv.type_words("Letterboxd Username", "Leave empty to unlink.", &was, |_, words| friends::be(Place::Letterboxd, &words)))
                         .value(name(&own.letterboxd))
                         .is(Is::Go)
-                        .hint("Your ratings and what you wrote show up for the other profiles of this account."),
+                        .hint("Your ratings and reviews appear for the other profiles on this account."),
                 );
                 rows.push(
-                    Entry::new("Add a Friend from Letterboxd", |tv, _| tv.type_words("A Friend’s Name on Letterboxd", "As it stands in the address of their page.", "", |_, words| friends::follow(&words)))
+                    Entry::new("Add Letterboxd Friend", |tv, _| tv.type_words("Friend’s Letterboxd Username", "As shown in the address of their page.", "", |_, words| friends::follow(&words)))
                         .sign("plus")
                         .is(Is::Go)
-                        .hint("Letterboxd doesn’t tell whom you follow, so you say it here."),
+                        .hint("Letterboxd doesn’t share who you follow, so add friends here."),
                 );
                 for friend in &own.follows {
                     let other = friend.clone();
@@ -249,20 +251,20 @@ impl Tv {
                         })
                         .value("Letterboxd")
                         .is(Is::Go)
-                        .hint("OK: take them out."),
+                        .hint("Press OK to remove."),
                     );
                 }
-                rows.push(Entry::new("Show on Home", |_, _| friends::show(friends::own().away)).is(Is::Switch(!own.away)).hint("The row “Your Friends Liked”."));
+                rows.push(Entry::new("Show on Home", |_, _| friends::show(friends::own().away)).is(Is::Switch(!own.away)).hint("Shows the row “Your Friends Liked” on Home."));
                 rows
             }
             Part::Look => vec![
-                on("Liquid Glass", set.glass, |set| set.glass = !set.glass).hint("Glass that bends what is behind it. Off: plain, and lighter for the box."),
-                on("Mark Filler Episodes", set.fillers, |set| set.fillers = !set.fillers).hint("A small mark on episodes of an anime that aren’t from the manga. Nothing is skipped. animefillerlist.com is asked."),
-                on("Pictures of People", set.people, |set| set.people = !set.people).hint("Who is in a film, with a picture, and people in the search. Wikipedia is asked."),
+                on("Liquid Glass", set.glass, |set| set.glass = !set.glass).hint("Glass that bends what’s behind it. Turn it off for a simpler look that’s easier on the device."),
+                on("Mark Filler Episodes", set.fillers, |set| set.fillers = !set.fillers).hint("Adds a small mark to anime episodes that aren’t in the manga. Nothing is skipped. Data from animefillerlist.com."),
+                on("Cast Photos", set.people, |set| set.people = !set.people).hint("Shows photos of the cast, and people in Search. Uses Wikipedia."),
             ],
             Part::About => vec![
-                on("Look for New Versions", set.updates, |set| set.updates = !set.updates).hint("Asks GitHub now and then, and tells you in the sidebar. Off: it never asks."),
-                Entry::new("Version", |_, _| {}).value(env!("CARGO_PKG_VERSION")).hint("Stremio TV is not made by Stremio. It’s free, and its code is on GitHub: Skolebot/stremio-mctv."),
+                on("Check for Updates", set.updates, |set| set.updates = !set.updates).hint("Checks GitHub now and then and shows new versions in the sidebar."),
+                Entry::new("Version", |_, _| {}).value(env!("CARGO_PKG_VERSION")).hint("Stremio TV isn’t made by Stremio. It’s free and open source: github.com/Skolebot/stremio-mctv."),
             ],
         }
     }
@@ -292,7 +294,7 @@ impl Tv {
                 Entry::new("Cancel", |_, _| {}),
                 Entry::new("Sign Out", |tv, _| {
                     core::sign_out();
-                    tv.say("You're signed out");
+                    tv.say("You’re signed out");
                 })
                 .sign("person"),
             ]
@@ -304,7 +306,8 @@ impl Tv {
         self.open_menu("", draw::spot(), Grows::Beside, move |_| {
             let list = core::read(|tv| rows_order::list(&tv.board, &tv.ctx.profile.addons)).unwrap_or_default();
             let Some(one) = list.get(place) else { return vec![] };
-            let last = place + 1 == list.len();
+            let last = !list[place + 1..].iter().any(|one| !one.live);
+            let first = !list[..place].iter().any(|one| !one.live);
             let change = |with: fn(&mut Vec<rows_order::One>, usize) -> usize| {
                 move |tv: &mut Tv, _: i32| {
                     let mut list = core::read(|tv| rows_order::list(&tv.board, &tv.ctx.profile.addons)).unwrap_or_default();
@@ -312,25 +315,25 @@ impl Tv {
                         return;
                     }
                     let to = with(&mut list, place);
+                    tv.pane.at = list[..to].iter().filter(|one| !one.live).count();
                     let addons = core::read(|tv| tv.ctx.profile.addons.clone()).unwrap_or_default();
                     rows_order::change(list, &addons);
-                    tv.pane.at = to;
                 }
             };
             let mut rows = Vec::new();
-            if place > 0 {
-                rows.push(Entry::new("Move Up", change(|list, at| { list.swap(at, at - 1); at - 1 })).sign("up"));
-                rows.push(Entry::new("Move to the Top", change(|list, at| { let one = list.remove(at); list.insert(0, one); 0 })).sign("up"));
+            if !first {
+                rows.push(Entry::new("Move Up", change(|list, at| { let to = list[..at].iter().rposition(|one| !one.live); moved(list, at, to) })).sign("up"));
+                rows.push(Entry::new("Move to Top", change(|list, at| moved(list, at, Some(0)))).sign("up"));
             }
             if !last {
-                rows.push(Entry::new("Move Down", change(|list, at| { list.swap(at, at + 1); at + 1 })).sign("down"));
+                rows.push(Entry::new("Move Down", change(|list, at| { let to = list[at + 1..].iter().position(|one| !one.live).map(|place| at + 1 + place); moved(list, at, to) })).sign("down"));
             }
             rows.push(Entry::new(if one.hidden { "Show" } else { "Hide" }, change(|list, at| { list[at].hidden = !list[at].hidden; at })).sign(if one.hidden { "eye" } else { "hidden" }));
             let (name, own) = (one.title.clone().unwrap_or_else(|| one.name.clone()), one.name.clone());
             rows.push(
                 Entry::new("Rename", move |tv, _| {
                     let own = own.clone();
-                    tv.type_words("The Row’s Name", &format!("Nothing: it’s called “{own}” again."), &name, move |_, words| {
+                    tv.type_words("Row Name", &format!("Leave empty to use “{own}” again."), &name, move |_, words| {
                         let mut list = core::read(|tv| rows_order::list(&tv.board, &tv.ctx.profile.addons)).unwrap_or_default();
                         if let Some(one) = list.get_mut(place) {
                             one.title = (!words.is_empty() && words != own).then(|| capital(&words));
@@ -365,6 +368,14 @@ impl Tv {
 }
 
 /// The remote's keyboard has only small letters.
+/// Another place for a row; over the channels, which are in the list but not on this Home.
+fn moved(list: &mut Vec<rows_order::One>, at: usize, to: Option<usize>) -> usize {
+    let to = to.unwrap_or(at);
+    let one = list.remove(at);
+    list.insert(to, one);
+    to
+}
+
 fn capital(words: &str) -> String {
     words.split(' ').map(|word| {
         let mut letters = word.chars();

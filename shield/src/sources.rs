@@ -4,6 +4,7 @@ use crate::{
     app::{Page, Tv},
     core,
     draw::busy,
+    play::is_live,
     stream_badges,
 };
 use std::time::Duration;
@@ -170,7 +171,9 @@ impl Tv {
             }
             return;
         }
-        let good = self.sources.iter().position(|source| source.good && !self.tried.contains(&source.url));
+        let live = is_live(&self.film.kind);
+        // (Of a channel's sources nobody says much: whichever comes.)
+        let good = self.sources.iter().position(|source| (source.good || live) && !self.tried.contains(&source.url));
         let patient = since(asked) < Duration::from_secs(5);
         if self.loading > 0 && (patient || good.is_none()) && since(asked) < Duration::from_secs(35) {
             return;
@@ -184,7 +187,7 @@ impl Tv {
                     self.stop();
                 }
                 self.fill_film();
-                self.out = !self.sources.is_empty();
+                self.out = !self.sources.is_empty() && !live;
                 self.nothing();
             }
         }
@@ -192,11 +195,13 @@ impl Tv {
 
     fn nothing(&mut self) {
         let words = if self.sources.is_empty() && self.torrents > 0 {
-            "Only torrents were found. They need TorBox or something like it in your add-ons."
+            "Only torrents were found. To play them, add a service such as TorBox to your add-ons."
+        } else if self.sources.is_empty() && is_live(&self.film.kind) {
+            "This channel isn’t available right now"
         } else if self.sources.is_empty() {
-            "No add-on has this one"
+            "No Sources Found"
         } else {
-            "Nothing that's ready. Choose one yourself."
+            "No source is ready yet. Choose one from the list."
         };
         self.say(words);
     }
@@ -243,7 +248,7 @@ pub fn draw(tv: &Tv, g: &mut Gfx) {
     g.glass(to, Glass { menu: true, radius: 52., ..Default::default() });
     g.text("Sources", to.x + 48., to.y + 62., font(40., 700));
     let say = match (tv.sources.len(), tv.loading) {
-        (_, 1..) => "Still looking…".to_owned(),
+        (_, 1..) => "Searching…".to_owned(),
         (0, _) => String::new(),
         (many, _) => format!("{many} found"),
     };

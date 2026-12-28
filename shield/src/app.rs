@@ -3,6 +3,7 @@
 use crate::{
     core::{self, StremioField as Field},
     env,
+    live_guide::plain_name,
     menu::{Menu, Reader, Typing},
     player::{self, Order, Said},
     settings::Set,
@@ -53,8 +54,8 @@ impl Tab {
         match self {
             Self::Search => "Search",
             Self::Home => "Home",
-            Self::Films => "Films",
-            Self::Series => "Series",
+            Self::Films => "Movies",
+            Self::Series => "TV Shows",
             Self::Live => "Live TV",
             Self::Library => "Library",
             Self::Settings => "Settings",
@@ -437,7 +438,7 @@ impl Tv {
 
     pub fn update_came(&mut self, name: String, file: String) {
         if self.update.as_ref().is_none_or(|update| update.0 != name) && self.page != Page::Playing {
-            self.say(&format!("Version {name} is ready. It’s in the sidebar."));
+            self.say(&format!("Stremio TV {name} is available. You’ll find it in the sidebar."));
         }
         self.update = Some((name, file));
     }
@@ -509,7 +510,7 @@ impl Tv {
                 cancel("link");
                 self.page = Page::Rows;
                 self.home.zone = Zone::Top;
-                self.say("You're signed in");
+                self.say("You’re signed in");
             }
             // (Stremio has ended the session: there is nobody to choose any more.)
             if !signed_in && self.page == Page::Who && !self.who_busy() {
@@ -561,7 +562,7 @@ impl Tv {
     /// Whether there is such a member.
     pub fn friends_said(&mut self, words: Result<(), String>) {
         match words {
-            Ok(()) => self.say("Done. Ratings come in a moment."),
+            Ok(()) => self.say("Done. Ratings will appear in a moment."),
             Err(why) => self.say(&why),
         }
     }
@@ -572,7 +573,7 @@ impl Tv {
     }
 
     pub fn rows_unsaved(&mut self) {
-        self.say("Home is changed here, but Stremio couldn’t save it to your account.");
+        self.say("Home was changed on this TV, but couldn’t be saved to your Stremio account.");
     }
 
     // ------------------------------------------------------------ signing in
@@ -611,7 +612,7 @@ impl Tv {
                 }
                 self.code = code.code;
             }
-            Some(Loadable::Err(_)) => self.say("Stremio doesn't answer. Is the TV on the internet?"),
+            Some(Loadable::Err(_)) => self.say("Can’t reach Stremio. Check your internet connection."),
             _ => {}
         }
         if let Some(Loadable::Ready(key)) = data {
@@ -635,7 +636,7 @@ impl Tv {
         let kept = self.is_kept(&item.id);
         if let Some(preview) = preview_of(item) {
             core::keep(preview, !kept);
-            self.say(if kept { "Removed from your library" } else { "Added to your library" });
+            self.say(if kept { "Removed from Library" } else { "Added to Library" });
         }
     }
 
@@ -686,6 +687,7 @@ impl Tv {
                 }
             }
             Page::Who => {}
+            Page::Rows if key == "back" && self.tab == Tab::Search && self.search.who.is_some() => self.leave_person(),
             Page::Rows => match self.tab {
                 Tab::Settings => self.press_settings(key),
                 Tab::Live => self.press_live(key),
@@ -821,8 +823,8 @@ pub fn or(first: String, second: String) -> String {
 
 pub fn kind_name(kind: &str) -> String {
     match kind {
-        "movie" => "Film".to_owned(),
-        "series" => "Series".to_owned(),
+        "movie" => "Movie".to_owned(),
+        "series" => "TV Show".to_owned(),
         other => {
             let mut letters = other.chars();
             letters.next().map(|first| first.to_uppercase().collect::<String>() + letters.as_str()).unwrap_or_default()
@@ -842,7 +844,7 @@ pub fn from_library(item: &LibraryItem) -> Item {
     Item {
         kind: item.r#type.clone(),
         id: item.id.clone(),
-        name: item.name.clone(),
+        name: plain_name(&item.r#type, &item.name).into_owned(),
         card: poster.clone(),
         other: poster.clone(),
         back: or(hub(&item.id, "background"), poster),
@@ -907,7 +909,7 @@ pub fn from_preview(preview: &MetaItemPreview) -> Item {
     Item {
         kind: preview.r#type.clone(),
         id: preview.id.clone(),
-        name: preview.name.clone(),
+        name: plain_name(&preview.r#type, &preview.name).into_owned(),
         back: or(or(link(&preview.background), hub(&preview.id, "background")), poster.clone()),
         logo: or(link(&preview.logo), hub(&preview.id, "logo")),
         other: poster.clone(),

@@ -34,13 +34,17 @@ pub struct Search {
     ideas: Vec<Idea>,
     at: usize,
     people: Vec<Person>,
-    /// Whose films these are.
-    who: Option<Person>,
+    /// Whose films these are: a page of their own, without the keyboard.
+    pub who: Option<Person>,
+    /// What was typed before that.
+    typed: String,
+    /// The title whose page their name was on, and the ones before that.
+    pub came: Option<(Item, Vec<Item>)>,
 }
 
 impl Default for Search {
     fn default() -> Self {
-        Self { words: String::new(), keys: Keys::new(false, false), low: false, ideas: vec![], at: 0, people: vec![], who: None }
+        Self { words: String::new(), keys: Keys::new(false, false), low: false, ideas: vec![], at: 0, people: vec![], who: None, typed: String::new(), came: None }
     }
 }
 
@@ -63,6 +67,10 @@ fn latest(mut all: Vec<(String, chrono::DateTime<chrono::Utc>)>) -> Vec<String> 
 
 impl Tv {
     pub fn open_search(&mut self) {
+        self.search.came = None;
+        if self.search.who.take().is_some() {
+            self.search.words = std::mem::take(&mut self.search.typed);
+        }
         self.search.keys = Keys::new(self.mic, false);
         self.search.low = false;
         // (The list of titles comes once: before the first letter, so that it is there for the second.)
@@ -87,7 +95,7 @@ impl Tv {
     pub fn spoken(&mut self, words: &str) {
         let words = words.trim();
         if words.is_empty() {
-            return self.say("Nothing was heard");
+            return self.say("Sorry, I didn’t catch that");
         }
         if self.typing.is_some() {
             return self.typing_heard(words);
@@ -101,6 +109,7 @@ impl Tv {
     /// Something was typed: suggestions at once, and the search when nobody types any more.
     fn look(&mut self) {
         self.search.who = None;
+        self.search.came = None;
         self.search.at = 0;
         let words = self.search.words.trim().to_owned();
         core::ideas(&words, IDEAS);
@@ -136,6 +145,11 @@ impl Tv {
     }
 
     pub fn fill_ideas(&mut self) {
+        if self.search.who.is_some() {
+            self.search.ideas.clear();
+            self.search.low = false;
+            return;
+        }
         let words = self.search.words.trim().to_owned();
         let small = words.to_lowercase();
         let mut ideas: Vec<Idea> = if words.is_empty() {
@@ -172,11 +186,17 @@ impl Tv {
     /// Everything somebody was in.
     pub fn search_person(&mut self, name: &str, picture: &str) {
         self.stop_trailer();
+        let before = std::mem::take(&mut self.film);
+        let came = if self.page == Page::Title { Some((before.item(), before.trail)) } else { self.search.came.take() };
         self.page = Page::Rows;
-        self.film = Default::default();
         if self.tab != Tab::Search {
             self.tab = Tab::Search;
             self.open_search();
+            self.search.words.clear();
+        }
+        self.search.came = came;
+        if self.search.who.is_none() {
+            self.search.typed = std::mem::take(&mut self.search.words);
         }
         self.leave_rows();
         self.home.zone = Zone::Top;
@@ -184,6 +204,7 @@ impl Tv {
         self.search.words = name.to_owned();
         self.search.low = false;
         self.search.who = Some(Person { name: name.to_owned(), note: String::new(), picture: picture.to_owned() });
+        self.fill_ideas();
         core::search(name);
         self.fill();
         let (name, wanted) = (name.to_owned(), self.set.people);
@@ -204,8 +225,35 @@ impl Tv {
         });
     }
 
+    /// From somebody's films back to the title where their name was, or to what was typed.
+    pub fn leave_person(&mut self) {
+        self.search.who = None;
+        let typed = std::mem::take(&mut self.search.typed);
+        match self.search.came.take() {
+            Some((item, trail)) => {
+                self.search.words.clear();
+                self.show_title(&item, false, trail);
+            }
+            None => {
+                self.search.words = typed;
+                self.leave_rows();
+                self.home.zone = Zone::Top;
+                self.look();
+            }
+        }
+    }
+
     pub fn press_search(&mut self, key: &str) {
         let has_rows = !self.home.lines.is_empty();
+        if self.search.who.is_some() {
+            // (Nothing here to choose from until the rows are there.)
+            match key {
+                "down" | "ok" if has_rows => self.home.zone = Zone::Rows,
+                "left" => self.open_side(),
+                _ => {}
+            }
+            return;
+        }
         let search = &mut self.search;
         if search.low {
             match key {
@@ -263,7 +311,33 @@ impl Tv {
 
 /// Where the first row begins: under the suggestions, when there are some.
 pub fn under(tv: &Tv, g: &mut Gfx) -> f32 {
+    if tv.search.who.is_some() {
+        return 300.;
+    }
     g.glide("under ideas", 0, if tv.search.ideas.is_empty() { 344. } else { 436. }, 2.4)
+}
+
+/// Somebody, over the rows of what they were in.
+fn person(g: &mut Gfx, who: &Person, y: f32) {
+    let there = g.glide("person", hash(&who.name), 1., 2.);
+    let (name, note) = (font(66., 700), font(27., 600));
+    let wide = g.wide(&who.name, name).max(g.wide(&who.note, note));
+    let x = W / 2. - (wide + 206.) / 2.;
+    let to = rect(x, y - 85., 170., 170.);
+    g.shadow(to.moved(0., 14.), 85., 50., 0.4);
+    match pictures::get(g, &who.picture, Size::Portrait) {
+        Some((tex, come)) => {
+            if come < 1. {
+                face(g, "", &who.name, to, 1.);
+            }
+            g.picture(&tex, to, Look { radius: 85., tint: white(come), ..Default::default() });
+        }
+        None => face(g, "", &who.name, to, 1.),
+    }
+    // (The words make room when it's known what they do.)
+    let up = 24. * g.glide("person note", hash(&who.name), if who.note.is_empty() { 0. } else { 1. }, 2.4);
+    g.text(&who.name, x + 206., y - up, name.color(white(there)));
+    g.text(&who.note, x + 209., y + 32., note.color(white(0.66 * up / 24.)));
 }
 
 pub fn draw(tv: &Tv, g: &mut Gfx, scroll: f32) {
@@ -271,18 +345,11 @@ pub fn draw(tv: &Tv, g: &mut Gfx, scroll: f32) {
     let y = 130. - scroll;
     let on = tv.home.zone == Zone::Top && tv.side.is_none();
     if let Some(who) = &search.who {
-        let wide = g.wide(&who.name, font(54., 700)).max(g.wide(&who.note, font(25., 600)));
-        let x = W / 2. - (wide + 132.) / 2.;
-        let to = rect(x, y - 54., 108., 108.);
-        match pictures::get(g, &who.picture, Size::Portrait) {
-            Some((tex, there)) => g.picture(&tex, to, Look { radius: 54., tint: white(there), ..Default::default() }),
-            None => face(g, "", &who.name, to, 1.),
-        }
-        g.text(&who.name, x + 132., y - if who.note.is_empty() { 0. } else { 16. }, font(54., 700));
-        g.text(&who.note, x + 134., y + 32., font(25., 600).color(white(0.62)));
-    } else {
+        return person(g, who, 156. - scroll);
+    }
+    {
         let empty = search.words.is_empty();
-        let words = if empty { "Films, Series and People" } else { &search.words };
+        let words = if empty { "Movies, TV Shows and People" } else { &search.words };
         let wide = g.text(words, W / 2., y, font(57., 700).center().within(1500., 1).color(white(if empty { 0.36 } else { 1. })));
         if !empty && on && !search.low {
             g.rect(rect(W / 2. + wide / 2. + 8., y - 30., 4., 60.), 2., white(0.9));

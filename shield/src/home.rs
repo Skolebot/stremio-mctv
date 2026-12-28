@@ -34,6 +34,8 @@ pub enum Shape {
     /// What friends liked, and who.
     Friends,
     Genres,
+    /// Genres as well, in a page of them: row under row.
+    Tiles,
 }
 
 impl Shape {
@@ -41,13 +43,15 @@ impl Shape {
     pub fn card(self) -> (f32, f32, f32) {
         match self {
             Self::Wide => WIDE,
-            Self::Genres => GENRE,
+            Self::Genres | Self::Tiles => GENRE,
             _ => TALL,
         }
     }
     /// From one row's top to the next one's.
     pub fn height(self) -> f32 {
         let below = match self {
+            // (Only the first has a heading.)
+            Self::Tiles => 40. - UNDER,
             Self::Wide | Self::Genres => 88.,
             Self::Tall => 98.,
             Self::Numbers => 158.,
@@ -56,7 +60,7 @@ impl Shape {
         UNDER + self.card().1 + below
     }
     fn picture(self) -> Size {
-        if matches!(self, Self::Wide | Self::Genres) { Size::Wide } else { Size::Poster }
+        if matches!(self, Self::Wide | Self::Genres | Self::Tiles) { Size::Wide } else { Size::Poster }
     }
 }
 
@@ -68,6 +72,16 @@ pub struct Line {
 }
 
 type Row = (String, Shape, Vec<Item>);
+
+/// What rows are made of.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Of {
+    /// The account's own, in the order and by the names it has for them.
+    Ours,
+    Genre,
+    /// What was found for a word: a row is named after what is in it.
+    Found,
+}
 
 pub struct Home {
     pub zone: Zone,
@@ -185,7 +199,7 @@ impl Tv {
                         rows.push(("Your Friends Liked".to_owned(), Shape::Friends, liked));
                     }
                 }
-                rows.extend(catalogs(&tv.board, &tv.ctx.profile.addons, kind, true));
+                rows.extend(catalogs(&tv.board, &tv.ctx.profile.addons, kind, Of::Ours));
                 // (Once the others are there: a list of genres alone would be a poor page.)
                 if rows.len() > 2 {
                     let genres = genres(&tv.ctx.profile.addons, kind, &rows);
@@ -195,11 +209,12 @@ impl Tv {
                 }
                 rows
             }
-            Tab::Genre => catalogs(&tv.genre, &tv.ctx.profile.addons, "", false),
-            Tab::Search if typed => catalogs(&tv.search, &tv.ctx.profile.addons, "", false),
+            Tab::Genre => catalogs(&tv.genre, &tv.ctx.profile.addons, "", Of::Genre),
+            Tab::Search if typed => catalogs(&tv.search, &tv.ctx.profile.addons, "", Of::Found),
             Tab::Search => {
-                let genres = genres(&tv.ctx.profile.addons, "", &[]);
-                if genres.is_empty() { vec![] } else { vec![("Browse".to_owned(), Shape::Genres, genres)] }
+                let genres = genres(&tv.ctx.profile.addons, "", &catalogs(&tv.board, &tv.ctx.profile.addons, "", Of::Ours));
+                // (Each row has a name of its own, which nobody sees.)
+                genres.chunks(4).enumerate().map(|(i, some)| (if i == 0 { "Browse".to_owned() } else { " ".repeat(i) }, Shape::Tiles, some.to_vec())).collect()
             }
             _ => vec![],
         })
@@ -253,6 +268,9 @@ impl Tv {
             }
         } else {
             home.row = 0;
+            if tab == Tab::Search && self.search.who.is_some() && !home.lines.is_empty() {
+                home.zone = Zone::Rows;
+            }
         }
         let waiting = match tab {
             Tab::Search => typed && home.lines.is_empty() && still_asking(|tv| &tv.search),
@@ -268,9 +286,9 @@ impl Tv {
             });
         }
         home.empty = match tab {
-            _ if cut_off && home.lines.is_empty() => "Nothing answers. Is the TV on the internet? It keeps trying.",
-            Tab::Search if typed && home.lines.is_empty() && !waiting => "Nothing was found.",
-            Tab::Genre if home.lines.is_empty() && !waiting => "None of your add-ons has anything of this.",
+            _ if cut_off && home.lines.is_empty() => "Can’t connect. Check your internet connection. Trying again…",
+            Tab::Search if typed && home.lines.is_empty() && !waiting => "No Results",
+            Tab::Genre if home.lines.is_empty() && !waiting => "None of your add-ons has titles in this genre.",
             _ => "",
         };
         home.busy = waiting && !cut_off;
@@ -297,8 +315,16 @@ impl Tv {
                     line.col = (line.col + 1).min(line.items.len().saturating_sub(1));
                 }
             }
-            "down" => home.row = (home.row + 1).min(home.lines.len().saturating_sub(1)),
-            "up" if home.row > 0 => home.row -= 1,
+            "down" | "up" if key == "down" || home.row > 0 => {
+                let to = if key == "down" { (home.row + 1).min(home.lines.len().saturating_sub(1)) } else { home.row - 1 };
+                home.row = to;
+                // (Straight up and down where all of it is one page.)
+                if let Some(line) = home.lines.get_mut(to).filter(|line| line.shape == Shape::Tiles) {
+                    line.col = col.min(line.items.len().saturating_sub(1));
+                }
+            }
+            // (Over somebody's films there's nothing to choose.)
+            "up" if self.tab == Tab::Search && self.search.who.is_some() => {}
             "up" if hero || self.tab == Tab::Search => {
                 home.zone = Zone::Top;
                 home.button = 0;
@@ -456,8 +482,8 @@ fn genres(addons: &[Descriptor], kind: &str, rows: &[Row]) -> Vec<Item> {
         .collect()
 }
 
-/// `ours`: in the order and by the names that the account has for them.
-pub fn catalogs(from: &CatalogsWithExtra, addons: &[Descriptor], kind: &str, ours: bool) -> Vec<Row> {
+pub fn catalogs(from: &CatalogsWithExtra, addons: &[Descriptor], kind: &str, of: Of) -> Vec<Row> {
+    let ours = of == Of::Ours;
     let order = if ours { rows_order::order(from) } else { (0..from.catalogs.len()).map(|place| (place, None)).collect() };
     let mut rows: Vec<Row> = Vec::new();
     for (place, own) in order {
@@ -492,7 +518,7 @@ pub fn catalogs(from: &CatalogsWithExtra, addons: &[Descriptor], kind: &str, our
             .unwrap_or_else(|| kind_name(&path.id));
         // Stremio's own list of what is watched most. (Of a genre, or found by a word, it's no such list.)
         let numbers = ours && path.id == "top" && matches!(path.r#type.as_str(), "movie" | "series") && name.eq_ignore_ascii_case("popular");
-        let mut title = own.unwrap_or_else(|| row_title(&name, &path.r#type));
+        let mut title = own.unwrap_or_else(|| if of == Of::Found { kinds(&path.r#type) } else { row_title(&name, &path.r#type) });
         // (Two add-ons can have rows of the same name.)
         if rows.iter().any(|(other, ..)| *other == title) {
             title = format!("{title} · {}", addon.map_or("2", |addon| addon.manifest.name.as_str()));
@@ -502,12 +528,26 @@ pub fn catalogs(from: &CatalogsWithExtra, addons: &[Descriptor], kind: &str, our
     rows
 }
 
-pub fn row_title(name: &str, kind: &str) -> String {
-    let kinds = match kind {
-        "movie" => "Films".to_owned(),
+/// More than one of them.
+fn kinds(kind: &str) -> String {
+    match kind {
+        "movie" => "Movies".to_owned(),
+        "series" => "TV Shows".to_owned(),
+        "tv" | "channel" => "Channels".to_owned(),
         other => kind_name(other),
+    }
+}
+
+/// "Popular Movies": what an add-on calls it, and what kind of titles are in it.
+pub fn row_title(name: &str, kind: &str) -> String {
+    let small = name.to_lowercase();
+    let said: &[&str] = match kind {
+        "movie" => &["movie", "film"],
+        "series" => &["series", "show"],
+        "tv" | "channel" => &["channel", "tv"],
+        other => &[other],
     };
-    if name.to_lowercase().contains(&kinds.to_lowercase()) { name.to_owned() } else { format!("{name} {kinds}") }
+    if said.iter().any(|word| small.contains(&word.to_lowercase())) { name.to_owned() } else { format!("{name} {}", kinds(kind)) }
 }
 
 // ------------------------------------------------------------------------------- how it looks
@@ -633,7 +673,7 @@ pub fn shelf(g: &mut Gfx, line: &Line, y: f32, here: bool, from: Lean, salt: usi
         let on = here && c == line.col;
         match line.shape {
             Shape::Wide => going(g, which, to, on, from, item),
-            Shape::Genres => genre(g, which, to, on, from, item),
+            Shape::Genres | Shape::Tiles => genre(g, which, to, on, from, item),
             Shape::Tall => {
                 poster(g, which, to, on, from, item);
                 named(g, which, to, on, &item.name);
@@ -749,9 +789,12 @@ mod tests {
 
     #[test]
     fn rows_have_one_name() {
-        assert_eq!(row_title("Popular", "movie"), "Popular Films");
+        assert_eq!(row_title("Popular", "movie"), "Popular Movies");
+        assert_eq!(row_title("New", "series"), "New TV Shows");
+        assert_eq!(row_title("Films of the Year", "movie"), "Films of the Year");
         assert_eq!(row_title("Series of the Year", "series"), "Series of the Year");
-        assert_eq!(row_title("Channels", "tv"), "Channels Tv");
+        assert_eq!(row_title("Channels", "tv"), "Channels");
+        assert_eq!(kinds("anime"), "Anime");
     }
 
     #[test]

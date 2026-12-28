@@ -173,7 +173,7 @@ async fn ask<T: for<'de> Deserialize<'de> + Send + 'static>(path: &'static str, 
             "Session does not exist" => "You’ve been signed out. Please sign in again.".to_owned(),
             message => message.to_owned(),
         }),
-        Err(_) => Err("Stremio can’t be reached. Is the TV on the internet?".to_owned()),
+        Err(_) => Err("Can’t reach Stremio. Check your internet connection.".to_owned()),
     }
 }
 
@@ -388,7 +388,7 @@ pub async fn open(id: &str, pin: &str) -> Result<bool, String> {
         }
     });
     if !done {
-        return Err("The TV couldn’t keep it. Is its storage full?".to_owned());
+        return Err("Couldn’t save it. Is the TV’s storage full?".to_owned());
     }
     let (done, wait) = oneshot::channel();
     env::open_session(&session.auth_key, session.user);

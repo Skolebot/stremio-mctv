@@ -44,6 +44,8 @@ pub struct One {
     pub title: Option<String>,
     pub addon: String,
     pub hidden: bool,
+    /// Channels: they have a page of their own here, so this one isn't on Home.
+    pub live: bool,
 }
 
 #[derive(Default)]
@@ -153,16 +155,15 @@ fn capital(word: &str) -> String {
 
 /// What Home calls a row by itself. (As `app.rs` does.)
 fn called(name: Option<&str>, kind: &str, id: &str) -> String {
-    let name = name.map_or_else(|| capital(id), str::to_owned);
-    let kinds = if kind == "movie" { "Films".to_owned() } else { capital(kind) };
-    if name.to_lowercase().contains(&kinds.to_lowercase()) { name } else { format!("{name} {kinds}") }
+    let name = name.filter(|name| !name.trim().is_empty()).map_or_else(|| capital(id), str::to_owned);
+    crate::home::row_title(&name, kind)
 }
 
 /// The rows there are on Home, in their order, to change them in.
 pub fn list(board: &CatalogsWithExtra, addons: &[Descriptor]) -> Vec<One> {
     let all = all_rows(addons);
     let rows = arranged(&state().kept.rows, &all);
-    let mut names: HashMap<String, String> = board
+    let mut names: HashMap<String, (String, bool)> = board
         .catalogs
         .iter()
         .filter_map(|catalog| {
@@ -174,14 +175,14 @@ pub fn list(board: &CatalogsWithExtra, addons: &[Descriptor]) -> Vec<One> {
                 .flat_map(|addon| &addon.manifest.catalogs)
                 .find(|catalog| catalog.id == path.id && catalog.r#type == path.r#type)
                 .and_then(|catalog| catalog.name.as_deref());
-            Some((key(request.base.as_str(), &path.r#type, &path.id), called(name, &path.r#type, &path.id)))
+            Some((key(request.base.as_str(), &path.r#type, &path.id), (called(name, &path.r#type, &path.id), crate::play::is_live(&path.r#type))))
         })
         .collect();
     rows.into_iter()
         .filter_map(|row| {
-            let name = names.remove(&row.key)?;
+            let (name, live) = names.remove(&row.key)?;
             let addon = all.iter().find(|(key, _)| *key == row.key).map(|(_, addon)| addon.clone()).unwrap_or_default();
-            Some(One { key: row.key, name, title: row.title, addon, hidden: row.hidden })
+            Some(One { key: row.key, name, title: row.title, addon, hidden: row.hidden, live })
         })
         .collect()
 }
@@ -296,10 +297,10 @@ mod tests {
 
     #[test]
     fn the_list_says_the_order_and_only_names_of_their_own() {
-        let one = |key: &str, title: Option<&str>, hidden| One { key: key.into(), name: "Popular Films".into(), title: title.map(str::to_owned), hidden, ..One::default() };
-        let list = vec![one("c", Some(" Mine "), false), one("a", Some("Popular Films"), true), one("gone", None, false), one("b", Some(" "), false)];
+        let one = |key: &str, title: Option<&str>, hidden| One { key: key.into(), name: "Popular Movies".into(), title: title.map(str::to_owned), hidden, ..One::default() };
+        let list = vec![one("c", Some(" Mine "), false), one("a", Some("Popular Movies"), true), one("gone", None, false), one("b", Some(" "), false)];
         assert_eq!(said(&from_list(list, &all(&["a", "b", "c", "d"]))), ["c=Mine", "-a", "b", "d"]);
-        assert_eq!(called(Some("Popular"), "movie", "top"), "Popular Films");
+        assert_eq!(called(Some("Popular"), "movie", "top"), "Popular Movies");
         assert_eq!(called(Some("New series"), "series", "year"), "New series");
         assert_eq!(called(None, "tv", "channels"), "Channels Tv");
     }

@@ -11,6 +11,7 @@ use crate::{
     lists::One,
     menu::{Entry, Grows, Is, Reader},
     pictures::{self, Size},
+    play::is_live,
     stream_badges,
 };
 use std::collections::{BTreeMap, HashMap};
@@ -190,6 +191,10 @@ impl Tv {
     pub fn open(&mut self, item: &Item, play: bool) {
         let spot = draw::spot();
         self.from = (spot.cx(), spot.cy());
+        // (There's nothing to say of a channel: it plays.)
+        if is_live(&item.kind) {
+            return self.watch_item(item);
+        }
         let mut trail = Vec::new();
         if self.page == Page::Title {
             trail = std::mem::take(&mut self.film.trail);
@@ -201,7 +206,7 @@ impl Tv {
         self.show_title(item, play, trail);
     }
 
-    fn show_title(&mut self, item: &Item, play: bool, trail: Vec<Item>) {
+    pub fn show_title(&mut self, item: &Item, play: bool, trail: Vec<Item>) {
         // (Its trailer may be playing already, behind the big picture.)
         if item.trailer.is_empty() || self.hero().is_none_or(|hero| hero.trailer != item.trailer) {
             self.stop_trailer();
@@ -217,7 +222,7 @@ impl Tv {
             line: item.line.clone(),
             words: item.words.clone(),
             trailer: item.trailer.clone(),
-            label: if play { "One Moment" } else { "Play" }.to_owned(),
+            label: if play { "Loading…" } else { "Play" }.to_owned(),
             busy: true,
             trail,
             ..Film::default()
@@ -264,7 +269,7 @@ impl Tv {
         if all_failed && !self.film.answered {
             self.film.answered = true;
             self.film.busy = false;
-            self.say("None of your add-ons knows this one");
+            self.say("None of your add-ons has this title");
         }
         if let Some(meta) = meta {
             self.fill_meta(&meta, item.as_ref(), |video| watched.as_ref().is_some_and(|watched| watched.get_video(&video.id)));
@@ -370,7 +375,7 @@ impl Tv {
                 label = "Resume".to_owned();
             }
         }
-        film.label = if self.auto.is_some() { "One Moment".to_owned() } else { label };
+        film.label = if self.auto.is_some() { "Loading…".to_owned() } else { label };
         film.line = about(preview, state.filter(|state| !series && state.time_offset > 0).map(|state| left(state.time_offset, state.duration)));
         film.words = stream_badges::clean(preview.description.as_deref().unwrap_or_default());
         film.cast = names(preview, &["actor", "actors", "cast"]).into_iter().take(FACES).collect();
@@ -503,7 +508,7 @@ impl Tv {
                     let kept = self.is_kept(&preview.id);
                     core::keep(preview, !kept);
                     self.film.kept = !kept;
-                    self.say(if kept { "Removed from your library" } else { "Added to your library" });
+                    self.say(if kept { "Removed from Library" } else { "Added to Library" });
                 }
             }
             Do::List => {
@@ -591,7 +596,7 @@ impl Tv {
                     }
                     rows.push(Entry::new("Choose a Source", |tv, _| tv.open_sources()).sign("list"));
                     let seen = core::read(|core| core.ctx.library.items.get(&tv.film.id).is_some_and(|item| item.watched())).unwrap_or(false);
-                    rows.push(Entry::new(if seen { "Mark as Not Watched" } else { "Mark as Watched" }, move |_, _| core::film_seen(!seen)).sign(if seen { "again" } else { "tick" }));
+                    rows.push(Entry::new(if seen { "Mark as Unwatched" } else { "Mark as Watched" }, move |_, _| core::film_seen(!seen)).sign(if seen { "again" } else { "tick" }));
                     rows
                 });
                 true
@@ -612,7 +617,7 @@ fn part_rows(part: &Part, one: &One, from: Rect) -> Vec<Entry> {
             tv.open_sources();
         })
         .sign("list"),
-        Entry::new(if seen { "Mark as Not Watched" } else { "Mark as Watched" }, move |_, _| core::part_seen(video.clone(), !seen)).sign(if seen { "again" } else { "tick" }),
+        Entry::new(if seen { "Mark as Unwatched" } else { "Mark as Watched" }, move |_, _| core::part_seen(video.clone(), !seen)).sign(if seen { "again" } else { "tick" }),
         Entry::new("Mark Season as Watched", move |_, _| core::season_seen(season, true)).sign("tick"),
         Entry::new("Add to Playlist", move |tv, _| tv.into_list(from, Grows::Beside, one.clone())).sign("lists").is(Is::Go),
     ]
@@ -829,14 +834,18 @@ fn top_part(tv: &Tv, g: &mut Gfx, up: f32, there: f32, come: f32) {
         g.text(&film.words, SIDE, y(606.) + down, font(27., 500).within(940., 3).color(white(0.84 * alpha * quiet)));
         // On the right: who is in it, and what friends gave it.
         let (x, wide) = (1270., W - SIDE - 1270.);
-        let small = font(24., 500);
         let mut line = y(690.) + down;
-        for (what, who) in film.makers.iter().take(1).rev().map(|(what, who)| (*what, who.clone())).chain((!film.cast.is_empty()).then(|| ("Starring", film.cast.iter().take(3).cloned().collect::<Vec<_>>().join(", ")))) {
-            let words = format!("{what}  {who}");
-            let face = small.within(wide, 2);
-            let lines = g.lines(&words, face) as f32;
-            line -= (lines - 1.) * 30.;
-            g.text(&words, x, line, face.color(white(0.72 * alpha * quiet)));
+        let makers = film.makers.first().map(|(what, who)| (*what, who.clone()));
+        let cast = (!film.cast.is_empty()).then(|| ("Starring", film.cast.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
+        let words: Vec<_> = makers.into_iter().chain(cast).collect();
+        // (Bright pictures would swallow it.)
+        let tall = words.len() as f32 * 40. + if film.friends.is_empty() { 0. } else { 56. };
+        if tall > 0. {
+            g.glow(rect(x - 20., line + 20. - tall, 620., tall), 50., 130., black(0.42 * alpha * quiet));
+        }
+        for (what, who) in words {
+            let place = g.text(what, x, line, font(24., 600).color(white(0.66 * alpha * quiet))) + 12.;
+            g.text(&who, x + place, line, font(24., 600).within(wide - place, 1).color(white(0.95 * alpha * quiet)));
             line -= 40.;
         }
         let mut at = x;
@@ -966,7 +975,7 @@ fn said(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
         if one.stars > 0. {
             stars(g, now.x + 113., now.y + 80., 24., one.stars, 1.);
         }
-        let words = if one.spoils { "This may give something away." } else { &one.said };
+        let words = if one.spoils { "This review may contain spoilers." } else { &one.said };
         g.text(words, now.x + 28., now.y + 128., font(24., 500).within(w - 56., 3).color(fade(ink, if one.spoils { 0.5 } else { 0.78 })));
     }
 }

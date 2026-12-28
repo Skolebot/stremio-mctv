@@ -47,6 +47,9 @@ pub fn way(link: &str) -> String {
             let number = id.trim_end_matches("/img").parse::<u32>().unwrap_or(0) % 12;
             return format!("{lab}/art/{}{number}.jpg", if what == "poster" { "p" } else if what == "background" { "b" } else { "none" });
         }
+        if link.starts_with("https://cinemeta-catalogs.strem.io/") {
+            return format!("{lab}/feed.json");
+        }
         if let Some(rest) = link.strip_prefix("https://www.stremio.com/images/avatars/avatar-") {
             return format!("{lab}/art/b{}", rest.replace(".png", ".jpg"));
         }

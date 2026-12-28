@@ -563,7 +563,7 @@ pub fn be(place: Place, typed: &str) {
     }
     let name = ratings::tidy_name(typed);
     if name.is_empty() {
-        return said(Err("That can’t be a name there.".to_owned()));
+        return said(Err("That isn’t a valid username.".to_owned()));
     }
     check(place, name, set);
 }
@@ -573,10 +573,10 @@ pub fn follow(typed: &str) {
     let Some(who) = state().who.clone() else { return };
     let name = ratings::tidy_name(typed);
     if name.is_empty() {
-        return said(Err("That can’t be a name on Letterboxd.".to_owned()));
+        return said(Err("That isn’t a valid Letterboxd username.".to_owned()));
     }
     if own().follows.contains(&name) {
-        return said(Err("Already there.".to_owned()));
+        return said(Err("Already added.".to_owned()));
     }
     check(Place::Letterboxd, name, move |name| {
         changed(&who, true, |links| {

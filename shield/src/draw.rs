@@ -53,7 +53,9 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         Page::Title => crate::title::draw(tv, g),
         Page::Playing => crate::play::draw(tv, g),
     }
-    if page == Page::Rows && (tv.tab != Tab::Genre || tv.side.is_some()) {
+    // (A page that was opened from another one has no place in the sidebar.)
+    let deep = tv.tab == Tab::Genre || (tv.tab == Tab::Search && tv.search.who.is_some());
+    if page == Page::Rows && (!deep || tv.side.is_some()) {
         sidebar(tv, g);
     }
     if tv.out || g.glide("sources", 0, 0., 3.) > 0.01 {
@@ -76,12 +78,21 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         tv.opening = crate::who::opening(g, since(when).as_secs_f32());
     }
     let there = g.glide("note", 0, if tv.note.is_empty() { 0. } else { 1. }, 3.);
-    if there > 0.01 && !tv.note.is_empty() {
-        let wide = g.wide(&tv.note, font(29., 600)) + 96.;
-        let to = rect(960. - wide / 2., 60. - 40. * (1. - there), wide, 76.);
-        g.look();
-        g.glass(to, Glass { alpha: there, menu: true, radius: 38., ..Default::default() });
-        g.text(&tv.note, 960., to.cy(), font(29., 600).center().color(white(there)));
+    if there > 0.01 {
+        thread_local!(static WORDS: RefCell<String> = const { RefCell::new(String::new()) });
+        WORDS.with_borrow_mut(|words| {
+            if !tv.note.is_empty() {
+                words.clone_from(&tv.note);
+            }
+            let face = font(27., 600).center();
+            let wide = g.wide(words, face) + 84.;
+            // (Over a film the clock is at the right.)
+            let x = if page == Page::Playing { W / 2. } else { W - 48. - wide / 2. };
+            let to = rect(x - wide / 2., 44. - 40. * (1. - there), wide, 72.);
+            g.look();
+            g.glass(to, Glass { alpha: there, menu: true, radius: 36., ..Default::default() });
+            g.text(words, x, to.cy(), face.color(white(there)));
+        });
     }
 }
 
@@ -435,7 +446,12 @@ pub fn on_film(g: &mut Gfx, words: &str, x: f32, y: f32, face: Font, alpha: f32)
 fn sidebar(tv: &Tv, g: &mut Gfx) {
     let open = g.spring("side", 0, if tv.side.is_some() { 1. } else { 0. }, 2.3, 0.86);
     let now = open.clamp(0., 1.);
-    let scrolled = tv.home.zone == Zone::Rows && (tv.home.row > 0 || tv.has_hero());
+    let scrolled = match tv.tab {
+        Tab::Live => tv.live.is_deep(),
+        Tab::Library => tv.shelf.is_deep(),
+        Tab::Settings => false,
+        _ => tv.home.zone == Zone::Rows && (tv.home.row > 0 || tv.has_hero()),
+    };
     let there = g.glide("side small", 0, if scrolled && tv.side.is_none() { 0. } else { 1. }, 3.);
     if there < 0.01 {
         return;
@@ -510,7 +526,7 @@ fn sidebar(tv: &Tv, g: &mut Gfx) {
 fn sign_in(tv: &mut Tv, g: &mut Gfx) {
     g.gradient(rect(0., 0., W, H), 0., [0.13, 0.15, 0.24, 1.], [0.02, 0.02, 0.04, 1.], (0., 1.));
     g.text("Sign In to Stremio", 170., 330., font(76., 800));
-    g.text("Point your phone's camera at the square, or go to link.stremio.com and type this code.", 170., 424., font(33., 500).within(860., 3).color(white(0.75)));
+    g.text("Scan the code with your phone’s camera, or go to link.stremio.com and enter this code:", 170., 424., font(33., 500).within(860., 3).color(white(0.75)));
     if tv.code.is_empty() {
         busy(g, 200., 600.);
     } else {
