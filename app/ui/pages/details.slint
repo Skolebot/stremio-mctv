@@ -1,4 +1,4 @@
-import { FriendsSay, Friends } from "../components/friends.slint";
+import { FriendsSay, FriendsWrote, FriendWrote, Friends } from "../components/friends.slint";
 import { ScrollView, ListView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
 import { Tv, BigTitle, TvPlay, TvPill, TvStrip, TvRow, RoundButton } from "../components/cinema.slint";
@@ -428,7 +428,7 @@ export component DetailsPage inherits Rectangle {
     private property <bool> panel-out: root.panel-shown && !(root.eager && root.waited < 10 && !root.from-card);
     private property <length> shelf: (root.failed ? 118 * u : root.is-series ? 236 * u : 0px) + root.peek;
     in property <string> title-id;
-    changed title-id => { root.leave-trailer(); root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; }
+    changed title-id => { root.leave-trailer(); root.sources-open = false; root.eager = false; root.play-soon = false; page.viewport-y = 0; root.reading = -1; }
 
     // Where the menu comes out of: the Play button, unless an episode was clicked.
     private property <bool> from-card: false;
@@ -562,9 +562,12 @@ export component DetailsPage inherits Rectangle {
     in property <[string]> director-initials: [];
     callback related-selected(string, string, string);
     callback poster-requested(string);
-    private property <bool> has-more: !root.failed && (root.related.length > 0 || root.cast.length > 0);
+    private property <bool> has-more: !root.failed && (root.related.length > 0 || root.cast.length > 0 || Friends.reviews.length > 0);
     // How far the first row reaches up into the window, to show that it's there.
     private property <length> peek: !root.has-more ? 0px : (root.is-series ? 40 * u : 112 * u);
+    private property <length> row-wrote: Friends.reviews.length > 0 ? 232 * u : 0px;
+    // Which friend's words are open to be read.
+    private property <int> reading: -1;
     private property <length> row-related: root.related.length > 0 ? 318 * u : 0px;
     private property <length> row-cast: root.cast.length > 0 ? 196 * u : 0px;
     private property <length> down: -page.viewport-y;
@@ -593,7 +596,7 @@ export component DetailsPage inherits Rectangle {
     in property <bool> covered;
     private property <string> trailer-of: "";
     private property <bool> stays: root.has-trailer && !root.loading && !root.failed && !root.covered && !root.is-channel && !root.panel-out
-        && !root.share-modal-open && root.down < 80 * u && !Shown.away && Behind.on;
+        && root.reading < 0 && !root.share-modal-open && root.down < 80 * u && !Shown.away && Behind.on;
     changed stays => { root.leave-trailer(); }
 
     function leave-trailer() {
@@ -627,7 +630,7 @@ export component DetailsPage inherits Rectangle {
     page := Flickable {
         interactive: false;
         viewport-width: self.width;
-        viewport-height: root.height - root.peek + root.row-related + root.row-cast + (root.has-more ? 30 * u : 0px);
+        viewport-height: root.height - root.peek + root.row-wrote + root.row-related + root.row-cast + (root.has-more ? 30 * u : 0px);
 
         if (root.loading) : VerticalLayout {
             x: root.edge;
@@ -811,10 +814,20 @@ export component DetailsPage inherits Rectangle {
             }
         }
 
+        // ---- what friends wrote
+        if (Friends.reviews.length > 0 && !root.loading && !root.failed) : FriendsWrote {
+            x: 0;
+            y: root.height - root.peek;
+            width: root.width;
+            unit: root.unit;
+            edge: root.edge;
+            read(i) => { root.reading = i; }
+        }
+
         // ---- others like it
         if (root.related.length > 0 && !root.loading && !root.failed) : TvRow {
             x: 0;
-            y: root.height - root.peek;
+            y: root.height - root.peek + root.row-wrote;
             width: root.width;
             lead: 6 * u;
             unit: root.unit;
@@ -828,7 +841,7 @@ export component DetailsPage inherits Rectangle {
         // ---- who is in it
         if (root.cast.length > 0 && !root.loading && !root.failed) : Rectangle {
             x: root.edge;
-            y: root.height - root.peek + root.row-related;
+            y: root.height - root.peek + root.row-wrote + root.row-related;
             width: root.width - 2 * root.edge;
             height: root.row-cast;
             Text { x: 0; y: 0; height: 26 * u; text: @tr("Cast & Crew"); color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
@@ -863,6 +876,8 @@ export component DetailsPage inherits Rectangle {
             TvPill { u: root.u; label: @tr("Try Again"); clicked => { root.retry(); } }
         }
     }
+
+    if (root.reading >= 0 && root.reading < Friends.reviews.length) : FriendWrote { z: 90; u: root.u; one: Friends.reviews[root.reading]; close => { root.reading = -1; } }
 
     // How large the season is to be.
     if (root.get-open) : TouchArea { z: 60; clicked => { root.get-open = false; } scroll-event => { root.get-open = false; return accept; } }
@@ -922,6 +937,7 @@ export component DetailsPage inherits Rectangle {
     in property <int> escapes;
     changed escapes => {
         if (root.stream-context-open) { root.stream-context-open = false; }
+        else if (root.reading >= 0) { root.reading = -1; }
         else if (root.share-modal-open) { root.share-modal-open = false; }
         else if (root.season-menu-open) { root.season-menu-open = false; }
         else if (root.get-open) { root.get-open = false; }

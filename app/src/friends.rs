@@ -83,7 +83,11 @@ struct Heard {
     own: Vec<Rated>,
     /// Who was linked to whom then: with others it's out of date at once.
     linked: BTreeMap<String, Links>,
+    /// How it was read. (What an older version left lacks the reviews.)
+    form: u8,
 }
+
+const FORM: u8 = 1;
 
 #[derive(Default)]
 struct State {
@@ -161,7 +165,7 @@ fn draw() {
 /// Asks everybody anew, if it's time. (At once, if somebody was added.)
 pub fn look(now: bool) {
     let mut state = state();
-    let fresh = state.heard.at.is_some_and(|at| Utc::now() - at < FRESH) && state.heard.linked == state.links;
+    let fresh = state.heard.at.is_some_and(|at| Utc::now() - at < FRESH) && state.heard.linked == state.links && state.heard.form == FORM;
     if fresh && !now {
         return;
     }
@@ -173,7 +177,7 @@ pub fn look(now: bool) {
     let (who, links, before, turn) = (state.who.clone(), state.links.clone(), state.heard.clone(), state.turn);
     let nobody = !links.values().any(Links::anybody);
     if nobody {
-        state.heard = Heard { at: Some(Utc::now()), ..Heard::default() };
+        state.heard = Heard { at: Some(Utc::now()), linked: state.links.clone(), form: FORM, ..Heard::default() };
     }
     let asking = tokio::spawn(async move {
         let place = format!("friends:{who}");
@@ -307,7 +311,7 @@ impl Round {
         }
         people.retain(|one| !one.rated.is_empty());
         let now = Utc::now();
-        Heard { at: Some(if self.later { now - FRESH + AGAIN } else { now }), people, own, linked }
+        Heard { at: Some(if self.later { now - FRESH + AGAIN } else { now }), people, own, linked, form: FORM }
     }
 }
 
@@ -361,31 +365,45 @@ fn face(link: &str) -> slint::Image {
 
 /// What friends say about the title whose page is open.
 pub fn title(ui: &MainWindow, id: &str) {
-    let said: Vec<FriendRating> = {
+    let (said, reviews): (Vec<FriendRating>, Vec<FriendRating>) = {
         let state = state();
         let mut said: Vec<_> = state
             .heard
             .people
             .iter()
-            .filter_map(|friend| Some((friend, friend.rated.iter().filter(|rated| !id.is_empty() && rated.imdb == id).max_by_key(|rated| rated.when)?)))
+            .filter_map(|friend| {
+                // (Somebody may be on both sites: the stars from one, the words from the other.)
+                let about = || friend.rated.iter().filter(|rated| !id.is_empty() && rated.imdb == id);
+                let mut one = about().filter(|rated| rated.stars > 0.0).max_by_key(|rated| rated.when).or_else(|| about().next())?.clone();
+                if let Some(written) = about().filter(|rated| !rated.said.is_empty()).max_by_key(|rated| rated.when) {
+                    (one.said, one.link, one.spoils) = (written.said.clone(), written.link.clone(), written.spoils);
+                }
+                Some((friend, one))
+            })
             .collect();
         said.sort_by(|a, b| b.1.stars.total_cmp(&a.1.stars));
-        said.into_iter()
-            .take(8)
+        let said: Vec<FriendRating> = said
+            .into_iter()
             .map(|(friend, rated)| FriendRating {
                 name: friend.name.as_str().into(),
                 letter: letter(&friend.name),
                 stars: rated.stars,
                 picture: face(&friend.picture),
                 picture_url: friend.picture.as_str().into(),
+                said: rated.said.into(),
+                link: rated.link.into(),
+                spoils: rated.spoils,
             })
-            .collect()
+            .collect();
+        let reviews = said.iter().filter(|one| !one.said.is_empty()).take(12).cloned().collect();
+        (said.into_iter().take(8).collect(), reviews)
     };
     let friends = ui.global::<Friends>();
     if said.is_empty() && friends.get_said().row_count() == 0 {
         return;
     }
     friends.set_said(ModelRc::new(VecModel::from(said)));
+    friends.set_reviews(ModelRc::new(VecModel::from(reviews)));
 }
 
 /// Pictures have come: is one of them a friend's?
@@ -539,6 +557,13 @@ pub fn setup(ui: &MainWindow, runtime: &App) {
         change(&me(), |links| links.follows.retain(|other| *other != name.as_str()));
         draw();
         look(true);
+    });
+    friends.on_read_there(|link| {
+        if !link.is_empty()
+            && let Err(error) = open::that_detached(link.as_str())
+        {
+            tracing::warn!(%error, "the review's page could not be opened");
+        }
     });
     friends.on_show(|shown| {
         change(&me(), |links| links.away = !shown);

@@ -37,9 +37,13 @@ pub struct Rated {
     pub kind: String,
     pub title: String,
     pub year: i32,
-    /// 0.5 to 5.
+    /// 0.5 to 5, or nought: only written about.
     pub stars: f32,
     pub when: DateTime<Utc>,
+    /// What they wrote, where that is, and whether it gives something away.
+    pub said: String,
+    pub link: String,
+    pub spoils: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -248,6 +252,7 @@ fn rated_in(text: &str) -> Result<Vec<Rated>, Trouble> {
                 year: media.year.unwrap_or_default(),
                 stars: (1..=10).contains(&item.rating).then(|| f32::from(item.rating) / 2.0)?,
                 when: item.rated_at,
+                ..Rated::default()
             })
         })
         .collect())
@@ -299,6 +304,9 @@ struct Entry {
     year: i32,
     stars: f32,
     when: DateTime<Utc>,
+    said: String,
+    link: String,
+    spoils: bool,
 }
 
 /// CDATA sections written as ordinary escaped text, so that nothing in a review looks like a tag.
@@ -358,17 +366,67 @@ fn tag(xml: &str, name: &str) -> Option<String> {
     Some(unescaped(inside.trim()))
 }
 
-/// Lists and films without stars give nothing.
+/// Longer than this is read where it was written.
+const MOST_SAID: usize = 1500;
+const SPOILS: &str = "This review may contain spoilers.";
+
+/// The words of a review, without its tags; each paragraph on a line of its own.
+fn words_of(html: &str) -> String {
+    let html = html.replace(['\n', '\r'], " ");
+    let mut parts = html.split('<');
+    let mut text = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (tag, rest) = part.split_once('>').unwrap_or((part, ""));
+        let tag = tag.trim_start_matches('/').split([' ', '/']).next().unwrap_or_default().to_ascii_lowercase();
+        if matches!(tag.as_str(), "p" | "br" | "blockquote" | "li" | "div") {
+            text.push('\n');
+        }
+        text.push_str(rest);
+    }
+    let lines = text.lines().map(|line| unescaped(&line.split_whitespace().collect::<Vec<_>>().join(" ")));
+    lines.filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+/// Not longer than so many letters, and never in the middle of a word.
+fn shortened(text: String, most: usize) -> String {
+    let Some((end, _)) = text.char_indices().nth(most) else { return text };
+    let cut = &text[..end];
+    let cut = cut.rfind(char::is_whitespace).map_or(cut, |space| &cut[..space]);
+    format!("{}…", cut.trim_end_matches([' ', ',', '.', '\n']))
+}
+
+/// What was written about a film, and whether it gives something away. (A film only watched says so in the same place.)
+fn review(item: &str) -> (String, bool) {
+    let Some(html) = tag(item, "description").filter(|_| item.contains("letterboxd-review-")) else { return Default::default() };
+    let words = words_of(&html);
+    let spoils = words.starts_with(SPOILS);
+    let words = words.strip_prefix(SPOILS).unwrap_or(&words).trim().to_owned();
+    (shortened(words, MOST_SAID), spoils)
+}
+
+/// Only Letterboxd's own pages are ever opened.
+fn its_page(link: String) -> String {
+    if ["https://letterboxd.com/", "https://boxd.it/"].iter().any(|site| link.starts_with(site)) { link } else { String::new() }
+}
+
+/// Lists, and films with neither stars nor words, give nothing.
 fn entry(item: &str) -> Option<Entry> {
-    let stars: f32 = tag(item, "letterboxd:memberRating")?.parse().ok()?;
+    let (said, spoils) = review(item);
+    let stars: f32 = tag(item, "letterboxd:memberRating").and_then(|stars| stars.parse().ok()).unwrap_or(0.0);
+    if stars == 0.0 && said.is_empty() {
+        return None;
+    }
     let day = NaiveDate::parse_from_str(&tag(item, "letterboxd:watchedDate")?, "%Y-%m-%d").ok()?;
     Some(Entry {
         tmdb: tag(item, "tmdb:movieId").filter(|id| !id.is_empty())?,
         title: tag(item, "letterboxd:filmTitle")?,
         year: tag(item, "letterboxd:filmYear").and_then(|year| year.parse().ok()).unwrap_or_default(),
-        stars: (0.5..=5.0).contains(&stars).then_some(stars)?,
+        stars: (stars == 0.0 || (0.5..=5.0).contains(&stars)).then_some(stars)?,
         // Only the day is known.
         when: day.and_hms_opt(12, 0, 0)?.and_utc(),
+        link: if said.is_empty() { String::new() } else { its_page(tag(item, "link").unwrap_or_default()) },
+        said,
+        spoils,
     })
 }
 
@@ -381,10 +439,22 @@ fn feed(xml: &str) -> Option<(String, Vec<Entry>)> {
     let name = title.strip_prefix("Letterboxd - ").unwrap_or(&title).to_owned();
     let mut entries: Vec<Entry> = items.filter_map(|item| entry(item.split("</item>").next()?)).collect();
     entries.sort_by_key(|one| std::cmp::Reverse(one.when));
-    // Seen again: the latest word counts.
-    let mut had = HashSet::new();
-    entries.retain(|one| had.insert(one.tmdb.clone()));
-    Some((name, entries))
+    // Seen again: the latest word counts, but what was written earlier is still what they wrote.
+    let mut once: Vec<Entry> = Vec::with_capacity(entries.len());
+    for one in entries {
+        match once.iter_mut().find(|had| had.tmdb == one.tmdb) {
+            Some(had) => {
+                if had.said.is_empty() {
+                    (had.said, had.link, had.spoils) = (one.said, one.link, one.spoils);
+                }
+                if had.stars == 0.0 {
+                    had.stars = one.stars;
+                }
+            }
+            None => once.push(one),
+        }
+    }
+    Some((name, once))
 }
 
 async fn member_feed(client: &reqwest::Client, user: &str) -> Result<(String, Vec<Entry>), Trouble> {
@@ -486,7 +556,7 @@ fn rated_films(entries: Vec<Entry>, known: &HashMap<String, String>) -> Vec<Rate
         .into_iter()
         .filter_map(|one| {
             let imdb = known.get(&one.tmdb).filter(|imdb| !imdb.is_empty())?.clone();
-            Some(Rated { imdb, kind: "movie".to_owned(), title: one.title, year: one.year, stars: one.stars, when: one.when })
+            Some(Rated { imdb, kind: "movie".to_owned(), title: one.title, year: one.year, stars: one.stars, when: one.when, said: one.said, link: one.link, spoils: one.spoils })
         })
         .collect()
 }
@@ -791,5 +861,34 @@ mod tests {
         can(trakt_ratings(&client, "", "a"));
         can(letterboxd_member(&client, "a"));
         can(letterboxd(&client, "a", &mut known));
+    }
+
+    #[test]
+    fn a_review_is_read_with_its_words_and_its_warning() {
+        let item = |id: &str, extra: &str, html: &str| {
+            format!(
+                r#"<title>x</title> <link>https://letterboxd.com/anna/film/heat/</link> <guid isPermaLink="false">letterboxd-{id}-1</guid>
+                <letterboxd:watchedDate>2026-12-01</letterboxd:watchedDate> <letterboxd:filmTitle>Heat</letterboxd:filmTitle>
+                <letterboxd:filmYear>1995</letterboxd:filmYear> {extra} <tmdb:movieId>949</tmdb:movieId>
+                <description><![CDATA[ {html} ]]></description>"#
+            )
+        };
+        let stars = "<letterboxd:memberRating>4.5</letterboxd:memberRating>";
+        let read = |item: &str| entry(&without_cdata(item));
+
+        let one = read(&item("review", stars, "<p><img src=\"x.jpg\"/></p> <p>It&#039;s <i>so</i> good &amp; long.</p>\n<p>Twice<br />over.</p>")).unwrap();
+        assert_eq!((one.said.as_str(), one.spoils), ("It's so good & long.\nTwice\nover.", false));
+        assert_eq!(one.link, "https://letterboxd.com/anna/film/heat/");
+        let spoilt = read(&item("review", stars, "<p><img src=\"x.jpg\"/></p> <p><em>This review may contain spoilers.</em></p> <p>He goes back.</p>")).unwrap();
+        assert_eq!((spoilt.said.as_str(), spoilt.spoils), ("He goes back.", true));
+        // Only watched: that isn't something they wrote.
+        let watched = read(&item("watch", stars, "<p><img src=\"x.jpg\"/></p> <p>Watched on Tuesday December 1, 2026.</p>")).unwrap();
+        assert_eq!((watched.said.as_str(), watched.link.as_str()), ("", ""));
+        // Words without stars count, neither doesn't.
+        assert_eq!(read(&item("review", "", "<p>Hm.</p>")).unwrap().stars, 0.0);
+        assert!(read(&item("watch", "", "<p>Watched on Tuesday.</p>")).is_none());
+        assert_eq!(its_page("https://evil.example/letterboxd.com/".to_owned()), "");
+        assert_eq!(shortened("one two, three".to_owned(), 9), "one two…");
+        assert_eq!(shortened("øøø".to_owned(), 3), "øøø");
     }
 }

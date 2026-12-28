@@ -4,7 +4,7 @@ import { PillButton } from "button.slint";
 import { ToggleSwitch } from "toggle.slint";
 import { SettingsOption } from "settings_option.slint";
 import { NativeTextField } from "text_input.slint";
-import { Tv, Portrait, Stars } from "cinema.slint";
+import { Tv, Portrait, Stars, TvStrip, TvPill } from "cinema.slint";
 
 export struct FriendRating {
     name: string,
@@ -12,6 +12,10 @@ export struct FriendRating {
     stars: float,
     picture: image,
     picture-url: string,
+    // What they wrote, where, and whether it gives something away.
+    said: string,
+    link: string,
+    spoils: bool,
 }
 
 export global Friends {
@@ -28,6 +32,8 @@ export global Friends {
     in-out property <bool> busy;
     // About the title whose page is open.
     in-out property <[FriendRating]> said;
+    in-out property <[FriendRating]> reviews;
+    callback read-there(string);
     callback be-trakt(string);
     callback be-letterboxd(string);
     callback follow(string);
@@ -109,6 +115,118 @@ export component FriendsSay inherits HorizontalLayout {
         spacing: 6 * u;
         VerticalLayout { alignment: center; Portrait { width: 24 * u; height: 24 * u; letter: one.letter; picture: one.picture; } }
         Text { text: one.name; color: #ffffffd9; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; vertical-alignment: center; }
-        Stars { u: root.u; stars: one.stars; }
+        if (one.stars > 0) : Stars { u: root.u; stars: one.stars; }
+    }
+}
+
+component Who inherits HorizontalLayout {
+    in property <length> u: 1px;
+    in property <FriendRating> one;
+    spacing: 8 * u;
+    VerticalLayout { alignment: center; Portrait { width: 26 * u; height: 26 * u; letter: one.letter; picture: one.picture; } }
+    Text { horizontal-stretch: 1; text: one.name; color: white; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 600; vertical-alignment: center; overflow: elide; }
+    if (one.stars > 0) : Stars { u: root.u; stars: one.stars; }
+}
+
+// What friends wrote about it: a card for each, that opens to be read.
+export component FriendsWrote inherits Rectangle {
+    in property <length> unit;
+    in property <length> edge;
+    private property <length> u: root.unit / 14;
+    callback read(int);
+    height: 232 * u;
+    Text { x: root.edge; y: 0; height: 26 * u; text: @tr("What Your Friends Wrote"); color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
+    strip := TvStrip {
+        y: 36 * u;
+        width: root.width;
+        height: 172 * u;
+        unit: root.unit;
+        edge: root.edge;
+        card-width: 316 * u;
+        count: Friends.reviews.length;
+        for slot in strip.slots : Rectangle {
+            private property <int> i: strip.at(slot);
+            private property <FriendRating> one: Friends.reviews[self.i];
+            x: strip.place(self.i);
+            y: 4 * u;
+            width: 316 * u;
+            height: 160 * u;
+            border-radius: 16 * u;
+            background: hit.has-hover ? #ffffff1f : #ffffff14;
+            animate background { duration: 160ms; }
+            transform-scale: hit.pressed ? 0.98 : 1;
+            animate transform-scale { duration: 180ms; easing: ease-out; }
+            accessible-role: button;
+            accessible-label: self.one.name;
+            accessible-action-default => { root.read(self.i); }
+            clip: true;
+            VerticalLayout {
+                alignment: start;
+                padding: 14 * u;
+                spacing: 10 * u;
+                Who { u: root.u; one: one; height: 26 * u; }
+                Text {
+                    // (Whole lines only.)
+                    height: (one.spoils ? 4 : 5) * 17 * u;
+                    text: one.spoils ? @tr("This review may give something away.") : one.said;
+                    color: one.spoils ? Tv.second : #ffffffd9;
+                    font-family: Tv.text-font; font-size: 13.5 * u; wrap: word-wrap; overflow: elide; vertical-alignment: top;
+                }
+                if (one.spoils) : Text { text: @tr("Read Anyway"); color: Tv.accent; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
+            }
+            hit := TouchArea { mouse-cursor: pointer; clicked => { root.read(parent.i); } }
+        }
+    }
+}
+
+// One of them, whole.
+export component FriendWrote inherits Rectangle {
+    in property <length> u: 1px;
+    in property <FriendRating> one;
+    callback close;
+    private property <float> out: 0;
+    init => { root.out = 1; }
+    animate out { duration: 300ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    background: rgba(0, 0, 0, 0.45 * root.out);
+    TouchArea { clicked => { root.close(); } scroll-event => { return accept; } }
+    Rectangle {
+        width: min(560 * u, root.width - 60 * u);
+        height: min(root.height - 90 * u, 60 * u + 72 * u + words.preferred-height + 24 * u);
+        border-radius: 26 * u;
+        background: Tv.glass-panel;
+        drop-shadow-blur: 40 * u;
+        drop-shadow-offset-y: 14 * u;
+        drop-shadow-color: #00000080;
+        transform-scale: 0.94 + 0.06 * root.out;
+        TouchArea { }
+        Who { x: 24 * u; y: 20 * u; width: parent.width - 48 * u; height: 30 * u; u: root.u; one: root.one; }
+        page := Flickable {
+            y: 64 * u;
+            height: parent.height - 64 * u - 72 * u;
+            interactive: false;
+            viewport-width: self.width;
+            viewport-height: max(self.height, words.preferred-height);
+            words := Text {
+                x: 24 * u;
+                width: parent.width - 48 * u;
+                height: self.preferred-height;
+                text: root.one.said;
+                color: #ffffffe6; font-family: Tv.text-font; font-size: 14.5 * u; wrap: word-wrap;
+            }
+        }
+        TouchArea {
+            y: page.y; height: page.height;
+            scroll-event(e) => { page.viewport-y = clamp(page.viewport-y + e.delta-y, page.height - page.viewport-height, 0px); return accept; }
+        }
+        HorizontalLayout {
+            y: parent.height - 56 * u;
+            x: 24 * u;
+            width: parent.width - 48 * u;
+            height: 40 * u;
+            spacing: 12 * u;
+            alignment: end;
+            if (root.one.link != "") : TvPill { u: root.u; label: @tr("Read on Letterboxd"); clicked => { Friends.read-there(root.one.link); } }
+            TvPill { u: root.u; label: @tr("Done"); background: self.has-hover ? #ffffff : #ffffffe6; dark: true; clicked => { root.close(); } }
+        }
     }
 }
