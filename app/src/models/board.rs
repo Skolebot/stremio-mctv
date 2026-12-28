@@ -348,6 +348,21 @@ fn find_preview<'a>(board: &'a CatalogsWithExtra, id: &str) -> Option<&'a MetaIt
         .find(|item| item.id == id)
 }
 
+/// Whether one episode comes right after the other: only then is it sure which one is next.
+fn follows(before: &str, video: &str) -> bool {
+    let number = |video: &str| {
+        let mut parts = video.rsplit(':');
+        let episode = parts.next()?.parse::<u32>().ok()?;
+        Some((parts.next()?.parse::<u32>().ok()?, episode))
+    };
+    match (number(before), number(video)) {
+        (Some((s, e)), Some((season, episode))) => {
+            (season == s && episode == e + 1) || (season == s + 1 && episode == 1)
+        }
+        _ => false,
+    }
+}
+
 /// What the wide card says under the title: "S1, E4 · 23 min left".
 fn progress_words(media_type: &str, video_id: Option<&str>, offset_ms: u64, duration_ms: u64) -> String {
     let mut words = Vec::with_capacity(2);
@@ -513,7 +528,7 @@ pub fn sync(
 ) {
     // Which of them can go on at once, from the source they were last watched from.
     let mut can_play = vec![false; continue_watching.items.len()];
-    // A show that was seen to its end, until new episodes came: the first of those is what comes next.
+    // A show that was seen to its end, until new episodes came: the one after the last that was seen, if it is there.
     let mut comes_next: Vec<Option<String>> = vec![None; continue_watching.items.len()];
     if let Ok(model) = runtime.model() {
         let show_warning = model
@@ -531,7 +546,8 @@ pub fn sync(
             let library_item = &item.library_item;
             if library_item.state.time_offset == 0 {
                 let news = model.ctx.notifications.items.get(&library_item.id);
-                *comes_next = news.and_then(|news| news.values().min_by_key(|one| one.video_released)).map(|one| one.video_id.clone());
+                let last = library_item.state.video_id.as_deref().unwrap_or_default();
+                *comes_next = news.and_then(|news| news.values().find(|one| follows(last, &one.video_id))).map(|one| one.video_id.clone());
                 continue;
             }
             *can_play = library_item.state.video_id.as_ref().is_some_and(|video_id| {
@@ -695,7 +711,16 @@ pub fn sync(
 
 #[cfg(test)]
 mod tests {
-    use super::{metahub_picture, progress_words};
+    use super::{follows, metahub_picture, progress_words};
+
+    #[test]
+    fn what_comes_next_is_only_said_when_it_is_sure() {
+        assert!(follows("tt0903747:1:3", "tt0903747:1:4"));
+        assert!(follows("tt0903747:1:10", "tt0903747:2:1"));
+        assert!(!follows("tt0903747:1:3", "tt0903747:1:10"));
+        assert!(!follows("tt0903747:1:3", "tt0903747:0:3"));
+        assert!(!follows("", "tt0903747:1:1"));
+    }
 
     #[test]
     fn progress_is_said_like_on_a_mac() {
