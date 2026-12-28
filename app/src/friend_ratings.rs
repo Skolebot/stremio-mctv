@@ -16,6 +16,17 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 const TRAKT: &str = "https://api.trakt.tv";
 const LETTERBOXD: &str = "https://letterboxd.com";
 const CINEMETA: &str = "https://v3-cinemeta.strem.io";
+
+/// Where a site is. (For trying the app out on a computer: invented members instead of the real ones.)
+fn at(site: &'static str) -> std::borrow::Cow<'static, str> {
+    #[cfg(debug_assertions)]
+    if let Ok(lab) = std::env::var("FRIENDS_LAB") {
+        let what = [(TRAKT, "trakt"), (LETTERBOXD, "lbx")].iter().find(|(one, _)| *one == site).map_or("cine", |(_, what)| what);
+        return format!("{lab}/{what}").into();
+    }
+    site.into()
+}
+
 /// How long to leave a site alone when it says "too often" and not for how long.
 const BUSY_FOR: Duration = Duration::from_secs(60);
 /// In one call, so that a first visit doesn't take for ever. The rest follow next time.
@@ -260,7 +271,7 @@ fn rated_in(text: &str) -> Result<Vec<Rated>, Trouble> {
 
 async fn trakt(client: &reqwest::Client, key: &str, path: &str) -> Result<String, Trouble> {
     let request = client
-        .get(format!("{TRAKT}{path}"))
+        .get(format!("{}{path}", at(TRAKT)))
         .header(header::CONTENT_TYPE, "application/json")
         .header("trakt-api-version", "2")
         .header("trakt-api-key", key);
@@ -458,7 +469,7 @@ fn feed(xml: &str) -> Option<(String, Vec<Entry>)> {
 }
 
 async fn member_feed(client: &reqwest::Client, user: &str) -> Result<(String, Vec<Entry>), Trouble> {
-    let xml = fetch("Letterboxd", client.get(format!("{LETTERBOXD}/{}/rss/", step(user)?))).await?;
+    let xml = fetch("Letterboxd", client.get(format!("{}/{}/rss/", at(LETTERBOXD), step(user)?))).await?;
     feed(&xml).ok_or_else(|| Trouble::Off("Letterboxd's feed can't be read".to_owned()))
 }
 
@@ -539,7 +550,7 @@ fn same_film(catalog: Catalog, title: &str, year: i32) -> Option<String> {
 
 /// Empty when Cinemeta has no such film; an error when it didn't say.
 async fn imdb_of(client: reqwest::Client, title: String, year: i32) -> Result<String, Trouble> {
-    let link = format!("{CINEMETA}/catalog/movie/top/search={}.json", encoded(&title));
+    let link = format!("{}/catalog/movie/top/search={}.json", at(CINEMETA), encoded(&title));
     let text = fetch("Cinemeta", client.get(link)).await?;
     let catalog = serde_json::from_str(&text).map_err(|_| Trouble::Off("Cinemeta's answer can't be read".to_owned()))?;
     Ok(same_film(catalog, &title, year).unwrap_or_default())
