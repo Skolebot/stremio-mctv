@@ -681,6 +681,7 @@ struct Pictures<'a> {
     full: HashMap<&'a str, slint::Image>,
     cards: HashMap<&'a str, slint::Image>,
     wide: HashMap<&'a str, slint::Image>,
+    broad: HashMap<&'a str, slint::Image>,
     icons: HashMap<&'a str, slint::Image>,
 }
 
@@ -697,6 +698,7 @@ impl<'a> Pictures<'a> {
                 Size::Full => &mut pictures.full,
                 Size::Card => &mut pictures.cards,
                 Size::Wide => &mut pictures.wide,
+                Size::Broad => &mut pictures.broad,
                 Size::Icon => &mut pictures.icons,
             }
             .insert(url, image);
@@ -739,8 +741,8 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
     if !pictures.cards.is_empty() {
         updated += ideas::patch(ui, &pictures.cards);
     }
-    if !(pictures.wide.is_empty() && pictures.icons.is_empty()) {
-        updated += live::patch(ui, &pictures.wide, &pictures.icons);
+    if !(pictures.wide.is_empty() && pictures.icons.is_empty() && pictures.broad.is_empty()) {
+        updated += live::patch(ui, &pictures.wide, &pictures.icons, &pictures.broad);
     }
     updated += patch_featured(&ui.get_board_featured(), images);
     updated += patch_addons(&ui.get_addons_list(), &pictures.icons);

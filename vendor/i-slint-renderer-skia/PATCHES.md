@@ -10,3 +10,4 @@
   Kind 7 is the field for a PIN: a capsule that runs down into the keys of a phone, one liquid.
   Kind 8 is a soft shadow or glow, worked out point by point instead of painted into a picture for each size.
 - `itemrenderer.rs`, `draw_image_impl`: pictures 600 across, drawn at less than half of that, are read from smaller copies.
+- `glass.rs`, kinds 10 to 12, for Live TV: a picture that melts at a line or at its foot, the bubble of a switch, and two teams' colours that press against each other.

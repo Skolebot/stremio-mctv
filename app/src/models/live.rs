@@ -7,7 +7,7 @@ use crate::live_guide::{
     sources, tidy, wanted_genre, window,
 };
 use crate::models::details::{load_meta_details_for_video, open_details_route};
-use crate::{AppModel, LiveCard, LiveChannel, LiveShelf, LiveShow, MainWindow, NavigationController, image_cache};
+use crate::{AppModel, LiveCard, LiveChannel, LivePick, LiveShelf, LiveShow, MainWindow, NavigationController, image_cache};
 pub use crate::live_guide::part;
 use chrono::{DateTime, Duration, Local, Timelike, Utc};
 use core_env::DesktopEnv;
@@ -142,6 +142,78 @@ fn keep<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: Vec<T>) -> Option
     None
 }
 
+/// What only the programme that is on shows of itself.
+fn pictured(show: &Show, now: DateTime<Utc>) -> LiveShow {
+    if show.from > now || show.to <= now {
+        return LiveShow::default();
+    }
+    let picture = super::channel::picture_of(show);
+    LiveShow {
+        left: remaining((show.to - now).num_minutes()).into(),
+        picture: image_cache::kept(image_cache::Size::Broad, &picture),
+        picture_url: picture.into(),
+        ..Default::default()
+    }
+}
+
+thread_local! {
+    /// The programme that is chosen in the guide: its channel, and when it begins.
+    static CHOSEN: RefCell<(String, String)> = RefCell::default();
+}
+
+/// Tells about the chosen programme, or else about the first that is on.
+fn pick(ui: &MainWindow, seen: &[&Channel], now: DateTime<Utc>) {
+    let (id, begins) = CHOSEN.with_borrow(Clone::clone);
+    let on = |show: &&Show| show.from <= now && show.to > now;
+    let found = seen
+        .iter()
+        .find(|channel| channel.id == id)
+        .and_then(|channel| channel.shows.iter().find(|show| show.from.to_rfc3339() == begins).map(|show| (*channel, show)))
+        .or_else(|| seen.iter().find_map(|channel| channel.shows.iter().find(on).or(channel.shows.first()).map(|show| (*channel, show))));
+    let Some((channel, show)) = found else { return ui.global::<crate::Live>().set_pick(LivePick::default()) };
+    let live = on(&show);
+    let picture = super::channel::picture_of(show);
+    let logo = if channel.own_logo { channel.logo.as_str() } else { "" };
+    let times = format!("{} – {}", clock(show.from), clock(show.to));
+    let day = show.from.with_timezone(&Local);
+    ui.global::<crate::Live>().set_pick(LivePick {
+        channel_id: channel.id.as_str().into(),
+        media_type: channel.kind.as_str().into(),
+        channel: channel.name.as_str().into(),
+        logo: image_cache::wanted(image_cache::Size::Icon, logo),
+        logo_url: logo.into(),
+        favorite: crate::live_kept::is_favorite(&channel.id),
+        note: if live {
+            format!("{times}, {}", remaining((show.to - now).num_minutes()))
+        } else if day.date_naive() == Local::now().date_naive() {
+            times
+        } else {
+            format!("{} {times}", day.format("%A"))
+        }
+        .into(),
+        show: LiveShow {
+            id: show.id.as_str().into(),
+            begins: show.from.to_rfc3339().into(),
+            reminded: show.from > now && crate::live_kept::is_reminded(&channel.id, show.from),
+            kept: show.to <= now && !show.id.is_empty() && show.id != channel.id,
+            title: show.title.as_str().into(),
+            text: show.text.as_str().into(),
+            live,
+            past: show.to <= now,
+            picture: image_cache::kept(image_cache::Size::Broad, &picture),
+            picture_url: picture.into(),
+            ..Default::default()
+        },
+    });
+}
+
+/// Something more is known: the page shows it, if it's open.
+pub fn refresh(ui: &MainWindow) {
+    if ui.get_active_tab() == PAGE {
+        show(ui);
+    }
+}
+
 /// The rows into those that are there. A row of favourites comes and goes without the others being made anew, so
 /// they stay where they were scrolled to.
 fn put_shelves(old: &ModelRc<LiveShelf>, new: Vec<LiveShelf>) -> Option<ModelRc<LiveShelf>> {
@@ -261,6 +333,7 @@ fn show(ui: &MainWindow) {
                     live: show.from <= now && show.to > now,
                     past: show.to <= now,
                     sport: is_sport(&show.genres),
+                    ..pictured(show, now)
                 })
                 .collect();
             if shows.is_empty() && guide {
@@ -282,6 +355,12 @@ fn show(ui: &MainWindow) {
             }
         })
         .collect();
+    if guide {
+        // (Those that have no picture may be known by their names. Only what is on, of the first ones.)
+        let bare: Vec<Show> = seen.iter().take(60).filter_map(|channel| channel.shows.iter().find(|show| show.from <= now && show.to > now && show.picture.is_empty())).cloned().collect();
+        super::channel::find(ui, &bare);
+        pick(ui, &seen, now);
+    }
     // Without programmes the channels stand in rows; one that is chosen, or opened, fills the page.
     let chosen = if favorites { FAVORITES } else { genre.as_str() };
     let mut opened = String::new();
@@ -422,6 +501,18 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         }
     });
     let live = ui.global::<crate::Live>();
+    live.on_want(|picture| {
+        image_cache::wanted(image_cache::Size::Broad, &picture);
+    });
+    live.on_choose({
+        let weak = weak.clone();
+        move |channel, begins| {
+            CHOSEN.set((channel.into(), begins.into()));
+            if let Some(ui) = weak.upgrade() {
+                show(&ui);
+            }
+        }
+    });
     live.on_love({
         let weak = weak.clone();
         move |channel| {
@@ -531,7 +622,7 @@ pub fn shows_of(id: &str) -> Vec<Show> {
 }
 
 /// Pictures that have come.
-pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMap<&str, slint::Image>) -> usize {
+pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMap<&str, slint::Image>, broad: &HashMap<&str, slint::Image>) -> usize {
     let mut updated = super::channel::patch(ui, wide);
     for cards in [ui.get_live_on(), ui.get_live_next()] {
         for i in 0..cards.row_count() {
@@ -550,9 +641,32 @@ pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMa
             updated += 1;
         }
     }
+    let live = ui.global::<crate::Live>();
+    let mut pick = live.get_pick();
+    let (picture, logo) = (broad.get(pick.show.picture_url.as_str()), icons.get(pick.logo_url.as_str()));
+    if picture.is_some() || logo.is_some() {
+        if let Some(picture) = picture {
+            pick.show.picture = picture.clone();
+        }
+        if let Some(logo) = logo {
+            pick.logo = logo.clone();
+        }
+        live.set_pick(pick);
+        updated += 1;
+    }
     let channels = ui.get_live_channels();
     for i in 0..channels.row_count() {
         let Some(mut channel) = channels.row_data(i) else { continue };
+        if !broad.is_empty() {
+            for at in 0..channel.shows.row_count() {
+                let Some(mut show) = channel.shows.row_data(at) else { continue };
+                if let Some(picture) = broad.get(show.picture_url.as_str()).filter(|_| show.live) {
+                    show.picture = picture.clone();
+                    channel.shows.set_row_data(at, show);
+                    updated += 1;
+                }
+            }
+        }
         if let Some(logo) = icons.get(channel.logo_url.as_str()) {
             channel.logo = logo.clone();
             channels.set_row_data(i, channel);

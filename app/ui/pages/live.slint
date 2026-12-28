@@ -7,6 +7,7 @@ import { ButtonSurface } from "../components/button.slint";
 import { MenuPanel, MenuRow, MenuLine } from "../components/menu.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { SelectField } from "../components/select.slint";
+import { GlassSwitch } from "../components/glass_switch.slint";
 
 export struct LiveCard {
     channel-id: string,
@@ -40,6 +41,10 @@ export struct LiveShow {
     live: bool,
     past: bool,
     sport: bool,
+    // Of the one that is on.
+    left: string,
+    picture: image,
+    picture-url: string,
 }
 
 export struct LiveChannel {
@@ -65,7 +70,27 @@ export struct LiveShelf {
     whole: bool,
 }
 
+// The programme that the guide tells about, above.
+export struct LivePick {
+    channel-id: string,
+    media-type: string,
+    channel: string,
+    logo: image,
+    logo-url: string,
+    favorite: bool,
+    show: LiveShow,
+    // When, and how much is left.
+    note: string,
+}
+
 export global Live {
+    // Which part of Live TV: what's on, the guide, or sports.
+    in-out property <int> part;
+    in-out property <LivePick> pick;
+    // Channel and beginning.
+    callback choose(string, string);
+    // A picture is about to be seen.
+    callback want(string);
     callback love(string);
     // Channel, kind, the channel's name, the programme, when it begins.
     callback remind(string, string, string, string, string);
@@ -351,6 +376,331 @@ component CardRow inherits Rectangle {
     }
 }
 
+// A programme that is on, in the guide: its picture, which goes soft and shines where the red line is.
+component OnTile inherits Rectangle {
+    in property <length> u;
+    in property <LiveShow> show;
+    // Where the line is, and what is hidden at the left.
+    in property <length> line;
+    in property <length> cut;
+    in property <bool> chosen;
+    in property <bool> over;
+    private property <float> far: clamp((root.line / max(1px, root.width) + 0.5) / 2, 0, 0.9999) * 65535;
+    // The words stand in the glass, on the side that has room.
+    private property <length> right: root.width - max(root.line, root.cut);
+    private property <length> left: root.line - root.cut;
+    private property <bool> before: root.right < 122 * u && root.left > root.right;
+    // (A short one has room only for words right across it.)
+    private property <bool> short: max(root.left, root.right) < 104 * u;
+    init => { if (root.show.picture.width == 0 && root.show.picture-url != "") { Live.want(root.show.picture-url); } }
+    changed show => { if (root.show.picture.width == 0 && root.show.picture-url != "") { Live.want(root.show.picture-url); } }
+    Rectangle {
+        border-radius: 17 * u;
+        clip: true;
+        background: @linear-gradient(170deg, #56565c 0%, #333337 100%);
+        if (root.show.picture.width > 0) : Image { width: 100%; height: 100%; source: root.show.picture; image-fit: cover; }
+    }
+    Rectangle {
+        private property <float> lit: root.chosen ? 1 : root.over ? 0.55 : 0;
+        animate lit { duration: 180ms; }
+        border-radius: 17 * u;
+        background: @linear-gradient(1234deg, rgb(floor(root.far / 256), mod(root.far, 256), 255) 0%, rgb(10, 0, 255 * self.lit) 100%);
+    }
+    if (root.left >= 0px) : Rectangle { x: root.line - 0.9 * u; width: 1.8 * u; background: #ff453a; }
+    VerticalLayout {
+        x: root.before || root.short ? root.cut + 12 * u : max(root.line, root.cut) + 15 * u;
+        width: max(0px, root.short ? root.width - root.cut - 20 * u : root.before ? root.left - 27 * u : root.right - 24 * u);
+        alignment: center;
+        spacing: 2 * u;
+        Text { text: root.show.title; color: white; font-family: Tv.font; font-size: 14.5 * u; font-weight: 600; overflow: elide; horizontal-alignment: root.before && !root.short ? TextHorizontalAlignment.right : TextHorizontalAlignment.left; }
+        Text { text: root.show.left; color: #ffffffd1; font-family: Tv.text-font; font-size: 11.5 * u; font-weight: 500; overflow: elide; horizontal-alignment: root.before && !root.short ? TextHorizontalAlignment.right : TextHorizontalAlignment.left; }
+    }
+}
+
+component GuideView inherits Rectangle {
+    in property <length> unit;
+    in property <[string]> chips;
+    in property <string> chip;
+    in property <string> day;
+    in property <bool> today;
+    in property <[LiveChannel]> channels;
+    in property <[string]> hours;
+    in property <float> now;
+    in property <float> opens;
+    in property <bool> loading;
+    callback chip-chosen(string);
+    callback day-moved(int);
+    callback watch(string, string);
+    private property <length> u: root.unit / 14;
+
+    private property <length> edge: 38 * u;
+    private property <length> minute: 6 * u;
+    private property <length> lane: 72 * u;
+    private property <length> line: 80 * u;
+    private property <length> side: 116 * u;
+    private property <length> gap: 4 * u;
+    private property <length> seen: root.width - root.edge - root.side;
+    private property <length> wide: root.hours.length * 30 * root.minute;
+    private property <length> to: 0px;
+    private property <length> across: clamp(root.to, 0px, max(0px, root.wide - root.seen + 26 * u));
+    animate across { duration: 460ms; easing: Motion.glide; }
+    private property <length> clock;
+    function other-day(by: int) { root.clock = root.opens * root.minute + root.across; root.day-moved(by); }
+    changed day => { root.to = max(0px, root.clock - root.opens * root.minute); }
+    function go(to: length) { root.to = clamp(to, 0px, max(0px, root.wide - root.seen + 26 * u)); }
+
+    private property <length> told: (root.height > 640 * u ? 178 : 128) * u;
+    private property <length> bar-y: root.told + 14 * u;
+    private property <length> hours-y: root.bar-y + 44 * u;
+    private property <length> rows-y: root.hours-y + 27 * u;
+    private property <bool> lined: root.today && root.now * root.minute >= root.across;
+    private property <length> line-x: root.now * root.minute - root.across;
+    private property <int> clock-now: mod(root.opens + root.now, 1440);
+    pure function two(n: int) -> string { return n < 10 ? "0" + n : n; }
+
+    // ---- what is chosen, above
+    if (Live.pick.channel-id != "" && !root.loading) : Rectangle {
+        private property <LivePick> pick: Live.pick;
+        x: root.edge;
+        y: 0;
+        width: root.width - 2 * root.edge;
+        height: root.told;
+        init => { if (self.pick.show.picture.width == 0 && self.pick.show.picture-url != "") { Live.want(self.pick.show.picture-url); } }
+        changed pick => { if (self.pick.show.picture.width == 0 && self.pick.show.picture-url != "") { Live.want(self.pick.show.picture-url); } }
+        shown := Lift {
+            private property <length> tall: root.told;
+            x: 0; y: 0; width: self.tall * 16 / 9; height: self.tall;
+            u: root.u;
+            radius: 14 * u;
+            under: @linear-gradient(170deg, #4a4a4f 0%, #2c2c2e 100%);
+            picture: parent.pick.show.picture;
+            hovered: into.has-hover;
+            pressed: into.pressed;
+            grow: 0.02;
+            px: into.mouse-x / max(1px, into.width);
+            py: into.mouse-y / max(1px, into.height);
+            if (parent.pick.show.picture.width == 0) : Sign { u: root.u; logo: pick.logo; name: pick.channel; size: 22 * u; width: parent.width * 0.6; height: parent.height * 0.5; }
+        }
+        into := TouchArea { x: 0; width: shown.width; enabled: parent.pick.show.live; mouse-cursor: parent.pick.show.live ? pointer : default; clicked => { root.watch(parent.pick.channel-id, parent.pick.media-type); } }
+        VerticalLayout {
+            x: shown.width + 24 * u;
+            width: parent.width - self.x;
+            alignment: center;
+            Text { text: pick.channel; color: white; font-family: Tv.font; font-size: 14 * u; font-weight: 700; overflow: elide; }
+            Text { text: pick.show.title; color: white; font-family: Tv.font; font-size: 25 * u; font-weight: 700; letter-spacing: -0.3 * u; overflow: elide; }
+            Rectangle { height: 3 * u; }
+            HorizontalLayout {
+                spacing: 7 * u;
+                alignment: start;
+                if (pick.show.live) : VerticalLayout { alignment: center; Badge { u: root.u; live: true; height: 16 * u; width: 34 * u; border-radius: 4 * u; } }
+                Text { text: pick.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; }
+            }
+            Rectangle { height: 4 * u; }
+            if (pick.show.text != "" && root.told > 150 * u) : Text { height: min(self.preferred-height, 2.6 * self.font-size); text: pick.show.text; color: #ffffffe6; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap; overflow: elide; }
+            Rectangle { height: 10 * u; }
+            HorizontalLayout {
+                spacing: 9 * u;
+                alignment: start;
+                if (pick.show.live || pick.show.kept) : ButtonSurface {
+                    swell: 0.035; give: 0.05;
+                    width: watch-row.preferred-width + 34 * u; height: 34 * u; border-radius: 17 * u;
+                    background: self.has-hover ? #ffffff : #fffffff0;
+                    accessible-name: watch-words.text;
+                    watch-row := HorizontalLayout {
+                        width: self.preferred-width; spacing: 7 * u;
+                        VerticalLayout { alignment: center; Image { width: 13 * u; height: 13 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; } }
+                        watch-words := Text { text: pick.show.live ? @tr("Watch Live") : @tr("Watch This Programme"); color: black; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; vertical-alignment: center; }
+                    }
+                    clicked => { if (pick.show.live) { root.watch(pick.channel-id, pick.media-type); } else { Live.replay(pick.channel-id, pick.media-type, pick.show.id); } }
+                }
+                if (!pick.show.live && !pick.show.past && pick.show.begins != "") : TvPill {
+                    u: root.u; height: 34 * u; border-radius: 17 * u;
+                    label: pick.show.reminded ? @tr("You’ll be reminded") : @tr("Remind Me");
+                    clicked => { Live.remind(pick.channel-id, pick.media-type, pick.channel, pick.show.title, pick.show.begins); }
+                }
+                RoundButton {
+                    u: root.u; width: 34 * u; height: 34 * u; icon-size: 16 * u;
+                    icon: pick.favorite ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
+                    accessible-name: pick.favorite ? @tr("Remove Channel from Favorites") : @tr("Add Channel to Favorites");
+                    clicked => { Live.love(pick.channel-id); }
+                }
+            }
+        }
+    }
+
+    // ---- the groups, and the day
+    groups := Flickable {
+        x: root.edge - 12 * u;
+        y: root.bar-y - 14 * u;
+        width: root.width - self.x - days.width - 26 * u - 20 * u;
+        height: 58 * u;
+        viewport-width: max(self.width, root.chips.length > 0 ? kinds-width : 0px);
+        private property <length> kinds-width;
+        if (root.chips.length > 1) : kinds := GlassSwitch {
+            x: 12 * u; y: 14 * u; height: 30 * u; u: root.u; room: 14 * u; size: 12.5 * u;
+            plain: true;
+            options: root.chips;
+            value: root.chip;
+            init => { groups.kinds-width = self.width + 24 * u; }
+            changed width => { groups.kinds-width = self.width + 24 * u; }
+            chosen(name) => { root.chip-chosen(name); }
+        }
+    }
+    days := HorizontalLayout {
+        x: root.width - self.width - 26 * u;
+        y: root.bar-y;
+        width: self.preferred-width;
+        height: 30 * u;
+        spacing: 8 * u;
+        Rectangle {
+            width: 58 * u + the-day.preferred-width;
+            border-radius: 15 * u;
+            background: #ffffff17;
+            RoundButton { x: 2 * u; y: 2 * u; width: 26 * u; height: 26 * u; u: root.u; icon-size: 14 * u; background: self.has-hover ? #ffffff29 : #ffffff00; icon: @image-url("../assets/images/icons/tv/chevron-left.svg"); accessible-name: @tr("Previous Day"); clicked => { root.other-day(-1); } }
+            the-day := Text { text: root.day; color: white; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 600; }
+            RoundButton { x: parent.width - 28 * u; y: 2 * u; width: 26 * u; height: 26 * u; u: root.u; icon-size: 14 * u; background: self.has-hover ? #ffffff29 : #ffffff00; icon: @image-url("../assets/images/icons/tv/chevron-right.svg"); accessible-name: @tr("Next Day"); clicked => { root.other-day(1); } }
+        }
+        if (root.today) : Chip { u: root.u; label: @tr("Now"); clicked => { root.go(0px); } }
+        Chip {
+            // (Eight in the evening, of this day or the next.)
+            private property <float> until: 1200 - root.opens + (root.opens > 1230 ? 1440 : 0);
+            u: root.u; label: "20:00";
+            visible: self.until * root.minute < root.wide;
+            clicked => { root.go(self.until * root.minute); }
+        }
+    }
+
+    // ---- the hours
+    Rectangle {
+        x: root.edge + root.side;
+        y: root.hours-y;
+        width: root.width - self.x;
+        height: 27 * u;
+        clip: true;
+        for hour[i] in root.hours : Text {
+            x: i * 30 * root.minute - root.across + 13 * u;
+            height: 22 * u;
+            opacity: root.today && abs(root.now - i * 30 - 4) < 14 ? 0 : 1;
+            text: hour; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; font-weight: 500; vertical-alignment: center;
+        }
+    }
+
+    // ---- the channels
+    list := ListView {
+        y: root.rows-y;
+        height: root.height - self.y;
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        changed viewport-y => { Motion.moved(); }
+        for _all in 1 : body := Rectangle {
+            private property <int> lines: root.channels.length;
+            private property <int> slots: min(self.lines, ceil(list.height / root.line) + 2);
+            private property <int> first: clamp(floor(-list.viewport-y / root.line) - 1, 0, max(0, self.lines - self.slots));
+            width: root.width;
+            height: self.lines * root.line + 40 * u;
+
+            if (root.loading) : Rectangle {
+                y: 0; height: 600 * u;
+                private property <float> glow: 0.55 + 0.45 * abs(sin(animation-tick() / 1ms * 0.12deg));
+                for i in 7 : Rectangle { x: root.edge; y: i * root.line; width: root.width - 64 * u; height: root.lane; border-radius: 16 * u; background: #ffffff.with-alpha(0.05 * parent.glow); }
+            }
+            if (!root.loading) : Rectangle {
+                x: root.edge + root.side;
+                width: root.width - self.x;
+                height: body.height;
+                clip: true;
+                if (root.lined) : Rectangle { x: root.line-x - 0.9 * u; y: 0; width: 1.8 * u; height: body.lines * root.line; background: #ff453a; }
+                for slot in body.slots : row := Rectangle {
+                    private property <int> i: body.first + mod(slot - body.first, body.slots);
+                    private property <LiveChannel> channel: root.channels[self.i];
+                    y: self.i * root.line;
+                    height: root.lane;
+                    for show in channel.shows : Rectangle {
+                        private property <length> from: show.start * root.minute - root.across;
+                        private property <length> long: show.length * root.minute - root.gap;
+                        x: self.from;
+                        width: self.long;
+                        if (self.from < root.width && self.from + self.long > 0px) : tile := Rectangle {
+                            private property <length> from: parent.from;
+                            private property <length> cut: max(0px, -parent.from);
+                            private property <bool> chosen: Live.pick.channel-id == channel.id && Live.pick.show.begins == show.begins && show.begins != "";
+                            private property <bool> on: show.live && show.begins != "";
+                            if (tile.on) : OnTile { u: root.u; show: show; line: root.line-x - tile.from; cut: tile.cut; chosen: tile.chosen; over: over.has-hover; }
+                            if (!tile.on) : Rectangle {
+                                border-radius: 17 * u;
+                                background: tile.chosen ? #ffffff3d : over.has-hover ? #ffffff29 : show.past ? #ffffff08 : #ffffff12;
+                                animate background { duration: 140ms; }
+                                VerticalLayout {
+                                    x: tile.cut + 14 * u;
+                                    width: max(0px, parent.width - self.x - 9 * u);
+                                    alignment: center;
+                                    spacing: 2 * u;
+                                    Text { text: parent.width < 24 * u ? "" : show.title; color: show.past ? #ffffff66 : white; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 600; overflow: elide; }
+                                    Text { text: parent.width < 40 * u ? "" : show.time; color: show.past ? Tv.third : Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; overflow: elide; }
+                                }
+                                if (show.reminded) : Image { x: parent.width - 21 * u; y: 9 * u; width: 12 * u; height: 12 * u; source: @image-url("../assets/images/icons/tv/bell.svg"); colorize: #ff9f0a; }
+                            }
+                            over := TouchArea {
+                                mouse-cursor: pointer;
+                                accessible-role: button;
+                                accessible-label: show.title + ", " + channel.name + ", " + show.time;
+                                accessible-action-default => { self.clicked(); }
+                                clicked => {
+                                    if (show.begins == "" || (tile.chosen && show.live)) { root.watch(channel.id, channel.media-type); }
+                                    else { Live.choose(channel.id, show.begins); }
+                                }
+                                double-clicked => { if (show.live) { root.watch(channel.id, channel.media-type); } }
+                                scroll-event(e) => {
+                                    if (e.delta-x == 0px && !e.modifiers.shift) { return reject; }
+                                    root.go(root.across - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2);
+                                    return accept;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (!root.loading) : Rectangle {
+                x: root.edge - 12 * u;
+                width: root.side + 8 * u;
+                height: body.height;
+                for slot in body.slots : name := Rectangle {
+                    private property <int> i: body.first + mod(slot - body.first, body.slots);
+                    private property <LiveChannel> channel: root.channels[self.i];
+                    y: self.i * root.line + 4 * u;
+                    height: root.lane - 8 * u;
+                    border-radius: 14 * u;
+                    background: own.has-hover || love.has-hover ? #ffffff17 : #ffffff00;
+                    animate background { duration: 140ms; }
+                    Sign { x: 12 * u; width: parent.width - 34 * u; height: 38 * u; u: root.u; logo: channel.logo; name: channel.name; size: 13.5 * u; }
+                    own := TouchArea { mouse-cursor: pointer; clicked => { root.watch(channel.id, channel.media-type); } }
+                    if (channel.favorite || own.has-hover || love.has-hover) : Image { x: parent.width - 18 * u; y: 6 * u; width: 11 * u; height: 11 * u; source: @image-url("../assets/images/icons/tv/heart.svg"); colorize: channel.favorite ? #ff375f : #ffffff80; }
+                    love := TouchArea { x: parent.width - 26 * u; y: 0; width: 26 * u; height: 24 * u; mouse-cursor: pointer; clicked => { Live.love(channel.id); } }
+                }
+            }
+        }
+    }
+    // (It fades out below, and the hours stay above.)
+    Rectangle { y: root.height - self.height; height: 40 * u; background: @linear-gradient(180deg, Tv.page.with-alpha(0) 0%, Tv.page 100%); }
+
+    // The time, which runs down into the line.
+    if (root.lined && !root.loading && root.channels.length > 0) : Rectangle {
+        x: root.edge + root.side + root.line-x - self.width / 2;
+        y: root.hours-y + 1 * u;
+        width: 46 * u;
+        height: 20 * u;
+        Path { x: (parent.width - self.width) / 2; y: 19 * u; width: 32 * u; height: 22 * u; viewbox-width: 32; viewbox-height: 22; fill: #ff453a; commands: "M 0 0 H 32 C 22 1 17.2 6 16.9 22 H 15.1 C 14.8 6 10 1 0 0 Z"; }
+        Rectangle { border-radius: 10 * u; background: #ff453a; }
+        Text { text: root.two(floor(root.clock-now / 60)) + ":" + root.two(mod(root.clock-now, 60)); color: white; font-family: Tv.text-font; font-size: 11.5 * u; font-weight: 700; }
+    }
+    // Earlier and later, at the sides.
+    aside := TouchArea {
+        x: root.edge + root.side; y: root.hours-y; width: root.width - self.x; height: 24 * u;
+        scroll-event(e) => { root.go(root.across - (e.delta-x == 0px ? e.delta-y : e.delta-x) * 2); return accept; }
+    }
+    RoundButton { x: root.edge + root.side - 34 * u; y: root.hours-y - 1 * u; width: 24 * u; height: 24 * u; u: root.u; icon-size: 14 * u; visible: root.across > 1px; background: self.has-hover ? #ffffff29 : #ffffff17; icon: @image-url("../assets/images/icons/tv/chevron-left.svg"); accessible-name: @tr("Earlier"); clicked => { root.go(root.across - 120 * root.minute); } }
+    RoundButton { x: root.width - 34 * u; y: root.hours-y - 1 * u; width: 24 * u; height: 24 * u; u: root.u; icon-size: 14 * u; background: self.has-hover ? #48484a : #3a3a3c; icon: @image-url("../assets/images/icons/tv/chevron-right.svg"); accessible-name: @tr("Later"); clicked => { root.go(root.across + 120 * root.minute); } }
+}
+
 export component LivePage inherits Page {
     in property <length> unit: Theme.root-font-size;
     in property <[string]> sources;
@@ -471,6 +821,12 @@ export component LivePage inherits Page {
         background: Tv.page;
         EdgeFade { y: parent.height; u: root.u; scrolled: page.stuck ? 0px : page.scrolled; }
         TvHeading { x: 38 * u; y: 16 * u; height: 30 * u; u: root.u; text: @tr("Live TV"); }
+        if (root.guide) : GlassSwitch {
+            x: (parent.width - self.width) / 2; y: 14 * u; u: root.u;
+            options: [@tr("Watch"), @tr("Guide"), @tr("Sports")];
+            value: Live.part == 0 ? @tr("Watch") : Live.part == 1 ? @tr("Guide") : @tr("Sports");
+            chosen(name) => { Live.part = name == @tr("Watch") ? 0 : name == @tr("Guide") ? 1 : 2; }
+        }
         if (root.sources.length > 1) : SelectField {
             x: parent.width - self.width - Tv.free-right * u;
             y: 16 * u;
@@ -508,6 +864,17 @@ export component LivePage inherits Page {
         HorizontalLayout { alignment: center; TvPill { u: root.u; label: @tr("Try Again"); clicked => { root.again(); } } }
     }
 
+    if (root.guide && Live.part == 1 && root.sources.length > 0) : GuideView {
+        y: 76 * u;
+        height: root.height - 76 * u;
+        unit: root.unit;
+        chips: root.chips; chip: root.chip; day: root.day; today: root.today; channels: root.channels;
+        hours: root.hours; now: root.now; opens: root.opens; loading: root.loading;
+        chip-chosen(name) => { root.chip-chosen(name); }
+        day-moved(by) => { root.day-moved(by); }
+        watch(id, kind) => { root.watch(id, kind); }
+    }
+
     page := Rectangle {
         out property <length> scrolled;
         // Whether the guide's hours are at the top.
@@ -515,7 +882,7 @@ export component LivePage inherits Page {
         y: 76 * u;
         height: root.height - 76 * u;
         clip: true;
-        visible: root.sources.length > 0 && (root.channels.length > 0 || root.loading || root.chip != "");
+        visible: root.sources.length > 0 && (root.channels.length > 0 || root.loading || root.chip != "") && !(root.guide && Live.part == 1);
 
         list := ListView {
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;

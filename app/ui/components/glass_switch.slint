@@ -1,0 +1,194 @@
+// A switch as in iOS 26, after Apple's own film of one: at rest a light bubble lies on what is chosen. Pressed or sent
+// elsewhere it comes out of its bar as clear glass, a little taller, and what it passes is larger in it and bent at its
+// rim. It goes a hair too far, comes back, and lies down again. It can be clicked, and dragged.
+import { Tv } from "cinema.slint";
+
+component Words inherits HorizontalLayout {
+    in property <length> u;
+    in property <[string]> options;
+    in property <string> nameless;
+    in property <length> room;
+    in property <length> size;
+    in property <color> tone;
+    in property <bool> bold;
+    padding-left: 2 * u;
+    padding-right: 2 * u;
+    for name in root.options : Rectangle {
+        width: measure.preferred-width + 2 * root.room;
+        // (As wide as it is when it's chosen.)
+        measure := Text { visible: false; text: name == "" ? root.nameless : name; font-family: Tv.text-font; font-size: root.size; font-weight: 600; }
+        Text { text: measure.text; color: root.tone; font-family: Tv.text-font; font-size: root.size; font-weight: root.bold ? 600 : 500; }
+    }
+}
+
+export component GlassSwitch inherits Rectangle {
+    in property <length> u: 1px;
+    in property <[string]> options;
+    in property <string> value;
+    // What is shown for an option without a name.
+    in property <string> nameless: @tr("All");
+    in property <length> room: 16 * u;
+    in property <length> size: 13 * u;
+    // Not a bar of glass, but a plain one, for on a page.
+    in property <bool> plain;
+    callback chosen(string);
+
+    height: 34 * u;
+    width: bar.preferred-width + 4 * u;
+    border-radius: self.height / 2;
+    background: root.plain ? #ffffff17 : Tv.glass-dark;
+
+    // Where the chosen one is, and the one under the hand. (Told by them.)
+    private property <length> goal;
+    private property <length> goal-wide;
+    private property <length> below-wide;
+    private property <string> below;
+    private property <bool> held;
+    private property <bool> dragged;
+    private property <length> hand;
+    private property <length> grip;
+
+    // Everything that swings, in points.
+    private property <float> at: -1;
+    private property <float> speed;
+    private property <float> wide;
+    private property <float> up;
+    private property <float> up-speed;
+    private property <bool> alive;
+    private property <duration> then;
+
+    private property <float> p: root.u / 1px;
+    private property <float> aim: (root.dragged ? root.hand : root.goal) / root.u;
+    private property <float> aim-wide: (root.dragged && root.below-wide > 0px ? root.below-wide : root.goal-wide) / root.u;
+    private property <bool> going: root.held || abs(root.aim - root.at) > 5 || abs(root.speed) > 90;
+
+    function wake() {
+        if (root.at < 0) { root.at = root.aim; root.wide = root.aim-wide; }
+        if (!root.alive) { root.then = animation-tick(); root.alive = true; }
+    }
+    changed aim => { root.wake(); }
+    changed aim-wide => { root.wake(); }
+    changed held => { root.wake(); }
+    function swing(dt: float) {
+        root.speed += ((root.aim - root.at) * (root.dragged ? 1500 : 430) - root.speed * (root.dragged ? 66 : 28)) * dt;
+        root.at += root.speed * dt;
+        root.up-speed += (((root.going ? 1 : 0) - root.up) * (root.going ? 620 : 330) - root.up-speed * (root.going ? 38 : 27)) * dt;
+        root.up += root.up-speed * dt;
+        root.wide += (root.aim-wide - root.wide) * min(1, 16 * dt);
+    }
+    Timer {
+        interval: 8ms;
+        running: root.alive;
+        triggered => {
+            let now = animation-tick();
+            let dt = clamp((now - root.then) / 1s, 0, 0.1);
+            if (dt > 0.001) {
+                root.then = now;
+                root.swing(dt / 4);
+                root.swing(dt / 4);
+                root.swing(dt / 4);
+                root.swing(dt / 4);
+            }
+            if (!root.held && abs(root.aim - root.at) < 0.1 && abs(root.speed) < 1 && abs(root.up) < 0.004 && abs(root.up-speed) < 0.03 && abs(root.wide - root.aim-wide) < 0.2) {
+                root.at = root.aim;
+                root.wide = root.aim-wide;
+                root.speed = 0;
+                root.up = 0;
+                root.up-speed = 0;
+                root.alive = false;
+            }
+        }
+    }
+
+    private property <float> out: clamp(root.up, 0, 1.15);
+    private property <float> rush: clamp(abs(root.speed) / 1500, 0, 1);
+    private property <length> bubble-w: (root.wide * (1 + 0.05 * root.out) + 6 * root.out + 14 * root.rush) * root.u;
+    private property <length> bubble-h: root.height + (15 * root.out - 4 - 5 * root.rush) * root.u;
+    private property <length> bubble-x: root.at * root.u - root.bubble-w / 2;
+
+    // The quiet words, left and right of the bubble,
+    Rectangle {
+        x: 0;
+        width: clamp(root.bubble-x + 7 * u, 0px, root.width);
+        clip: true;
+        Words { x: 0; width: root.width; u: root.u; options: root.options; nameless: root.nameless; room: root.room; size: root.size; tone: #ebebf5b8; }
+    }
+    Rectangle {
+        x: clamp(root.bubble-x + root.bubble-w - 7 * u, 0px, root.width);
+        width: root.width - self.x;
+        clip: true;
+        Words { x: -parent.x; width: root.width; u: root.u; options: root.options; nameless: root.nameless; room: root.room; size: root.size; tone: #ebebf5b8; }
+    }
+    // the light one lying there, and the words in it.
+    Rectangle {
+        x: root.bubble-x; y: (root.height - root.bubble-h) / 2; width: root.bubble-w; height: root.bubble-h; border-radius: self.height / 2;
+        background: #ffffff.with-alpha(0.19 * (1 - clamp(root.out, 0, 1)));
+        border-width: 1px;
+        border-color: #ffffff.with-alpha(0.10 * (1 - clamp(root.out, 0, 1)));
+        drop-shadow-blur: 10 * u;
+        drop-shadow-offset-y: 3 * u;
+        drop-shadow-color: #000000.with-alpha(0.20 * clamp(root.out, 0, 1));
+    }
+    Rectangle {
+        x: root.bubble-x + 7 * u;
+        width: root.bubble-w - 14 * u;
+        clip: true;
+        Words { x: -parent.x; width: root.width; u: root.u; options: root.options; nameless: root.nameless; room: root.room; size: root.size; tone: white; bold: true; }
+    }
+    if (root.out > 0.01) : Rectangle {
+        x: root.bubble-x; y: (root.height - root.bubble-h) / 2; width: root.bubble-w; height: root.bubble-h; border-radius: self.height / 2;
+        background: @linear-gradient(1234deg, rgb(255 * clamp(root.out, 0, 1), 0, 0) 0%, #0b0000 100%);
+    }
+
+    bar := HorizontalLayout {
+        padding-left: 2 * u;
+        padding-right: 2 * u;
+        width: root.width;
+        for name in root.options : place := Rectangle {
+            width: words.preferred-width + 2 * root.room;
+            words := Text { visible: false; text: name == "" ? root.nameless : name; font-family: Tv.text-font; font-size: root.size; font-weight: 600; }
+            private property <length> middle: place.x + place.width / 2;
+            private property <bool> mine: name == root.value;
+            private property <length> tells: self.mine ? self.middle : -1px;
+            private property <bool> under: root.dragged && root.hand >= place.x && root.hand < place.x + place.width;
+            init => { if (self.mine) { root.goal = self.middle; root.goal-wide = self.width; } }
+            changed tells => { if (self.mine) { root.goal = self.middle; root.goal-wide = self.width; } }
+            changed width => { if (self.mine) { root.goal = self.middle; root.goal-wide = self.width; } }
+            changed under => { if (self.under) { root.below = name; root.below-wide = self.width; } }
+            tap := TouchArea {
+                accessible-role: button;
+                accessible-label: words.text;
+                accessible-checked: place.mine;
+                accessible-action-default => { root.chosen(name); }
+                private property <bool> grabbed;
+                pointer-event(e) => {
+                    if (e.button != PointerEventButton.left) { return; }
+                    if (e.kind == PointerEventKind.down) {
+                        self.grabbed = place.mine;
+                        root.grip = place.middle - (place.x + self.mouse-x);
+                        root.hand = place.middle;
+                        root.below = name;
+                        root.below-wide = place.width;
+                        root.held = true;
+                    } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                        root.held = false;
+                        if (root.dragged) {
+                            root.dragged = false;
+                            if (root.below != root.value) { root.chosen(root.below); }
+                        } else if (self.has-hover && !place.mine && e.kind == PointerEventKind.up) {
+                            root.chosen(name);
+                        }
+                    }
+                }
+                moved => {
+                    if (self.grabbed && self.pressed && (root.dragged || abs((self.mouse-x - self.pressed-x) / root.u) > 3)) {
+                        let to = place.x + self.mouse-x + root.grip;
+                        let least = place.width / 2;
+                        root.dragged = true;
+                        root.hand = clamp(to, 14 * root.u, root.width - 14 * root.u);
+                    }
+                }
+            }
+        }
+    }
+}

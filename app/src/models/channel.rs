@@ -141,13 +141,13 @@ fn squarish(link: &str) -> bool {
     matches!((size("w"), size("h")), (Some(w), Some(h)) if w < h * 1.3)
 }
 
-fn picture_of(show: &Show) -> String {
+pub fn picture_of(show: &Show) -> String {
     let wide = searchable(show).and_then(|title| found().get(&title).cloned()).filter(|picture| !picture.is_empty());
     wide.unwrap_or_else(|| show.picture.clone())
 }
 
 /// Pictures for those that came without one, one after the other.
-fn find(ui: &MainWindow, shows: &[Show]) {
+pub fn find(ui: &MainWindow, shows: &[Show]) {
     static BUSY: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     if !crate::config::load_config().find_tv_pictures {
         return;
@@ -170,7 +170,10 @@ fn find(ui: &MainWindow, shows: &[Show]) {
             let some = !picture.is_empty();
             found().insert(title, picture);
             if some {
-                let _ = weak.upgrade_in_event_loop(|ui| show(&ui));
+                let _ = weak.upgrade_in_event_loop(|ui| {
+                    show(&ui);
+                    super::live::refresh(&ui);
+                });
             }
         }
     });

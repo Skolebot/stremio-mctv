@@ -218,6 +218,28 @@ pub fn draw(canvas: &Canvas, shape: &RRect, brush: &Brush, scale: f32, alpha: f3
         let when = cover.color.to_argb_u8();
         return room(canvas, shape, colors, [when.red, when.green, when.blue].map(f32::from), alpha);
     }
+    if [MELT, BUBBLE, FIELD].contains(&kind.color.to_argb_u8().red) {
+        let (first, second) = (cover.color.to_argb_u8(), kind.color.to_argb_u8());
+        let part = |value: u8| f32::from(value) / 255.;
+        let far = (f32::from(first.red) * 256. + f32::from(first.green)) / 65535.;
+        match second.red {
+            MELT => {
+                let place = (far * 2. - 1.) * shape.rect().width();
+                let say = [place, part(first.blue), f32::from(u8::from(second.green > 0)), part(second.blue)];
+                over(canvas, shape, MELT_EFFECT.with(Clone::clone), say, 26. * scale, scale, alpha);
+            }
+            BUBBLE => over(canvas, shape, BUBBLE_EFFECT.with(Clone::clone), [part(first.red), 0., 0., 0.], 1., scale, alpha),
+            _ => {
+                let mut teams = [[0f32; 4]; 2];
+                for (team, stop) in teams.iter_mut().zip(stops) {
+                    let argb = stop.color.to_argb_u8();
+                    *team = [argb.red, argb.green, argb.blue, 255].map(part);
+                }
+                field(canvas, shape, [far, part(first.blue) * 2. - 1., part(second.green), part(second.blue)], teams, scale, alpha);
+            }
+        }
+        return true;
+    }
     if kind.color.to_argb_u8().red == DROPS {
         let mut said = [[0f32; 3]; 3];
         for (said, stop) in said.iter_mut().zip([cover, kind].into_iter().chain(stops)) {
@@ -294,6 +316,258 @@ fn filter(shape: &RRect, look: &Look, cover: [f32; 4], scale: f32) -> Option<Ima
 /// The second colour's red for a room full of slow light: the third to the sixth colour flow into each other
 /// over a dark ground. The first says when (red and green, once round in 65536) and where it is brightest (blue).
 const ROOM: u8 = 6;
+
+/// A picture that melts: near a line from top to bottom (what's on now, in the guide), or towards its lower end (a card).
+/// There it goes soft, its rim looks far in, and it shines in its own colours, a little beyond its edge too.
+/// The first colour says where the line is (red and green, from half the width before to half behind) and how much of it
+/// there is (blue); the second's green is 1 for a card, its blue how much it's pointed at.
+const MELT: u8 = 10;
+/// The bubble of a switch while it's held or on its way: clear, and what it's over is larger in it and bent at its rim.
+/// The first colour's red is how far it has come out of its bar.
+const BUBBLE: u8 = 11;
+/// Two teams' colours that press against each other. The first colour says when (red, green) and where they meet (blue),
+/// the second how bright (green) and how wild (blue), the third and fourth are the teams'.
+const FIELD: u8 = 12;
+
+const OUTLINE: &str = r#"
+uniform float4 box;     // middle, half of the size
+uniform float4 form;    // corner radius, pixels to a point
+// How far outside p is, and which way is out. Apple's corners start sooner
+// than quarter circles and turn softly.
+float3 outline(float2 off) {
+    float2 reach = box.zw;
+    float most = min(reach.x, reach.y);
+    float e = max(min(form.x * 1.5287, most), 0.001);
+    float2 q = abs(off) - reach + e;
+    float2 way = float2(off.x >= 0.0 ? 1.0 : -1.0, off.y >= 0.0 ? 1.0 : -1.0);
+    if (min(q.x, q.y) <= 0.0) {
+        if (q.y > q.x) { return float3(q.y - e, 0.0, way.y); }
+        return float3(q.x - e, way.x, 0.0);
+    }
+    if (form.x > 0.97 * most) {
+        float far = length(q);
+        return float3(far - e, q / far * way);
+    }
+    float n = -1.0 / log2(1.0 - 0.29156 * min(form.x / e, 1.0));
+    float2 v = q / e;
+    float far = pow(pow(v.x, n) + pow(v.y, n), 1.0 / n);
+    float2 g = pow(v / far, float2(n - 1.0));
+    float steep = length(g);
+    return float3(e * (far - 1.0) / steep, g / steep * way);
+}
+"#;
+
+const MELT_SHADER: &str = r#"
+uniform shader behind;
+uniform float4 say;     // where the line is (in pixels, from the middle), how much, is it a card, pointed at
+
+float3 look(float2 at) { return float3(behind.eval(at).rgb); }
+// Nothing from outside itself.
+float2 inside(float2 at) { return clamp(at, box.xy - box.zw + 1.5, box.xy + box.zw - 1.5); }
+float3 soft(float2 p, float wide) {
+    if (wide < 0.3) { return look(inside(p)); }
+    float3 c = look(inside(p)) * 1.4;
+    for (int i = 0; i < 9; i++) {
+        float t = float(i) * 2.39996;
+        float far = wide * sqrt((float(i) + 0.6) / 9.0);
+        c += look(inside(p + far * float2(cos(t), sin(t))));
+    }
+    return c / 10.4;
+}
+// Its own colour as light: what is around here, bright.
+float3 shine(float2 p) {
+    float3 c = float3(0.0);
+    float2 at = float2(p.x, mix(p.y, box.y, say.z > 0.5 ? 0.25 : 1.0));
+    for (int i = 0; i < 8; i++) {
+        float t = float(i) * 2.39996 + 0.7;
+        c += look(inside(at + float2(cos(t), sin(t)) * float2(26.0, 20.0) * form.y * sqrt((float(i) + 0.5) / 8.0)));
+    }
+    c /= 8.0;
+    float most = max(max(c.r, c.g), max(c.b, 0.06));
+    c = mix(float3(dot(c, float3(0.3333))), c, 1.35) / most;
+    return clamp(c, 0.0, 1.0) * (0.55 + 0.45 * most);
+}
+
+half4 main(float2 p) {
+    float s = form.y;
+    float2 off = p - box.xy;
+    float3 shape = outline(off);
+    float d = shape.x / s;
+    float a = clamp(0.5 - shape.x, 0.0, 1.0);
+    bool card = say.z > 0.5;
+    float near = abs(off.x - say.x) / s;
+    float at = (off.y / box.w + 1.0) * 0.5;
+    float g = say.y * (card ? smoothstep(0.42, 0.80, at) : 1.0 - smoothstep(12.0, 88.0, near));
+    float3 c = float3(0.0);
+    if (a > 0.0) {
+        float deep = mix(5.0, 15.0, g);
+        float e = clamp(1.0 + d / deep, 0.0, 1.0);
+        float into = (1.0 - sqrt(max(1.0 - e * e, 0.0))) * mix(3.0, 28.0, g) * s;
+        // (A wave of less than a point: poured, not cut.)
+        float2 wave = float2(0.0, (sin(off.x / s * 0.125) * 0.9 + sin(off.x / s * 0.236 + 1.3) * 0.5) * g * s);
+        float2 from = p + wave - shape.yz * into;
+        c = soft(from, (card ? 5.5 : 4.0) * g * s);
+        if (into > 0.4) {
+            float2 apart = shape.yz * into * 0.06;
+            c.r = mix(c.r, look(inside(from + apart)).r, 0.35);
+            c.b = mix(c.b, look(inside(from - apart)).b, 0.35);
+        }
+        // Darker under the words.
+        c *= card ? 1.0 - 0.36 * smoothstep(0.40, 0.74, at) * (1.0 - 0.30 * smoothstep(0.88, 1.0, at)) : 1.0 - 0.30 * say.y * (1.0 - smoothstep(30.0, 170.0, near));
+        float rim = pow(clamp(1.0 + d / 20.0, 0.0, 1.0), 2.2);
+        c += (1.0 - c) * shine(p) * g * ((card ? 0.05 : 0.10) + (card ? 0.42 : 0.62) * rim);
+        float line = clamp(1.0 + d / 1.4, 0.0, 1.0);
+        c += (1.0 - c) * line * (0.12 + 0.30 * g + 0.22 * say.w);
+        c *= 1.0 + 0.06 * say.w;
+    }
+    float3 glow = float3(0.0);
+    float dark = 0.0;
+    if (a < 1.0) {
+        float far = max(d, 0.0);
+        dark = 0.34 * exp(-far / 7.0) * (1.0 - a);
+        float much = card ? (0.16 + 0.34 * say.w) * (0.35 + 0.65 * smoothstep(0.1, 1.0, at)) * exp(-far / 9.0) : 0.50 * g * exp(-far / 6.5) + 0.20 * say.w * exp(-far / 8.0);
+        glow = shine(p) * much * (1.0 - a);
+    }
+    float noise = (fract(52.9829189 * fract(dot(p, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+    float3 all = clamp(c * a + glow + noise * a, 0.0, 1.0);
+    return half4(half3(all), half(clamp(a + max(dark, dot(glow, float3(0.3333))), max(all.r, max(all.g, all.b)), 1.0)));
+}
+"#;
+
+const BUBBLE_SHADER: &str = r#"
+uniform shader behind;
+uniform float4 say;     // how far out of its bar
+
+half4 main(float2 p) {
+    float s = form.y, l = say.x;
+    float2 off = p - box.xy;
+    float3 shape = outline(off);
+    float a = clamp(0.5 - shape.x, 0.0, 1.0);
+    if (a <= 0.0) { return half4(0.0); }
+    float d = shape.x / s, small = box.w / s;
+    float e = clamp(1.0 + d / (small * 0.72), 0.0, 1.0);
+    float into = (1.0 - sqrt(max(1.0 - e * e, 0.0))) * small * 0.95 * l * s;
+    float2 from = box.xy + off / (1.0 + 0.11 * l) - shape.yz * into * float2(1.0, 0.55);
+    float2 apart = shape.yz * into * 0.03;
+    float3 c = float3(behind.eval(from + apart).r, behind.eval(from).g, behind.eval(from - apart).b);
+    float y = off.y / box.w;
+    float white = 0.10 + 0.12 * smoothstep(0.1, 1.0, y) + 0.05 * smoothstep(0.4, 1.0, -y);
+    float line = smoothstep(1.5, 0.2, abs(d + 0.7));
+    white += line * (0.13 + 0.26 * max(-shape.z, 0.0) + 0.16 * max(shape.z, 0.0));
+    c = mix(c, float3(1.0), clamp(white, 0.0, 1.0));
+    return half4(half3(clamp(c, 0.0, 1.0) * a), half(a)) * half(clamp(l * 4.0, 0.0, 1.0));
+}
+"#;
+
+const FIELD_SHADER: &str = r#"
+uniform float4 say;     // when (once round), where they meet (from the middle, in halves), how bright, how wild
+uniform float4 one;
+uniform float4 two;
+
+float ln(float d) { return smoothstep(1.7, 0.5, abs(d)); }
+float pitch(float2 p, float2 h) {
+    float m = ln(p.x) + ln(length(p) - h.y * 0.52);
+    float2 q = float2(abs(p.x) - h.x, p.y);
+    m += ln(max(abs(q.x + 58.0) - 58.0, abs(q.y) - h.y * 0.62));
+    return min(m, 1.0);
+}
+half4 main(float2 pixel) {
+    float s = form.y;
+    float2 off = pixel - box.xy;
+    float3 shape = outline(off);
+    float d = shape.x / s;
+    if (d > 60.0) { return half4(0.0); }
+    float a = clamp(0.5 - shape.x, 0.0, 1.0);
+    float2 v = off / s, h = box.zw / s;
+    float t = say.x * 6.2831853, wild = 1.0 + 2.6 * say.w;
+    // (Whole times round, so that nothing jumps when it begins anew.)
+    float x = say.y * h.x + sin(v.y * 0.026 + t * 9.0) * 10.0 * wild + sin(v.y * 0.061 - t * 13.0) * 4.5 * wild + sin(v.y * 0.013 - t * 5.0) * 7.0;
+    float u = v.x - x, g = exp(-u * u / 5200.0);
+    float e = clamp(1.0 + d / 16.0, 0.0, 1.0);
+    float into = (1.0 - sqrt(max(1.0 - e * e, 0.0))) * 22.0 * a;
+    float2 q = v - shape.yz * into;
+    q.x -= u * 0.30 * g;
+    q.y += sin(v.x * 0.05 + t * 10.0) * 2.0 * g;
+    float3 c = mix(one.rgb, two.rgb, smoothstep(-30.0, 30.0, u - shape.y * into * 0.6));
+    float light = 0.80 + 0.14 * sin(q.x * 0.006 + q.y * 0.011 + t * 4.0) + 0.10 * sin(q.x * 0.013 - q.y * 0.017 - t * 5.0);
+    c *= light * (1.0 - 0.24 * smoothstep(0.0, h.y, q.y));
+    c += (1.0 - c) * pitch(q, h) * 0.17 * (1.0 - 0.55 * g);
+    float3 lit = mix(one.rgb, two.rgb, smoothstep(-60.0, 60.0, u));
+    lit /= max(max(lit.r, lit.g), max(lit.b, 0.1));
+    c += (1.0 - c) * lit * g * (0.20 + 0.42 * e * e) * (1.0 + 1.4 * say.z);
+    c += (1.0 - c) * (smoothstep(2.6, 0.3, abs(u)) * 0.30 + exp(-abs(u + 3.0) / 3.0) * 0.16);
+    c += (1.0 - c) * clamp(1.0 + d / 1.4, 0.0, 1.0) * (0.20 - 0.22 * shape.z);
+    c += say.z * 0.20 * (1.0 - c);
+    float far = max(d, 0.0);
+    float3 glow = mix(one.rgb, two.rgb, smoothstep(-90.0, 90.0, u)) * exp(-far / 11.0) * (0.34 + 0.55 * say.z) * (1.0 - a);
+    float dark = 0.35 * exp(-far / 9.0) * (1.0 - a);
+    float noise = (fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715)))) - 0.5) / 200.0;
+    float3 all = clamp(c * a + glow + noise * a, 0.0, 1.0);
+    return half4(half3(all), half(clamp(a + max(dark, dot(glow, float3(0.3333))), max(all.r, max(all.g, all.b)), 1.0)));
+}
+"#;
+
+fn made(shader: &str) -> Option<RuntimeEffect> {
+    // (The uniforms and the outline first; a child has to be named before what uses it, which is any place.)
+    RuntimeEffect::make_for_shader(format!("{OUTLINE}{shader}"), None).map_err(|error| eprintln!("a glass shader could not be made: {error}")).ok()
+}
+
+thread_local! {
+    static MELT_EFFECT: Option<RuntimeEffect> = made(MELT_SHADER);
+    static BUBBLE_EFFECT: Option<RuntimeEffect> = made(BUBBLE_SHADER);
+    static FIELD_EFFECT: Option<RuntimeEffect> = made(FIELD_SHADER);
+}
+
+/// One of the two that change what is behind them.
+fn over(canvas: &Canvas, shape: &RRect, effect: Option<RuntimeEffect>, say: [f32; 4], around: f32, scale: f32, alpha: f32) {
+    let bounds = shape.rect();
+    let half = (bounds.width() / 2., bounds.height() / 2.);
+    let filter = effect.and_then(|effect| {
+        let mut shader = RuntimeShaderBuilder::new(effect);
+        let mut fits = true;
+        let mut set = |name: &str, value: &[f32]| fits &= shader.set_uniform_float(name, value).is_ok();
+        set("box", &[bounds.center_x(), bounds.center_y(), half.0, half.1]);
+        set("form", &[shape.simple_radii().x.min(half.0).min(half.1), scale, 0., 0.]);
+        set("say", &say);
+        if fits { image_filters::runtime_shader(&shader, "behind", None) } else { None }
+    });
+    // (Without it, what is behind stays as it is: a picture, or the switch's words.)
+    let Some(filter) = filter else { return };
+    let bounds = bounds.with_outset((around, around));
+    canvas.save();
+    canvas.clip_rect(bounds, None, false);
+    let mut faded = Paint::default();
+    faded.set_alpha_f(alpha);
+    canvas.save_layer(&SaveLayerRec::default().bounds(&bounds).backdrop(&filter).paint(&faded));
+    canvas.restore();
+    canvas.restore();
+}
+
+fn field(canvas: &Canvas, shape: &RRect, say: [f32; 4], teams: [[f32; 4]; 2], scale: f32, alpha: f32) {
+    let bounds = shape.rect();
+    let half = (bounds.width() / 2., bounds.height() / 2.);
+    let values = [
+        [bounds.center_x(), bounds.center_y(), half.0, half.1],
+        [shape.simple_radii().x.min(half.0).min(half.1), scale, 0., 0.],
+        say,
+        teams[0],
+        teams[1],
+    ];
+    let bytes: Vec<u8> = values.iter().flatten().flat_map(|value| value.to_ne_bytes()).collect();
+    FIELD_EFFECT.with(|effect| {
+        let mut paint = Paint::default();
+        paint.set_alpha_f(alpha);
+        if let Some(shader) = effect.as_ref().and_then(|effect| effect.make_shader(Data::new_copy(&bytes), &[], None)) {
+            paint.set_shader(shader);
+            canvas.draw_rect(bounds.with_outset((36. * scale, 36. * scale)), &paint);
+        } else {
+            let [red, green, blue, _] = teams[0].map(|part| (part * 200.) as u8);
+            paint.set_color(Color::from_argb((255. * alpha) as u8, red, green, blue));
+            paint.set_anti_alias(true);
+            canvas.draw_rrect(shape, &paint);
+        }
+    });
+}
 
 const ROOM_SHADER: &str = r#"
 uniform float4 box;     // left, top, width, height

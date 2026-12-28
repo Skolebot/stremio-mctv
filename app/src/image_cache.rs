@@ -23,6 +23,8 @@ pub enum Size {
     Card,
     /// As wide as Continue Watching's cards, however tall.
     Wide,
+    /// A programme's, as long as its time in the guide.
+    Broad,
     /// An add-on's logo.
     Icon,
 }
@@ -44,13 +46,14 @@ impl Size {
             Self::Full => url.to_owned(),
             Self::Card => format!("card{scale}:{url}"),
             Self::Wide => format!("wide{scale}:{url}"),
+            Self::Broad => format!("broad{scale}:{url}"),
             Self::Icon => format!("icon{scale}:{url}"),
         }
     }
 
     /// What a key stands for: the size and the picture's address.
     pub fn of(key: &str) -> (Self, &str) {
-        for (word, size) in [("card", Self::Card), ("wide", Self::Wide), ("icon", Self::Icon)] {
+        for (word, size) in [("card", Self::Card), ("wide", Self::Wide), ("broad", Self::Broad), ("icon", Self::Icon)] {
             if let Some(rest) = key.strip_prefix(word)
                 && let Some((scale, url)) = rest.split_once(':')
                 && !scale.is_empty()
@@ -69,6 +72,7 @@ impl Size {
             Self::Full => None,
             Self::Card => Some((points(304), points(272))),
             Self::Wide => Some((points(304), points(620))),
+            Self::Broad => Some((points(560), points(560))),
             Self::Icon => Some((points(100), points(100))),
         }
     }
@@ -953,7 +957,7 @@ mod tests {
     #[test]
     fn a_key_says_which_size_it_is() {
         let url = "https://example.com/card150:poster.jpg?a=b:c";
-        for size in [Size::Full, Size::Card, Size::Wide, Size::Icon] {
+        for size in [Size::Full, Size::Card, Size::Wide, Size::Broad, Size::Icon] {
             assert_eq!(Size::of(&size.key(url)), (size, url));
         }
         assert_eq!(Size::of("cards:x"), (Size::Full, "cards:x"));
