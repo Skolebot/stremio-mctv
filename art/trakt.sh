@@ -1,1 +1,10 @@
-K=$(cat art/key.txt); for p in "/users/justin/ratings/movies" "/users/justin/ratings/movies?limit=250" "/users/justin/ratings/movies?page=1&limit=1000" "/users/justin/following" "/users/justin/following?extended=full,images" "/users/justin?extended=full,images"; do printf '%s -> ' "$p"; curl -s -m 25 -o o.json -D h.txt -w '%{http_code} ' -A 'StremioTV/1.5.1' -H 'trakt-api-version: 2' -H "trakt-api-key: $K" "https://api.trakt.tv$p"; python3 -c "import json;d=json.load(open('o.json'));print(type(d).__name__,len(d))"; grep -i '^x-pagination\|^x-rate' h.txt; done; python3 -c "import json;print(json.dumps(json.load(open('o.json')))[:700])"
+for u in dave davidehrlich; do curl -s -m 25 -A 'Stremio-TV/1.5.1' "https://letterboxd.com/$u/rss/" -o f.xml; python3 - <<'P'
+import re
+s=open('f.xml').read(); it=re.findall(r'<item>.*?</item>',s,re.S); print(len(it))
+for i in it[:50]:
+    d=re.search(r'<description>(.*?)</description>',i,re.S).group(1); t=re.sub(r'<img[^>]*>','IMG',d); t=re.sub(r'\s+',' ',t)
+    g=re.search(r'<guid[^>]*>(.*?)</guid>',i).group(1)
+    tags=re.findall(r'<(/?[a-z]+)',re.sub(r'<img[^>]*>','',d.replace('<![CDATA[','')))
+    print(g[:28],'|',len(t),'|',sorted(set(tags)),'|',t[:60].replace('IMG','IMG'), '| SPOIL' if 'spoiler' in t.lower() else '')
+P
+done
