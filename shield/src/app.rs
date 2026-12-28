@@ -599,8 +599,8 @@ impl Tv {
         }
         // Another evening: as if it had just been opened. (A film that was stopped halfway is still there.)
         if gone > EVENING && !self.opening && core::signed_in() && !matches!(self.page, Page::Playing | Page::Who | Page::SignIn) {
-            self.waits = false;
-            self.side = None;
+            (self.waits, self.out) = (false, false);
+            (self.side, self.typing, self.auto) = (None, None, None);
             self.page = Page::Rows;
             core::forget_home();
             self.start_over();

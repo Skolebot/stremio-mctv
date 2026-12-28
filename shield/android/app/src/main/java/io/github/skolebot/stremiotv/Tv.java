@@ -249,7 +249,9 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
             case "sound" -> sound(order.getBoolean("voices"), order.getBoolean("night"));
             case "frames" -> {
                 frames = order.getBoolean("on");
-                words.animate().translationY(order.getBoolean("out") ? -0.17f * words.getHeight() : 0).setDuration(260).start();
+                float up = (float) order.getDouble("up");
+                words.animate().translationY(up < 1 ? -up * words.getHeight() : words.getTranslationY())
+                        .alpha(up < 1 ? 1 : 0).setDuration(260).start();
                 copy();
             }
             default -> control(what, order);
@@ -571,7 +573,9 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         }
         session.active(false);
         frames = false;
+        words.animate().cancel();
         words.setTranslationY(0);
+        words.setAlpha(1);
         keepOn();
     }
 

@@ -130,7 +130,7 @@ impl Tv {
         if on {
             self.trailer.on = true;
             if self.set.glass && !self.trailer.full {
-                player::tell(Order::Frames { on: true, out: false });
+                player::tell(Order::Frames { on: true, up: 0. });
             }
             return;
         }

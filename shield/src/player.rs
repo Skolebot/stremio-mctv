@@ -23,9 +23,9 @@ pub enum Order {
     Words { late: i64, size: f32 },
     /// Louder voices; loud things quieter and quiet ones louder.
     Sound { voices: bool, night: bool },
-    /// The buttons came or went: the film's own subtitles make room. `on`: small copies of the
-    /// film's picture are wanted, for the glass over it.
-    Frames { on: bool, out: bool },
+    /// The buttons came or went. `on`: small copies of the film's picture are wanted, for the glass over it. `up`: so far
+    /// the film's own subtitles make room, of the screen's height; one and more, and they are gone.
+    Frames { on: bool, up: f32 },
     /// Ends whatever plays, a trailer too.
     Stop,
     /// A trailer below the page, over all of the screen. `audio` is empty when it's in `video`; without `sound` nobody hears it.

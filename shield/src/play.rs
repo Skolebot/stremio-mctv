@@ -29,6 +29,9 @@ const DEVICE: &str = "shield";
 const HIDE_AFTER: Duration = Duration::from_secs(4);
 /// Paused and nobody there: the film's own page comes over it.
 const RESTS_AFTER: Duration = Duration::from_secs(8);
+/// So far up subtitles go for the buttons, and further for what is under the line.
+const MAKE_ROOM: u32 = 278;
+const ROOM_FOR_PANEL: u32 = 230;
 /// Nobody moves the knob any more: the film goes there.
 const SETTLES: Duration = Duration::from_millis(480);
 /// A source that isn't there after this gets company.
@@ -169,7 +172,7 @@ pub struct Play {
     passed: HashSet<(Skips, u64)>,
     offered: Option<((Skips, u64), Instant)>,
     /// What the player was told last about the pictures for the glass.
-    frames: (bool, bool),
+    frames: (bool, u32),
     /// The sound goes to the receiver as it is: held down, it can't go faster at once.
     direct: bool,
     /// A slow source was given up already.
@@ -227,7 +230,7 @@ impl Default for Play {
             asked_segments: false,
             passed: HashSet::new(),
             offered: None,
-            frames: (false, false),
+            frames: (false, 0),
             direct: false,
             raced: false,
             back: false,
@@ -378,7 +381,7 @@ impl Tv {
         self.play.shown = false;
         self.play.queue.clear();
         self.play.sleep = Sleep::Off;
-        self.play.frames = (false, false);
+        self.play.frames = (false, 0);
         self.play.raced = false;
         self.film.picked = false;
         self.menu = None;
@@ -442,10 +445,16 @@ impl Tv {
     fn mind_frames(&mut self) {
         let play = &self.play;
         let glass = play.shown || play.offered.is_some() || play.card.is_some() || play.asking.is_some() || play.fast || self.menu.is_some() || self.out || !self.note.is_empty();
-        let wanted = (glass && self.set.glass, play.shown);
+        let up = match (play.rests(), play.shown, play.panel.is_some()) {
+            (true, ..) => 1080,
+            (_, true, true) => MAKE_ROOM + ROOM_FOR_PANEL,
+            (_, true, false) => MAKE_ROOM,
+            _ => 0,
+        };
+        let wanted = (glass && self.set.glass, up);
         if wanted != play.frames {
             self.play.frames = wanted;
-            player::tell(Order::Frames { on: wanted.0, out: wanted.1 });
+            player::tell(Order::Frames { on: wanted.0, up: up as f32 / 1080. });
         }
     }
 
@@ -527,7 +536,11 @@ impl Tv {
         // A playlist knows better what comes next.
         self.play.next = match self.play.queue.front() {
             Some(one) => Some(Next { title: one.name.clone(), line: one.line(), picture: one.shown().back }),
-            None => next.map(|next| Next { picture: if next.picture.is_empty() { self.film.back.clone() } else { next.picture }, ..next }),
+            None => {
+                // (A picture of what nobody has seen yet can give something away.)
+                let hides = core::read(|tv| tv.ctx.profile.settings.hide_spoilers).unwrap_or(false);
+                next.map(|next| Next { picture: if next.picture.is_empty() || hides { self.film.back.clone() } else { next.picture }, ..next })
+            }
         };
         self.words_by_themselves();
         self.refresh_menu();
@@ -1534,8 +1547,10 @@ pub fn is_live(kind: &str) -> bool {
 
 pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     tv.tick();
-    let rests = g.glide("rests", 0, if tv.play.rests() && !tv.out && tv.menu.is_none() { 1. } else { 0. }, 1.1);
-    let out = g.glide("playing", 0, if tv.play.shown && rests < 0.5 && !tv.play.fast { 1. } else { 0. }, 2.6);
+    let resting = tv.play.rests() && !tv.out && tv.menu.is_none();
+    // (It comes slowly, and is gone at once: whoever presses something wants the film.)
+    let rests = g.glide("rests", 0, if resting { 1. } else { 0. }, if resting { 1.1 } else { 4. });
+    let out = g.glide("playing", 0, if tv.play.shown && rests < 0.25 && !tv.play.fast { 1. } else { 0. }, 2.6);
     let panel = g.spring("panel", 0, if tv.play.panel.is_some() { 1. } else { 0. }, 2.2, 0.9);
     let moving = tv.play.to.is_some();
     if out > 0.01 {
@@ -1606,7 +1621,7 @@ fn words(tv: &Tv, g: &mut Gfx, out: f32, panel: f32, rests: f32) {
         return;
     }
     let size = 50. * tv.set.size;
-    let up = 278. * out + 230. * panel.clamp(0., 1.);
+    let up = MAKE_ROOM as f32 * out + ROOM_FOR_PANEL as f32 * panel.clamp(0., 1.);
     let mut y = 1000. - up;
     if !words.is_empty() {
         let face = font(size, 600).center().within(1560., 4);
