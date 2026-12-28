@@ -23,6 +23,10 @@ fn answers() -> MutexGuard<'static, HashMap<String, (Instant, Direct)>> {
 
 /// `id`: YouTube's own number of the video.
 pub async fn find(id: &str) -> Option<Direct> {
+    #[cfg(all(debug_assertions, not(target_os = "android")))]
+    if std::env::var("TV_LAB").is_ok() {
+        return Some(Direct { video: format!("https://films.lab/{id}.m3u8"), audio: None });
+    }
     if let Some((_, known)) = answers().get(id).filter(|(when, _)| when.elapsed() < KEPT) {
         return Some(known.clone());
     }

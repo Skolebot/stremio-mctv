@@ -2,7 +2,7 @@
 //! and changing a profile. What it does and how it looks, both. (The PC app's twin: `stremio_profiles.slint`.)
 
 use crate::{
-    app::{LETTERS, Page, Tv, later},
+    app::{Page, Tv, later},
     draw::busy,
     env,
     pictures::{self, Size},
@@ -12,6 +12,7 @@ use crate::{
 use std::{f32::consts::PI, time::{Duration, Instant}};
 use tvkit::*;
 
+const LETTERS: &str = "abcdefghijklmnopqrstuvwxyzæøå";
 const HOLD: Duration = Duration::from_millis(520);
 const LEAVES: f32 = 0.55;
 const SMALL_MOST: f32 = 196.;

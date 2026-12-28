@@ -17,8 +17,12 @@ pub enum Size {
     Wide,
     Logo,
     Full,
+    /// A channel's own small sign, as large as it goes into this.
+    Mark,
     /// Somebody's picture, as it is.
     Face,
+    /// The same of somebody famous: larger, and of a tall picture the upper part, where the face is.
+    Portrait,
     /// The same as a card (`profile_card.rs`), and its colours: [`tones`].
     Card,
 }
@@ -30,7 +34,9 @@ impl Size {
             Self::Wide => (480, 270),
             Self::Logo => (760, 260),
             Self::Full => (1280, 720),
+            Self::Mark => (300, 150),
             Self::Face => (160, 160),
+            Self::Portrait => (220, 220),
             Self::Card => (profile_card::SIDE as u32, profile_card::SIDE as u32),
         }
     }
@@ -49,6 +55,7 @@ const MOST: u64 = 96 << 20;
 thread_local! {
     static ALL: RefCell<HashMap<(String, Size), Is>> = RefCell::default();
     static TONES: RefCell<HashMap<String, [[f32; 3]; 4]>> = RefCell::default();
+    static DARK: RefCell<HashMap<String, bool>> = RefCell::default();
     static CLOCK: RefCell<(u64, u64, u32)> = const { RefCell::new((0, 0, 0)) };
 }
 
@@ -131,6 +138,11 @@ pub fn tones(link: &str) -> Option<[[f32; 3]; 4]> {
     TONES.with_borrow(|tones| tones.get(link).copied())
 }
 
+/// Whether a channel's sign is dark: it needs a light card then.
+pub fn dark(link: &str) -> bool {
+    DARK.with_borrow(|dark| dark.get(link).copied().unwrap_or(false))
+}
+
 /// It was asked for, and there is none.
 pub fn missing(link: &str, size: Size) -> bool {
     link.is_empty() || ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Missing)))
@@ -161,7 +173,19 @@ fn ask(key: (String, Size)) {
             let colours = bytes.split_off((*w * *h * 4) as usize);
             std::array::from_fn(|i| std::array::from_fn(|c| f32::from(colours[i * 3 + c]) / 255.))
         });
+        // (How light a sign is, where there is something of it.)
+        let dark = came.as_ref().filter(|_| key.1 == Size::Mark).map(|(_, _, bytes)| {
+            let (mut light, mut much) = (0u64, 0u64);
+            for pixel in bytes.chunks_exact(4) {
+                light += u64::from(pixel[0]) * 3 + u64::from(pixel[1]) * 6 + u64::from(pixel[2]);
+                much += u64::from(pixel[3]) * 10;
+            }
+            much > 0 && light * 100 / much < 26
+        });
         tvkit::later(move |_: &mut Tv| {
+            if let Some(dark) = dark {
+                DARK.with_borrow_mut(|all| all.insert(key.0.clone(), dark));
+            }
             if let Some(tones) = tones {
                 TONES.with_borrow_mut(|all| all.insert(key.0.clone(), tones));
             }
@@ -219,7 +243,12 @@ fn prepare(bytes: &[u8], size: Size) -> Option<(u32, u32, Vec<u8>)> {
         return Some((w, h, bytes));
     }
     let mut picture = match size {
-        Size::Logo => {
+        Size::Portrait => {
+            let (wide, tall) = (picture.width(), picture.height());
+            let side = wide.min(tall);
+            picture.crop_imm((wide - side) / 2, (tall - side) / 7, side, side).resize_exact(w, h, Triangle)
+        }
+        Size::Logo | Size::Mark => {
             // The empty edges of a drawn title would push it out of line.
             let whole = picture.into_rgba8();
             let (mut l, mut t, mut r, mut b) = (whole.width(), whole.height(), 0, 0);

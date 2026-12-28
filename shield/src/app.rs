@@ -149,6 +149,8 @@ pub struct Tv {
     pub lean: Lean,
     /// OK is down.
     pub holding: bool,
+    /// Something was pressed just now.
+    pub pushed: bool,
     pub menu: Option<Menu>,
     pub reader: Option<Reader>,
     pub typing: Option<Typing>,
@@ -284,6 +286,7 @@ impl tvkit::App for Tv {
     fn frame(&mut self, g: &mut Gfx) {
         crate::draw::frame(self, g);
         self.lean.new = false;
+        self.pushed = false;
     }
 
     fn any(&mut self) -> &mut dyn Any {
@@ -293,7 +296,9 @@ impl tvkit::App for Tv {
     fn rest(&self) -> Option<Duration> {
         match self.page {
             Page::Playing => self.play_rest(),
-            Page::Rows | Page::Title => self.home_rest(),
+            // (Programmes go on.)
+            Page::Rows if self.tab == Tab::Live => Some(Duration::from_secs(30)),
+            Page::Rows => self.home_rest(),
             _ => None,
         }
     }
@@ -334,6 +339,7 @@ impl Tv {
             square_tex: None,
             lean: Lean::default(),
             holding: false,
+            pushed: false,
             menu: None,
             reader: None,
             typing: None,
@@ -469,6 +475,15 @@ impl Tv {
         self.open(&item, self.set.best);
     }
 
+    /// From the home screen: now, or once everything is there.
+    pub fn asked_from_outside(&mut self, kind: String, id: String) {
+        if self.page != Page::Who && core::started() && !self.addons.is_empty() {
+            self.open_wanted(kind, id);
+        } else {
+            self.wanted = Some((kind, id));
+        }
+    }
+
     pub fn say(&mut self, words: &str) {
         words.clone_into(&mut self.note);
         after("note", Duration::from_millis(3500), |tv: &mut Self| tv.note.clear());
@@ -503,6 +518,7 @@ impl Tv {
             }
             self.was_signed_in = signed_in;
             self.whose();
+            crate::live::look_for_sources();
         }
         if self.page != Page::Playing && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {
             self.tell_going();
@@ -553,6 +569,10 @@ impl Tv {
     /// Home's rows are others now, or in another order.
     pub fn rows_moved(&mut self) {
         self.fill();
+    }
+
+    pub fn rows_unsaved(&mut self) {
+        self.say("Home is changed here, but Stremio couldn’t save it to your account.");
     }
 
     // ------------------------------------------------------------ signing in
@@ -624,7 +644,6 @@ impl Tv {
     /// Somebody is there.
     fn awake(&mut self) {
         crate::player_habits::awake();
-        self.play.touched = now();
         self.home.turned = now();
         self.play.wake();
     }
@@ -654,6 +673,9 @@ impl Tv {
         if self.side.is_some() {
             return self.press_side(key);
         }
+        if self.out {
+            return self.press_sources(key);
+        }
         match self.page {
             Page::SignIn => {
                 if matches!(key, "ok" | "back") {
@@ -670,7 +692,6 @@ impl Tv {
                 Tab::Library => self.press_library(key),
                 _ => self.press_rows(key),
             },
-            Page::Title if self.out => self.press_sources(key),
             Page::Title => self.press_film(key),
             Page::Playing => self.press_playing(key, again),
         }
@@ -678,7 +699,7 @@ impl Tv {
 
     /// OK was held. Whether that means something here; if not, it's only a long press.
     fn held(&mut self) -> bool {
-        if self.typing.is_some() || self.reader.is_some() || self.menu.is_some() || self.side.is_some() {
+        if self.typing.is_some() || self.reader.is_some() || self.menu.is_some() || self.side.is_some() || self.out {
             return false;
         }
         match self.page {
@@ -688,8 +709,8 @@ impl Tv {
                 Tab::Library => self.library_held(),
                 _ => self.rows_held(),
             },
-            Page::Title if !self.out => self.film_held(),
-            Page::Playing if !self.out => self.play_held(),
+            Page::Title => self.film_held(),
+            Page::Playing => self.play_held(),
             _ => false,
         }
     }

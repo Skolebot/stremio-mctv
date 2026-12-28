@@ -439,8 +439,7 @@ fn genres(addons: &[Descriptor], kind: &str, rows: &[Row]) -> Vec<Item> {
         .iter()
         .flat_map(|addon| &addon.manifest.catalogs)
         .filter(|catalog| matches!(catalog.r#type.as_str(), "movie" | "series") && (kind.is_empty() || catalog.r#type == kind))
-        .filter_map(|catalog| catalog.extra.iter().find(|extra| extra.name == "genre"))
-        .map(|extra| &extra.options)
+        .filter_map(|catalog| catalog.extra.iter().find(|extra| extra.name == "genre").map(|extra| extra.options.clone()))
         .find(|options| options.len() > 4 && options.iter().all(|one| !one.starts_with(|c: char| c.is_ascii_digit())))
     else {
         return vec![];

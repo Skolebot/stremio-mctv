@@ -1,7 +1,7 @@
 //! A title's page: what it is, its episodes, what friends say, what is like it, who is in it.
 
 use crate::{
-    app::{Item, Page, Tab, Tv, Zone, about, from_preview, hub, left, or, share},
+    app::{Item, Page, Tab, Tv, Zone, about, from_preview, left, or, share},
     core,
     draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, button, button_wide, face, over, poster, stars, tag, title},
     env::{self, TvEnv},
@@ -13,10 +13,7 @@ use crate::{
     pictures::{self, Size},
     stream_badges,
 };
-use std::{
-    collections::{BTreeMap, HashMap},
-    time::Duration,
-};
+use std::collections::{BTreeMap, HashMap};
 use stremio_core::{
     models::common::Loadable,
     runtime::Env,
@@ -100,25 +97,25 @@ pub struct Film {
     /// The person chose a season: it stays.
     pub chose: bool,
     pub answered: bool,
-    busy: bool,
+    pub busy: bool,
     pub trailer: String,
-    cast: Vec<String>,
+    pub cast: Vec<String>,
     /// "Director", and who.
-    makers: Vec<(&'static str, String)>,
+    pub makers: Vec<(&'static str, String)>,
     /// What stands in the last row, by heading.
-    facts: Vec<(&'static str, String)>,
-    related: Vec<Item>,
-    asked_related: bool,
+    pub facts: Vec<(&'static str, String)>,
+    pub related: Vec<Item>,
+    pub asked_related: bool,
     pub friends: Vec<Said>,
-    marks: HashMap<String, Kind>,
-    asked_marks: bool,
-    asked_faces: bool,
-    faces: HashMap<String, String>,
+    pub marks: HashMap<String, Kind>,
+    pub asked_marks: bool,
+    pub asked_faces: bool,
+    pub faces: HashMap<String, String>,
     pub spot: Spot,
-    button: usize,
-    cols: BTreeMap<Row, usize>,
+    pub button: usize,
+    pub cols: BTreeMap<Row, usize>,
     /// The pages before this one.
-    trail: Vec<Item>,
+    pub trail: Vec<Item>,
 }
 
 impl Film {
@@ -711,7 +708,7 @@ impl Row {
 
 pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let film = &tv.film;
-    if g.wide("", HEAD) == 0. && fresh(&film.id) {
+    if fresh(&film.id) {
         g.put("come", 0, 0.);
     }
     let come = g.glide("come", 0, 1., 1.0);

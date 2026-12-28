@@ -232,9 +232,19 @@ impl Play {
         self.paused && !self.waiting && self.asking.is_none() && self.len > 0 && self.to.is_none() && since(self.touched) > RESTS_AFTER
     }
 
-    /// Somebody is there again.
+    /// Somebody is there again. (Asked before that is written down.)
     pub fn wake(&mut self) {
-        self.woke = false;
+        self.woke = self.rests();
+        self.touched = now();
+    }
+
+    /// Another channel is on its way.
+    pub fn for_channel(frames: (bool, bool)) -> Self {
+        Self { waiting: true, live: true, frames, ..Self::default() }
+    }
+
+    pub fn frames(&self) -> (bool, bool) {
+        self.frames
     }
 
     /// What is said now, from an add-on's subtitles.
@@ -1374,16 +1384,15 @@ pub fn sound_switches(tv: &Tv) -> [Entry; 2] {
     ]
 }
 
+/// A channel: it has no beginning and no end.
 pub fn is_live(kind: &str) -> bool {
-    kind == "tv" || kind == "channel" && crate::live::there()
+    let kind = kind.to_lowercase();
+    kind == "tv" || ["live", "sport", "event", "iptv"].iter().any(|word| kind.contains(word))
 }
 
 // ------------------------------------------------------------------------------- how it looks
 
 pub fn draw(tv: &mut Tv, g: &mut Gfx) {
-    if tv.play.rests() {
-        tv.play.woke = true;
-    }
     tv.tick();
     let rests = g.glide("rests", 0, if tv.play.rests() && !tv.out && tv.menu.is_none() { 1. } else { 0. }, 1.1);
     let out = g.glide("playing", 0, if tv.play.shown && rests < 0.5 && !tv.play.fast { 1. } else { 0. }, 2.6);
@@ -1617,7 +1626,7 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
     }
     let quiet = 1. - 0.4 * clear_panel;
     // What it is.
-    let mut facts = play.line.clone();
+    let mut facts = if play.live { tv.live_title() } else { play.line.clone() };
     if !play.live && facts.is_empty() {
         facts = film.line.split("  ·  ").nth(1).unwrap_or_default().to_owned();
     }

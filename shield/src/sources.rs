@@ -161,7 +161,7 @@ impl Tv {
     }
 
     /// Not the very first that comes, unless it is as good as it gets: all have answered, or enough time went by.
-    fn try_to_play(&mut self) {
+    pub fn try_to_play(&mut self) {
         let Some(asked) = self.auto else { return };
         if self.film.video.is_empty() || self.sources_for != self.film.video {
             if self.film.answered && self.film.preview.is_none() {

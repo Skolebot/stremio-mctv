@@ -6,7 +6,6 @@ use crate::{
     draw::{stars, switch},
     keys::{Key, Keys},
     lists::{self, One},
-    pictures::{self, Size},
 };
 use std::rc::Rc;
 use tvkit::*;
@@ -300,7 +299,7 @@ pub struct Reader {
     pub words: String,
     /// It gives something away, and nobody has said yet that they want to know.
     pub hidden: bool,
-    down: usize,
+    pub down: usize,
 }
 
 /// A line to type in, and what happens then.
@@ -494,9 +493,4 @@ fn draw_typing(tv: &Tv, g: &mut Gfx) {
     }
     typing.keys.draw(g, 590. + up, true, k);
     g.text(&typing.hint, W / 2., 690. + up, font(26., 500).center().within(1100., 3).color(white(0.62 * k)));
-}
-
-/// Pictures that a menu will need.
-pub fn warm(item: &Item) {
-    pictures::soon(&item.back, Size::Full);
 }

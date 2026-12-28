@@ -1,6 +1,7 @@
 //! Stremio TV for Android TV: the PC app's sibling, made for a remote.
 
 mod app;
+mod chapters;
 mod core;
 mod draw;
 mod env;
@@ -10,24 +11,48 @@ mod filler_list;
 #[path = "../../app/src/friend_ratings.rs"]
 #[allow(dead_code)]
 mod friend_ratings;
+mod friends;
+mod home;
+#[path = "../../playback-mpv/src/keyframes.rs"]
+#[allow(dead_code)]
+mod keyframes;
+mod keys;
+mod library;
+mod lists;
+mod live;
+#[path = "../../app/src/live_guide.rs"]
+#[allow(dead_code)]
+mod live_guide;
+mod menu;
+mod peeks;
 #[path = "../../app/src/people_find.rs"]
 #[allow(dead_code)]
 mod people_find;
 mod pictures;
+mod play;
 mod player;
 #[path = "../../app/src/player_habits.rs"]
 #[allow(dead_code)]
 mod player_habits;
 mod profile_card;
 mod profiles;
+mod rows_order;
+mod search;
+mod settings;
+mod sources;
 mod store;
 #[path = "../../app/src/stream_badges.rs"]
 #[allow(dead_code)]
 mod stream_badges;
+#[path = "../../app/src/subtitle_match.rs"]
+#[allow(dead_code)]
+mod subtitle_match;
 mod subs;
 #[path = "../../app/src/theintrodb.rs"]
 #[allow(dead_code)]
 mod theintrodb;
+mod title;
+mod trailer;
 mod trailer_links;
 mod updates;
 mod who;
@@ -40,7 +65,7 @@ pub(crate) use store::db;
 #[cfg(target_os = "android")]
 mod android;
 
-pub use app::{Tv, frame, later, said};
+pub use app::{Tv, frame, later, peeked, said};
 pub use player::install as install_player;
 
 /// Everything begins: the core reads what it kept, and the rows come as they come.
@@ -59,6 +84,7 @@ pub fn begin(home: std::path::PathBuf) -> Box<dyn tvkit::App> {
         }
         app::later(Tv::ready);
         updates::begin(app::wants_updates);
+        peeks::tidy();
         let _ = tokio::task::spawn_blocking(pictures::tidy).await;
     });
     Box::new(tv)

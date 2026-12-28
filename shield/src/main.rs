@@ -23,6 +23,7 @@ mod pretend {
         speed: f64,
         text: String,
         audio: String,
+        live: bool,
     }
 
     const LEN: u64 = 1_440_000;
@@ -56,10 +57,37 @@ mod pretend {
                         stremio_tv::said(r#"{"t":"failed","why":"pretended"}"#);
                         return;
                     }
-                    *now = Pretend { on: true, going: true, ms: order["at"].as_u64().unwrap_or(0), since: Some(Instant::now()), speed: 1., text: String::new(), audio: "0:0".into() };
+                    *now = Pretend { on: true, going: true, ms: order["at"].as_u64().unwrap_or(0), since: Some(Instant::now()), speed: 1., text: String::new(), audio: "0:0".into(), live: false };
+                    if order["live"] == true {
+                        now.live = true;
+                    }
                     stremio_tv::said(r#"{"t":"state","playing":true,"waiting":false}"#);
+                    stremio_tv::said(r#"{"t":"picture","w":3840,"h":2160,"hdr":"Dolby Vision","rate":23.976}"#);
                     tracks(&now);
                 }
+                "trailer" => {
+                    *now = Pretend { on: order["sound"] == true, going: true, since: Some(Instant::now()), speed: 1., ..Pretend::default() };
+                    std::thread::spawn(|| {
+                        std::thread::sleep(Duration::from_millis(400));
+                        stremio_tv::said(r#"{"t":"trailer","on":true}"#);
+                    });
+                }
+                "peek" => {
+                    let id = order["id"].as_u64().unwrap_or(0);
+                    let file = order["file"].as_str().unwrap_or_default();
+                    // (Is it really a film's picture? Then one of the lab's stands for it.)
+                    let real = std::fs::read(file).is_ok_and(|bytes| bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]));
+                    let _ = std::fs::remove_file(file);
+                    let art = std::env::var("TV_ART").unwrap_or_else(|_| "/tmp/sn/art".into());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(60));
+                        match image::open(format!("{art}/b{}.jpg", id % 12)) {
+                            Ok(picture) if real => stremio_tv::peeked(id, 384, 216, picture.resize_exact(384, 216, image::imageops::FilterType::Triangle).into_rgba8().into_raw()),
+                            _ => stremio_tv::peeked(id, 0, 0, vec![]),
+                        }
+                    });
+                }
+                "listen" => stremio_tv::said(r#"{"t":"spoken","words":"harbor"}"#),
                 "play" | "pause" => {
                     now.going = kind == "play";
                     now.since = now.going.then(Instant::now);
@@ -89,12 +117,19 @@ mod pretend {
             loop {
                 std::thread::sleep(Duration::from_millis(500));
                 let now = ticker.lock().unwrap();
-                if now.on {
+                if now.on && now.live {
+                    drop(now);
+                    stremio_tv::said(r#"{"t":"pos","ms":0,"len":0,"ready":0}"#);
+                } else if now.on {
                     let ms = now.ms + now.since.map_or(0., |since| since.elapsed().as_secs_f64() * 1000. * now.speed) as u64;
                     drop(now);
                     stremio_tv::said(&json!({"t": "pos", "ms": ms.min(LEN), "len": LEN, "ready": (ms + 90_000).min(LEN)}).to_string());
                 }
             }
+        });
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(1));
+            stremio_tv::said(r#"{"t":"mic","there":true}"#);
         });
         let home = std::env::var("TV_HOME").unwrap_or_else(|_| "/tmp/stremio-tv".into());
         let folder = std::env::args().nth(1).unwrap_or_else(|| ".".into());

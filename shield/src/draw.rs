@@ -34,7 +34,7 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
         g.film = None;
     }
     // (A little deeper as long as OK is held.)
-    if tv.holding {
+    if tv.holding || tv.pushed {
         g.put("press", 0, 1.);
     }
     tv.turn_by_itself();
@@ -93,6 +93,10 @@ thread_local! {
 /// Where the card is that the remote is on.
 pub fn spot() -> Rect {
     SPOT.get()
+}
+
+pub fn set_spot(to: Rect) {
+    SPOT.set(to);
 }
 
 /// Another page than the last time: that one is put aside, to go away softly.
