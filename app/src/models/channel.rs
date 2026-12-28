@@ -136,7 +136,7 @@ async fn look_up(title: &str, minutes: i64) -> Result<String, reqwest::Error> {
 }
 
 /// Whether the address asks for a picture that is about as high as wide: a cover, no picture for a whole window.
-fn squarish(link: &str) -> bool {
+pub fn squarish(link: &str) -> bool {
     let size = |name: &str| link.split_once('?')?.1.split('&').find_map(|part| part.strip_prefix(name)?.strip_prefix('=')?.parse::<f32>().ok());
     matches!((size("w"), size("h")), (Some(w), Some(h)) if w < h * 1.3)
 }

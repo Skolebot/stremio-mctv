@@ -34,6 +34,10 @@ struct Kept {
     who: String,
     favorites: BTreeSet<String>,
     reminders: Vec<Reminder>,
+    /// Whose matches come first, and are reminded of.
+    teams: BTreeSet<String>,
+    /// Such a match that nobody wants to be reminded of after all.
+    hushed: Vec<(String, DateTime<Utc>)>,
 }
 
 static KEPT: LazyLock<Mutex<Kept>> = LazyLock::new(Mutex::default);
@@ -82,6 +86,42 @@ pub fn toggle_favorite(channel: &str) {
     save();
 }
 
+pub fn teams() -> Vec<String> {
+    kept().teams.iter().cloned().collect()
+}
+
+pub fn follows(team: &str) -> bool {
+    kept().teams.contains(team)
+}
+
+pub fn toggle_team(team: &str) {
+    {
+        let mut kept = kept();
+        if !kept.teams.remove(team) {
+            kept.teams.insert(team.to_owned());
+        }
+    }
+    save();
+}
+
+/// Matches of the teams that are followed: they're reminded of by themselves, unless somebody said no.
+pub fn expect(matches: Vec<Reminder>) {
+    let changed = {
+        let mut kept = kept();
+        let now = Utc::now();
+        kept.hushed.retain(|(_, from)| *from > now);
+        let new: Vec<_> = matches
+            .into_iter()
+            .filter(|one| one.from > now && !kept.hushed.contains(&(one.channel.clone(), one.from)) && !kept.reminders.iter().any(|other| other.from == one.from && (other.channel == one.channel || other.title == one.title)))
+            .collect();
+        kept.reminders.extend(new.iter().cloned());
+        !new.is_empty()
+    };
+    if changed {
+        save();
+    }
+}
+
 pub fn is_reminded(channel: &str, from: DateTime<Utc>) -> bool {
     kept().reminders.iter().any(|reminder| reminder.channel == channel && reminder.from == from)
 }
@@ -92,7 +132,10 @@ pub fn toggle_reminder(reminder: Reminder) {
         let before = kept.reminders.len();
         kept.reminders.retain(|other| other.channel != reminder.channel || other.from != reminder.from);
         if kept.reminders.len() == before {
+            kept.hushed.retain(|(channel, from)| *channel != reminder.channel || *from != reminder.from);
             kept.reminders.push(reminder);
+        } else {
+            kept.hushed.push((reminder.channel, reminder.from));
         }
     }
     save();

@@ -4,10 +4,10 @@
 
 use crate::live_guide::{
     ALL_CHANNELS, Channel, FAVORITES, HOURS, MORE, SPORTS, Shelf, Show, Source, ask, chips, clock, day_name, groups_of, is_sport, of_genre, remaining, shelves,
-    sources, tidy, wanted_genre, window,
+    sources, team_colour, teams, tidy, wanted_genre, window,
 };
 use crate::models::details::{load_meta_details_for_video, open_details_route};
-use crate::{AppModel, LiveCard, LiveChannel, LivePick, LiveShelf, LiveShow, MainWindow, NavigationController, image_cache};
+use crate::{AppModel, LiveCard, LiveChannel, LiveMatch, LivePick, LiveShelf, LiveShow, LiveTeam, MainWindow, NavigationController, image_cache};
 pub use crate::live_guide::part;
 use chrono::{DateTime, Duration, Local, Timelike, Utc};
 use core_env::DesktopEnv;
@@ -72,7 +72,8 @@ fn load(weak: &slint::Weak<MainWindow>, quietly: bool) {
         if !quietly {
             state.channels.clear();
         }
-        let genre = wanted_genre(&source, &state.genre);
+        // (A group that the list's own channels tell of is found here: then all of them are loaded.)
+        let genre = if state.order.contains(&state.genre) { String::new() } else { wanted_genre(&source, &state.genre) };
         (source, genre, state.day, state.asked)
     };
     let weak = weak.clone();
@@ -142,13 +143,21 @@ fn keep<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: Vec<T>) -> Option
     None
 }
 
+/// The two teams, if it's a match.
+fn sides(show: &Show) -> (LiveTeam, LiveTeam) {
+    if is_sport(&show.genres) && let Some((a, b)) = teams(&show.title) { (team(&a), team(&b)) } else { Default::default() }
+}
+
 /// What only the programme that is on shows of itself.
 fn pictured(show: &Show, now: DateTime<Utc>) -> LiveShow {
     if show.from > now || show.to <= now {
         return LiveShow::default();
     }
     let picture = super::channel::picture_of(show);
+    let (a, b) = sides(show);
     LiveShow {
+        a,
+        b,
         left: remaining((show.to - now).num_minutes()).into(),
         picture: image_cache::kept(image_cache::Size::Broad, &picture),
         picture_url: picture.into(),
@@ -200,6 +209,8 @@ fn pick(ui: &MainWindow, seen: &[&Channel], now: DateTime<Utc>) {
             text: show.text.as_str().into(),
             live,
             past: show.to <= now,
+            a: sides(show).0,
+            b: sides(show).1,
             picture: image_cache::kept(image_cache::Size::Broad, &picture),
             picture_url: picture.into(),
             ..Default::default()
@@ -207,11 +218,177 @@ fn pick(ui: &MainWindow, seen: &[&Channel], now: DateTime<Utc>) {
     });
 }
 
+/// When it comes, in a few words.
+fn when(from: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let (minutes, day) = ((from - now).num_minutes(), from.with_timezone(&Local));
+    if minutes < 60 {
+        format!("In {} min", minutes.max(1))
+    } else if day.date_naive() == Local::now().date_naive() {
+        clock(from)
+    } else {
+        day.format("%a %H:%M").to_string()
+    }
+}
+
+fn team(name: &str) -> LiveTeam {
+    let [r, g, b] = team_colour(name);
+    // (`FC København` is a K.)
+    let word = name.split_whitespace().find(|word| !["fc", "if", "bk", "ac", "as", "cf", "sc", "sv", "fk", "ik"].contains(&word.to_lowercase().as_str())).unwrap_or(name);
+    LiveTeam {
+        name: name.into(),
+        letter: word.chars().next().unwrap_or('?').to_uppercase().to_string().into(),
+        colour: slint::Color::from_rgb_u8(r, g, b),
+        followed: crate::live_kept::follows(name),
+    }
+}
+
+/// What is on, what comes, and a banner of the best of it.
+fn watch_page(ui: &MainWindow, seen: &[&Channel], now: DateTime<Utc>, card: &dyn Fn(&Channel, &Show) -> LiveCard, sport: &dyn Fn(&Channel, &Show) -> bool) {
+    let live = ui.global::<crate::Live>();
+    let on: Vec<(&Channel, &Show)> = seen.iter().filter_map(|channel| channel.shows.iter().find(|show| show.from <= now && show.to > now).map(|show| (*channel, show))).collect();
+    let paired = |channel: &Channel, show: &Show| {
+        let mut card = card(channel, show);
+        let picture = super::channel::picture_of(show);
+        card.picture = image_cache::wanted(image_cache::Size::Wide, &picture);
+        card.picture_url = picture.into();
+        if !card.live {
+            card.note = when(show.from, now).into();
+        }
+        if sport(channel, show)
+            && let Some((a, b)) = teams(&show.title)
+        {
+            (card.a, card.b) = (team(&a), team(&b));
+            card.title = format!("{a} – {b}").into();
+        }
+        card
+    };
+    let put = |old: ModelRc<LiveCard>, new: Vec<LiveCard>, set: &dyn Fn(ModelRc<LiveCard>)| {
+        if let Some(new) = keep(&old, new) {
+            set(new);
+        }
+    };
+    put(live.get_on(), on.iter().take(MOST_CARDS).map(|(channel, show)| paired(channel, show)).collect(), &|new| live.set_on(new));
+
+    let mut coming: Vec<(&Channel, &Show)> = seen.iter().flat_map(|channel| channel.shows.iter().filter(|show| show.from > now).map(move |show| (*channel, show))).collect();
+    coming.sort_by_key(|(_, show)| show.from);
+    let mut sports: Vec<_> = on.iter().chain(&coming).filter(|(channel, show)| sport(channel, show)).take(MOST_CARDS).collect();
+    sports.sort_by_key(|(_, show)| teams(&show.title).is_none());
+    put(live.get_sports(), sports.into_iter().map(|(channel, show)| paired(channel, show)).collect(), &|new| live.set_sports(new));
+
+    put(live.get_more(), on.iter().chain(&coming).filter(|(channel, show)| sport(channel, show) && teams(&show.title).is_none()).take(MOST_CARDS).map(|(channel, show)| paired(channel, show)).collect(), &|new| live.set_more(new));
+
+    let said = |show: &Show, words: &[&str]| show.genres.iter().any(|genre| words.iter().any(|word| genre.to_lowercase().contains(word)));
+    let mut told = std::collections::HashSet::new();
+    let films = coming.iter().filter(|(channel, show)| {
+        let long = (show.to - show.from).num_minutes();
+        show.from < now + Duration::hours(14) && long >= 70 && (said(show, &["movie", "film"]) || (long >= 85 && !said(show, &["series", "news", "nyheder", "reality", "talk"]))) && !sport(channel, show) && told.insert(show.title.to_lowercase())
+    });
+    put(live.get_films(), films.take(MOST_CARDS).map(|(channel, show)| paired(channel, show)).collect(), &|new| live.set_films(new));
+    let soon = coming.iter().filter(|(_, show)| show.from < now + Duration::minutes(60) && (show.to - show.from).num_minutes() >= 15);
+    put(live.get_soon(), soon.take(MOST_CARDS).map(|(channel, show)| paired(channel, show)).collect(), &|new| live.set_soon(new));
+
+    // The banner: a picture it needs, and best something of one's own channels.
+    let first: Vec<Show> = on.iter().take(14).map(|(_, show)| (*show).clone()).collect();
+    super::channel::find(ui, &first);
+    let mut best: Vec<_> = on.iter().take(14).filter(|(_, show)| !super::channel::picture_of(show).is_empty()).collect();
+    best.sort_by_key(|(channel, show)| (super::channel::squarish(&super::channel::picture_of(show)), !crate::live_kept::is_favorite(&channel.id), show.text.is_empty()));
+    let banner = best.into_iter().take(5).map(|(channel, show)| {
+        let mut card = paired(channel, show);
+        let picture = super::channel::picture_of(show);
+        let sharp = super::board::sharper(&picture).unwrap_or_default();
+        let large = image_cache::wanted(image_cache::Size::Full, &sharp);
+        card.picture = if large.size().width > 0 { large } else { image_cache::wanted(image_cache::Size::Full, &picture) };
+        card.picture_url = picture.into();
+        card.sharp_url = sharp.into();
+        card
+    });
+    put(live.get_banner(), banner.collect(), &|new| live.set_banner(new));
+}
+
+/// Who plays against whom, and whom somebody follows.
+fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: &dyn Fn(&Channel, &Show) -> bool) {
+    let live = ui.global::<crate::Live>();
+    let mut found: Vec<(&Channel, &Show, (String, String))> = channels.iter().flat_map(|channel| channel.shows.iter().map(move |show| (channel, show))).filter(|(channel, show)| show.to > now && sport(channel, show)).filter_map(|(channel, show)| Some((channel, show, teams(&show.title)?))).collect();
+    found.sort_by_key(|(_, show, _)| show.from);
+    // (The same match on several channels is one: the first that has it.)
+    let mut told = std::collections::HashSet::new();
+    found.retain(|(_, show, pair)| told.insert((pair.clone(), show.from)));
+    let mine = |pair: &(String, String)| crate::live_kept::follows(&pair.0) || crate::live_kept::follows(&pair.1);
+    crate::live_kept::expect(found.iter().filter(|(_, _, pair)| mine(pair)).map(|(channel, show, _)| crate::live_kept::Reminder { channel: channel.id.clone(), kind: channel.kind.clone(), name: channel.name.clone(), title: show.title.clone(), from: show.from }).collect());
+    let one = |(channel, show, pair): &(&Channel, &Show, (String, String))| {
+        let on = show.from <= now;
+        LiveMatch {
+            a: team(&pair.0),
+            b: team(&pair.1),
+            channel_id: channel.id.as_str().into(),
+            media_type: channel.kind.as_str().into(),
+            channel: channel.name.as_str().into(),
+            title: show.title.as_str().into(),
+            begins: show.from.to_rfc3339().into(),
+            time: if on { "LIVE".into() } else { when(show.from, now).into() },
+            note: if on { remaining((show.to - now).num_minutes()) } else { show.genres.first().cloned().unwrap_or_default() }.into(),
+            live: on,
+            reminded: crate::live_kept::is_reminded(&channel.id, show.from),
+        }
+    };
+    let main = found.iter().position(|(_, show, pair)| show.from <= now && mine(pair)).or_else(|| found.iter().position(|(_, show, _)| show.from <= now)).or(if found.is_empty() { None } else { Some(0) });
+    let first = main.map(|at| found.remove(at));
+    live.set_main(first.as_ref().map(&one).unwrap_or_default());
+    let (own, others): (Vec<_>, Vec<_>) = found.iter().partition(|(_, _, pair)| mine(pair));
+    if let Some(new) = keep(&live.get_own(), own.into_iter().take(20).map(&one).collect()) {
+        live.set_own(new);
+    }
+    if let Some(new) = keep(&live.get_others(), others.into_iter().take(40).map(&one).collect()) {
+        live.set_others(new);
+    }
+    // Those that are followed first, then whoever plays next.
+    let mut names = crate::live_kept::teams();
+    for (_, _, pair) in first.iter().chain(&found) {
+        for name in [&pair.0, &pair.1] {
+            if names.len() < 40 && !names.contains(name) {
+                names.push(name.clone());
+            }
+        }
+    }
+    // (Nobody jumps to another place while the page is open.)
+    let old: Vec<String> = live.get_teams().iter().map(|team| team.name.to_string()).collect();
+    if !old.is_empty() && names.iter().all(|name| old.contains(name)) && old.iter().all(|name| names.contains(name)) {
+        names = old;
+    }
+    if let Some(new) = keep(&live.get_teams(), names.iter().map(|name| team(name)).collect()) {
+        live.set_teams(new);
+    }
+}
+
 /// Something more is known: the page shows it, if it's open.
 pub fn refresh(ui: &MainWindow) {
     if ui.get_active_tab() == PAGE {
         show(ui);
     }
+}
+
+/// The light that a picture throws on the page below it: the picture itself, upside down and quite out of focus.
+fn spill(weak: slint::Weak<MainWindow>, picture: String) {
+    const WIDE: u32 = 96;
+    const HIGH: u32 = 40;
+    tokio::spawn(async move {
+        let Some(found) = image_cache::picture(&picture).await else { return };
+        let made = tokio::task::spawn_blocking(move || {
+            let whole = image::RgbaImage::from_raw(found.width(), found.height(), found.as_bytes().to_vec())?;
+            let small = image::imageops::flip_vertical(&image::imageops::thumbnail(&whole, WIDE, HIGH));
+            Some(image::imageops::blur(&small, 5.0))
+        })
+        .await
+        .ok()
+        .flatten();
+        let Some(made) = made else { return };
+        let _ = weak.upgrade_in_event_loop(move |ui| {
+            let light = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(made.as_raw(), WIDE, HIGH);
+            let live = ui.global::<crate::Live>();
+            live.set_spill(slint::Image::from_rgba8(light));
+            live.set_spill_of(picture.into());
+        });
+    });
 }
 
 /// The rows into those that are there. A row of favourites comes and goes without the others being made anew, so
@@ -247,9 +424,9 @@ fn show(ui: &MainWindow) {
     let source = state.sources.get(state.at);
     let guide = source.is_some_and(|source| source.guide);
 
-    let here = source.is_none_or(|source| source.genres.is_empty());
+    let here = source.is_none_or(|source| source.genres.is_empty()) || state.order.contains(&state.genre);
     let mut chips = chips(source, &state.channels);
-    if !here && !state.order.is_empty() {
+    if !state.order.is_empty() {
         chips.sort_by_key(|chip| (!is_sport([chip]), state.order.iter().position(|group| group == chip).unwrap_or(usize::MAX)));
     }
     let loved = state.channels.iter().filter(|channel| crate::live_kept::is_favorite(&channel.id)).count();
@@ -301,6 +478,11 @@ fn show(ui: &MainWindow) {
             picture_url: show.picture.as_str().into(),
             logo: image_cache::wanted(image_cache::Size::Icon, &logo(channel)),
             logo_url: logo(channel).into(),
+            text: show.text.as_str().into(),
+            begins: show.from.to_rfc3339().into(),
+            reminded: !live && crate::live_kept::is_reminded(&channel.id, show.from),
+            favorite: crate::live_kept::is_favorite(&channel.id),
+            ..Default::default()
         }
     };
     let sport = |channel: &Channel, show: &Show| is_sport(&show.genres) || is_sport(&channel.genres) || is_sport([&channel.name]) || sporty;
@@ -355,6 +537,10 @@ fn show(ui: &MainWindow) {
             }
         })
         .collect();
+    if guide && state.day == 0 {
+        watch_page(ui, &seen, now, &card, &sport);
+        sport_page(ui, &state.channels, now, &sport);
+    }
     if guide {
         // (Those that have no picture may be known by their names. Only what is on, of the first ones.)
         let bare: Vec<Show> = seen.iter().take(60).filter_map(|channel| channel.shows.iter().find(|show| show.from <= now && show.to > now && show.picture.is_empty())).cloned().collect();
@@ -364,8 +550,12 @@ fn show(ui: &MainWindow) {
     // Without programmes the channels stand in rows; one that is chosen, or opened, fills the page.
     let chosen = if favorites { FAVORITES } else { genre.as_str() };
     let mut opened = String::new();
-    let rows_of = if guide || seen.is_empty() {
+    let rows_of = if seen.is_empty() {
         Vec::new()
+    } else if guide {
+        // (Sports have a page of their own, and what's on a row; here are the groups as the list has them.)
+        let own = |channel: &Channel| Channel { shows: Vec::new(), ..channel.clone() };
+        shelves(&seen.iter().map(|channel| own(channel)).collect::<Vec<_>>(), crate::live_kept::is_favorite).into_iter().filter(|shelf| shelf.title != SPORTS).collect()
     } else if favorites || (!genre.is_empty() && !source.is_some_and(|source| source.needs_genre)) {
         vec![Shelf { title: chosen.to_owned(), channels: (0..seen.len()).collect() }]
     } else {
@@ -377,7 +567,7 @@ fn show(ui: &MainWindow) {
         }
         all
     };
-    let alone = rows_of.len() == 1;
+    let alone = !guide && rows_of.len() == 1;
     let rows_of: Vec<LiveShelf> = rows_of
         .into_iter()
         .map(|shelf| LiveShelf {
@@ -440,6 +630,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 if other {
                     state.genre.clear();
                     state.shelf.clear();
+                    state.order.clear();
                 }
                 other
             });
@@ -457,7 +648,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 let other = state.genre != genre.as_str();
                 state.genre = genre.to_string();
                 // (Those we found ourselves are only a view of what is here.)
-                other && state.sources.get(state.at).is_some_and(|source| !source.genres.is_empty())
+                other && !state.order.contains(&state.genre) && !(genre.is_empty() && !state.order.is_empty()) && state.sources.get(state.at).is_some_and(|source| !source.genres.is_empty())
             });
         }
     });
@@ -503,6 +694,32 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
     let live = ui.global::<crate::Live>();
     live.on_want(|picture| {
         image_cache::wanted(image_cache::Size::Broad, &picture);
+    });
+    live.on_turned({
+        let weak = weak.clone();
+        // (What's on and the matches are of today, and of all channels.)
+        move || {
+            change(&weak, &|state| {
+                state.favorites = false;
+                let other = state.day != 0 || (!state.genre.is_empty() && !state.order.contains(&state.genre) && state.sources.get(state.at).is_some_and(|source| !source.genres.is_empty()));
+                state.genre.clear();
+                state.day = 0;
+                other
+            });
+        }
+    });
+    live.on_follow({
+        let weak = weak.clone();
+        move |team| {
+            crate::live_kept::toggle_team(&team);
+            if let Some(ui) = weak.upgrade() {
+                show(&ui);
+            }
+        }
+    });
+    live.on_light({
+        let weak = weak.clone();
+        move |picture| spill(weak.clone(), picture.to_string())
     });
     live.on_choose({
         let weak = weak.clone();
@@ -622,7 +839,7 @@ pub fn shows_of(id: &str) -> Vec<Show> {
 }
 
 /// Pictures that have come.
-pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMap<&str, slint::Image>, broad: &HashMap<&str, slint::Image>) -> usize {
+pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMap<&str, slint::Image>, broad: &HashMap<&str, slint::Image>, full: &HashMap<&str, slint::Image>) -> usize {
     let mut updated = super::channel::patch(ui, wide);
     for cards in [ui.get_live_on(), ui.get_live_next()] {
         for i in 0..cards.row_count() {
@@ -642,6 +859,26 @@ pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMa
         }
     }
     let live = ui.global::<crate::Live>();
+    for cards in [live.get_on(), live.get_sports(), live.get_more(), live.get_films(), live.get_soon()] {
+        for i in 0..cards.row_count() {
+            let Some(mut card) = cards.row_data(i) else { continue };
+            if let Some(picture) = wide.get(card.picture_url.as_str()) {
+                card.picture = picture.clone();
+                cards.set_row_data(i, card);
+                updated += 1;
+            }
+        }
+    }
+    let banner = live.get_banner();
+    for i in 0..banner.row_count() {
+        let Some(mut card) = banner.row_data(i) else { continue };
+        let sharp = full.get(card.sharp_url.as_str());
+        if let Some(picture) = sharp.or(full.get(card.picture_url.as_str()).filter(|_| card.picture.size().width == 0)) {
+            card.picture = picture.clone();
+            banner.set_row_data(i, card);
+            updated += 1;
+        }
+    }
     let mut pick = live.get_pick();
     let (picture, logo) = (broad.get(pick.show.picture_url.as_str()), icons.get(pick.logo_url.as_str()));
     if picture.is_some() || logo.is_some() {

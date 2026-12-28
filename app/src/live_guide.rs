@@ -112,6 +112,32 @@ pub fn is_sport<'a>(words: impl IntoIterator<Item = &'a String>) -> bool {
     })
 }
 
+/// The two that play against each other, if a programme's name says so: `Fodbold: Brøndby IF – FC København (K)`.
+pub fn teams(title: &str) -> Option<(String, String)> {
+    let title = title.split(['(', '[']).next().unwrap_or_default();
+    // (What it is comes before, when and where after.)
+    let (first, second) = title.rsplit([':', '|', '•']).find_map(|part| [" – ", " — ", " - ", " vs. ", " vs ", " v ", " mod "].iter().find_map(|between| part.split_once(between)))?;
+    let (first, second) = (first.trim(), second.split(',').next().unwrap_or_default().trim());
+    let fits = |name: &str| (2..=28).contains(&name.chars().count()) && name.split_whitespace().count() <= 4 && name.chars().any(char::is_alphabetic) && !is_sport([&name.to_owned()]);
+    (fits(first) && fits(second) && first != second).then(|| (first.to_owned(), second.to_owned()))
+}
+
+/// A team's colour: its own, for the ones that everybody knows, else one that it always has here.
+pub fn team_colour(name: &str) -> [u8; 3] {
+    const KNOWN: [(&str, [u8; 3]); 46] = [
+        ("brøndby", [250, 200, 0]), ("københavn", [32, 74, 160]), ("copenhagen", [32, 74, 160]), ("midtjylland", [40, 40, 46]), ("aarhus", [40, 110, 200]), ("agf", [40, 110, 200]),
+        ("nordsjælland", [200, 30, 44]), ("silkeborg", [214, 36, 48]), ("viborg", [22, 128, 74]), ("aab", [206, 26, 50]), ("aalborg", [206, 26, 50]), ("randers", [60, 140, 220]), ("odense", [36, 84, 176]), ("ob", [36, 84, 176]), ("vejle", [200, 24, 40]), ("lyngby", [30, 70, 160]), ("sønderjyske", [90, 170, 226]),
+        ("arsenal", [222, 20, 36]), ("liverpool", [200, 16, 46]), ("chelsea", [3, 70, 160]), ("manchester city", [108, 173, 223]), ("manchester united", [218, 32, 32]), ("tottenham", [30, 40, 90]), ("newcastle", [44, 44, 48]), ("everton", [0, 60, 150]), ("aston villa", [120, 20, 60]),
+        ("real madrid", [120, 110, 170]), ("barcelona", [165, 0, 68]), ("atlético", [204, 32, 48]), ("bayern", [220, 5, 45]), ("dortmund", [246, 210, 0]), ("juventus", [50, 50, 54]), ("inter", [10, 90, 170]), ("milan", [200, 24, 40]), ("psg", [0, 65, 125]), ("paris", [0, 65, 125]),
+        ("danmark", [200, 16, 46]), ("denmark", [200, 16, 46]), ("sverige", [250, 200, 0]), ("sweden", [250, 200, 0]), ("norge", [186, 12, 47]), ("norway", [186, 12, 47]), ("tyskland", [60, 60, 64]), ("germany", [60, 60, 64]), ("england", [30, 60, 130]), ("frankrig", [30, 60, 160]),
+    ];
+    const OTHERS: [[u8; 3]; 9] = [[31, 111, 235], [11, 143, 106], [122, 92, 255], [255, 122, 26], [232, 93, 158], [215, 38, 61], [0, 150, 170], [245, 183, 0], [104, 84, 200]];
+    let name = name.to_lowercase();
+    // (A short name has to be a word of its own: `ob` is not in Bobslay.)
+    let is = |known: &str| if known.len() > 3 { name.contains(known) } else { name.split_whitespace().any(|word| word == known) };
+    KNOWN.iter().find(|(known, _)| is(known)).map_or_else(|| OTHERS[name.bytes().fold(7usize, |all, byte| all.wrapping_mul(31).wrapping_add(byte.into())) % OTHERS.len()], |(_, colour)| *colour)
+}
+
 /// Safe as a part of an address.
 pub fn part(text: &str) -> String {
     text.bytes().fold(String::new(), |mut all, byte| {
@@ -831,6 +857,20 @@ mod tests {
         let tidied = tidy(all);
         assert_eq!(tidied.iter().map(|channel| channel.quality.as_str()).collect::<Vec<_>>(), ["4K", "HD", "SD", "Backup", "", "", "", ""]);
         assert_eq!(tidied.iter().filter(|channel| channel.own_logo).map(|channel| channel.name.as_str()).collect::<Vec<_>>(), ["Rai 2"]);
+    }
+
+    #[test]
+    fn who_plays_against_whom() {
+        let found = |title: &str| teams(title).map(|(a, b)| format!("{a}|{b}"));
+        assert_eq!(found("Fodbold: Brøndby IF – FC København (K)").as_deref(), Some("Brøndby IF|FC København"));
+        assert_eq!(found("Superliga - runde 18: AGF - OB, direkte").as_deref(), Some("AGF|OB"));
+        assert_eq!(found("Arsenal v Chelsea").as_deref(), Some("Arsenal|Chelsea"));
+        assert_eq!(found("Håndbold: Danmark mod Norge, 2. halvleg").as_deref(), Some("Danmark|Norge"));
+        for none in ["Sportsnyhederne", "Tour de France - Fodbold", "Sport - studio", "a - b"] {
+            assert_eq!(found(none), None, "{none}");
+        }
+        assert_eq!(team_colour("Brøndby IF"), [250, 200, 0]);
+        assert_eq!(team_colour("Bobslay"), team_colour("bobslay"));
     }
 
     #[test]

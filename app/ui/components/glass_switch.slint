@@ -32,6 +32,8 @@ export component GlassSwitch inherits Rectangle {
     // Not a bar of glass, but a plain one, for on a page.
     in property <bool> plain;
     callback chosen(string);
+    // The wheel over it, for one that is longer than its place.
+    callback rolled(length);
 
     height: 34 * u;
     width: bar.preferred-width + 4 * u;
@@ -180,6 +182,7 @@ export component GlassSwitch inherits Rectangle {
                         }
                     }
                 }
+                scroll-event(e) => { root.rolled(e.delta-x == 0px ? e.delta-y : e.delta-x); return accept; }
                 moved => {
                     if (self.grabbed && self.pressed && (root.dragged || abs((self.mouse-x - self.pressed-x) / root.u) > 3)) {
                         let to = place.x + self.mouse-x + root.grip;

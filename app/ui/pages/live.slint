@@ -1,13 +1,35 @@
 // Live TV: what is on now, the sports that come next, and the guide of a day.
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Motion, Page, Lift } from "../components/motion.slint";
-import { Tv, TvHeading, TvStrip, TvPill, EdgeFade, RoundButton, Badge } from "../components/cinema.slint";
+import { Motion, Page, Lift, Shown } from "../components/motion.slint";
+import { Tv, TvHeading, TvStrip, TvPill, EdgeFade, RoundButton, Badge, BigTitle } from "../components/cinema.slint";
 import { ButtonSurface } from "../components/button.slint";
 import { MenuPanel, MenuRow, MenuLine } from "../components/menu.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { SelectField } from "../components/select.slint";
 import { GlassSwitch } from "../components/glass_switch.slint";
+
+// One of the two in a match, or one that is followed.
+export struct LiveTeam {
+    name: string,
+    letter: string,
+    colour: color,
+    followed: bool,
+}
+
+export struct LiveMatch {
+    a: LiveTeam,
+    b: LiveTeam,
+    channel-id: string,
+    media-type: string,
+    channel: string,
+    title: string,
+    begins: string,
+    time: string,
+    note: string,
+    live: bool,
+    reminded: bool,
+}
 
 export struct LiveCard {
     channel-id: string,
@@ -23,6 +45,15 @@ export struct LiveCard {
     picture-url: string,
     logo: image,
     logo-url: string,
+    // For the banner.
+    text: string,
+    sharp-url: string,
+    favorite: bool,
+    begins: string,
+    reminded: bool,
+    // A match has two teams instead of a picture.
+    a: LiveTeam,
+    b: LiveTeam,
 }
 
 export struct LiveShow {
@@ -45,6 +76,9 @@ export struct LiveShow {
     left: string,
     picture: image,
     picture-url: string,
+    // A match has two teams instead of a picture.
+    a: LiveTeam,
+    b: LiveTeam,
 }
 
 export struct LiveChannel {
@@ -87,6 +121,26 @@ export global Live {
     // Which part of Live TV: what's on, the guide, or sports.
     in-out property <int> part;
     in-out property <LivePick> pick;
+    // What the Watch page shows.
+    in-out property <[LiveCard]> banner;
+    in-out property <[LiveCard]> on;
+    in-out property <[LiveCard]> sports;
+    // Sports that are no match.
+    in-out property <[LiveCard]> more;
+    in-out property <[LiveCard]> films;
+    in-out property <[LiveCard]> soon;
+    // The light the banner throws on the page, and of which picture it is.
+    in-out property <image> spill;
+    in-out property <string> spill-of;
+    callback light(string);
+    // Sports: the match at the top, those of one's own teams, the others, and whom one can follow.
+    in-out property <LiveMatch> main;
+    in-out property <[LiveMatch]> own;
+    in-out property <[LiveMatch]> others;
+    in-out property <[LiveTeam]> teams;
+    callback follow(string);
+    // Another part is looked at.
+    callback turned();
     // Channel and beginning.
     callback choose(string, string);
     // A picture is about to be seen.
@@ -376,6 +430,41 @@ component CardRow inherits Rectangle {
     }
 }
 
+// A team's shield, with its letter.
+component Crest inherits Rectangle {
+    in property <length> size;
+    in property <LiveTeam> team;
+    // White with the team's colour in it, for on that colour.
+    in property <bool> pale;
+    width: root.size;
+    height: root.size * 1.17;
+    Path {
+        width: 100%; height: 100%;
+        viewbox-width: 40; viewbox-height: 47;
+        fill: root.pale ? @linear-gradient(180deg, #ffffff 0%, #e6e6eb 100%) : @linear-gradient(180deg, root.team.colour.mix(white, 0.82) 0%, root.team.colour.mix(black, 0.92) 100%);
+        commands: "M 20 0 L 40 6 V 25 Q 38 39 20 47 Q 2 39 0 25 V 6 Z";
+    }
+    Text { y: parent.height * 0.18; height: parent.height * 0.55; text: root.team.letter; color: root.pale ? root.team.colour.mix(black, 0.86) : white; font-family: Tv.font; font-size: root.size * 0.46; font-weight: 800; vertical-alignment: center; }
+}
+
+// Two teams' colours, side by side.
+component Sides inherits Rectangle {
+    in property <LiveTeam> a;
+    in property <LiveTeam> b;
+    background: root.b.colour;
+    Path {
+        width: 100%; height: 100%;
+        // (A path keeps its shape: so it is drawn as large as it is.)
+        viewbox-width: root.width / 1px; viewbox-height: root.height / 1px;
+        fill: root.a.colour;
+        MoveTo { x: 0; y: 0; }
+        LineTo { x: root.width * 0.55 / 1px; y: 0; }
+        LineTo { x: root.width * 0.45 / 1px; y: root.height / 1px; }
+        LineTo { x: 0; y: root.height / 1px; }
+        Close { }
+    }
+}
+
 // A programme that is on, in the guide: its picture, which goes soft and shines where the red line is.
 component OnTile inherits Rectangle {
     in property <length> u;
@@ -398,7 +487,8 @@ component OnTile inherits Rectangle {
         border-radius: 17 * u;
         clip: true;
         background: @linear-gradient(170deg, #56565c 0%, #333337 100%);
-        if (root.show.picture.width > 0) : Image { width: 100%; height: 100%; source: root.show.picture; image-fit: cover; }
+        if (root.show.a.name != "") : Sides { a: root.show.a; b: root.show.b; }
+        if (root.show.a.name == "" && root.show.picture.width > 0) : Image { width: 100%; height: 100%; source: root.show.picture; image-fit: cover; }
     }
     Rectangle {
         private property <float> lit: root.chosen ? 1 : root.over ? 0.55 : 0;
@@ -479,7 +569,10 @@ component GuideView inherits Rectangle {
             grow: 0.02;
             px: into.mouse-x / max(1px, into.width);
             py: into.mouse-y / max(1px, into.height);
-            if (parent.pick.show.picture.width == 0) : Sign { u: root.u; logo: pick.logo; name: pick.channel; size: 22 * u; width: parent.width * 0.6; height: parent.height * 0.5; }
+            if (parent.pick.show.a.name != "") : Sides { a: parent.pick.show.a; b: parent.pick.show.b; }
+            if (parent.pick.show.a.name != "") : Crest { x: parent.width * 0.23 - self.width / 2; size: 60 * u; team: parent.pick.show.a; pale: true; }
+            if (parent.pick.show.a.name != "") : Crest { x: parent.width * 0.77 - self.width / 2; size: 60 * u; team: parent.pick.show.b; pale: true; }
+            if (parent.pick.show.a.name == "" && parent.pick.show.picture.width == 0) : Sign { u: root.u; logo: pick.logo; name: pick.channel; size: 22 * u; width: parent.width * 0.6; height: parent.height * 0.5; }
         }
         into := TouchArea { x: 0; width: shown.width; enabled: parent.pick.show.live; mouse-cursor: parent.pick.show.live ? pointer : default; clicked => { root.watch(parent.pick.channel-id, parent.pick.media-type); } }
         VerticalLayout {
@@ -544,6 +637,7 @@ component GuideView inherits Rectangle {
             init => { groups.kinds-width = self.width + 24 * u; }
             changed width => { groups.kinds-width = self.width + 24 * u; }
             chosen(name) => { root.chip-chosen(name); }
+            rolled(by) => { groups.viewport-x = clamp(groups.viewport-x + by, groups.width - groups.viewport-width, 0px); }
         }
     }
     days := HorizontalLayout {
@@ -701,8 +795,432 @@ component GuideView inherits Rectangle {
     RoundButton { x: root.width - 34 * u; y: root.hours-y - 1 * u; width: 24 * u; height: 24 * u; u: root.u; icon-size: 14 * u; background: self.has-hover ? #48484a : #3a3a3c; icon: @image-url("../assets/images/icons/tv/chevron-right.svg"); accessible-name: @tr("Later"); clicked => { root.go(root.across + 120 * root.minute); } }
 }
 
+// Something on television as a card in the profile pictures' glass: its foot melts under its name, and it shines in its own colours.
+component GlowCard inherits Rectangle {
+    in property <length> u;
+    in property <LiveCard> item;
+    callback clicked;
+    private property <bool> match: root.item.a.name != "";
+    private property <bool> over: hit.has-hover && !Motion.scrolling;
+    private property <float> rise: hit.pressed ? 0.2 : root.over ? 1 : 0;
+    animate rise { duration: 340ms; easing: Motion.spring; }
+    private property <float> px: root.over ? clamp(hit.mouse-x / max(1px, hit.width), 0, 1) : 0.5;
+    private property <float> py: root.over ? clamp(hit.mouse-y / max(1px, hit.height), 0, 1) : 0.5;
+    animate px, py { duration: 160ms; easing: ease-out; }
+    face := Rectangle {
+        transform-scale: 1 + 0.04 * root.rise;
+        Rectangle {
+            border-radius: 18 * u;
+            clip: true;
+            background: @linear-gradient(160deg, #4d4d53 0%, #2c2c30 100%);
+            if (root.match) : Sides { a: root.item.a; b: root.item.b; }
+            if (!root.match && root.item.picture.width > 0) : Image {
+                width: parent.width * (1 + 0.07 * max(0, root.rise)); height: parent.height * (1 + 0.07 * max(0, root.rise));
+                x: (parent.width - self.width) * (0.5 + (root.px - 0.5) * 0.9); y: (parent.height - self.height) * (0.5 + (root.py - 0.5) * 0.9);
+                source: root.item.picture; image-fit: cover;
+            }
+            if (!root.match && root.item.picture.width == 0) : Sign { y: 24 * u; u: root.u; logo: root.item.logo; name: root.item.channel; size: 19 * u; width: parent.width * 0.6; height: 50 * u; }
+        }
+        Rectangle {
+            border-radius: 18 * u;
+            background: @linear-gradient(1234deg, rgb(127, 255, 255) 0%, rgb(10, 255, 255 * clamp(root.rise, 0, 1)) 100%);
+        }
+        if (root.rise > 0.02) : Rectangle {
+            border-radius: 18 * u;
+            clip: true;
+            opacity: clamp(root.rise, 0, 1);
+            Rectangle {
+                width: max(root.width, root.height) * 1.5; height: self.width;
+                x: root.px * root.width - self.width / 2; y: root.py * root.height - self.height / 2;
+                background: @radial-gradient(circle, #ffffff2e 0%, #ffffff0f 45%, #ffffff00 70%);
+            }
+        }
+        if (root.match) : HorizontalLayout {
+            y: 22 * u; height: 56 * u; padding-left: 26 * u; padding-right: 26 * u;
+            Crest { size: 44 * u; team: root.item.a; pale: true; }
+            Rectangle { horizontal-stretch: 1; }
+            Crest { size: 44 * u; team: root.item.b; pale: true; }
+        }
+        if (root.over && !root.item.live) : Rectangle {
+            x: parent.width - 40 * u; y: 12 * u; width: 28 * u; height: 28 * u; border-radius: 14 * u; background: root.item.reminded ? white : #000000a6;
+            Image { width: 14 * u; height: 14 * u; source: @image-url("../assets/images/icons/tv/bell.svg"); colorize: root.item.reminded ? black : white; }
+        }
+        Text { x: 15 * u; y: parent.height - (root.item.live ? 55 : 46) * u; width: parent.width - 30 * u; text: root.item.title; color: white; font-family: Tv.font; font-size: 16 * u; font-weight: 700; letter-spacing: -0.1 * u; overflow: elide; }
+        Text { x: 15 * u; y: parent.height - (root.item.live ? 35 : 26) * u; width: parent.width - 30 * u; text: root.item.channel + ", " + (root.item.reminded ? @tr("You’ll be reminded") : root.item.note); color: #ffffffd9; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; overflow: elide; }
+        if (root.item.live) : Rectangle {
+            x: 15 * u; y: parent.height - 15 * u; width: parent.width - 30 * u; height: 3 * u; border-radius: 1.5 * u; background: #ffffff4d; clip: true;
+            Rectangle { x: 0; width: parent.width * clamp(root.item.part, 0, 1); background: white; }
+        }
+    }
+    accessible-role: button;
+    accessible-label: root.item.title + ", " + root.item.channel + ", " + root.item.note;
+    accessible-action-default => { root.clicked(); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component GlowRow inherits Rectangle {
+    in property <length> unit;
+    in property <string> title;
+    in property <[LiveCard]> items;
+    callback watch(string, string);
+    private property <length> u: root.unit / 14;
+    height: 224 * u;
+    Text { x: 38 * u; y: 0; height: 26 * u; text: root.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
+    strip := TvStrip {
+        y: 16 * u;
+        height: 208 * u;
+        unit: root.unit;
+        edge: 38 * u;
+        card-width: 246 * u;
+        count: root.items.length;
+        for slot in strip.slots : GlowCard {
+            private property <int> i: strip.at(slot);
+            x: strip.place(self.i);
+            y: 18 * u;
+            width: 246 * u;
+            height: 160 * u;
+            u: root.u;
+            item: root.items[self.i];
+            clicked => {
+                if (self.item.live) { root.watch(self.item.channel-id, self.item.media-type); }
+                else { Live.remind(self.item.channel-id, self.item.media-type, self.item.channel, self.item.title, self.item.begins); }
+            }
+        }
+    }
+}
+
+// The best of what is on, large, at the top. A new picture comes slowly out of the last one.
+component LiveBanner inherits Rectangle {
+    in property <length> unit;
+    in property <length> lead;
+    in property <length> scrolled;
+    in property <[LiveCard]> items;
+    callback watch(string, string);
+    private property <length> u: root.unit / 14;
+    private property <int> at;
+    private property <LiveCard> now: root.items[root.at];
+    private property <float> big: clamp(root.height / (560 * u), 1, 1.6);
+    private property <float> gone: clamp(root.scrolled / max(1px, root.height), 0, 1);
+    // The words come up anew with each picture.
+    private property <float> risen: 0;
+    clip: true;
+    changed items => { if (root.at >= root.items.length) { root.at = 0; } root.lights(); }
+    init => { root.risen = 1; root.lights(); }
+    function lights() { if (root.items.length > 0 && root.now.picture-url != Live.spill-of) { Live.light(root.now.picture-url); } }
+    function show(index: int) { root.at = index; root.takes = 0ms; root.risen = 0; rises.running = true; timer.restart(); root.lights(); }
+    private property <duration> takes: 0ms;
+    animate risen { duration: root.takes; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
+    rises := Timer { interval: 60ms; running: false; triggered => { self.running = false; root.takes = 700ms; root.risen = 1; } }
+    timer := Timer {
+        interval: 11s;
+        running: root.items.length > 1 && !area.has-hover && root.scrolled < root.height / 2 && !Shown.away;
+        triggered => { root.show(mod(root.at + 1, root.items.length)); }
+    }
+    area := TouchArea { clicked => { root.watch(root.now.channel-id, root.now.media-type); } }
+    for item[i] in root.items : Image {
+        private property <bool> seen: i == root.at;
+        y: root.scrolled * 0.38;
+        width: root.width;
+        height: root.height;
+        source: item.picture;
+        image-fit: cover;
+        vertical-alignment: top;
+        opacity: self.seen ? 1 : 0;
+        visible: self.opacity > 0;
+        transform-scale: self.seen ? 1 : 1.05;
+        animate opacity { duration: 800ms; easing: ease-in-out; }
+        animate transform-scale { duration: 1300ms; easing: Motion.glide; }
+    }
+    Rectangle { background: black; opacity: root.gone * 0.5; visible: root.gone > 0; }
+    Rectangle { background: @linear-gradient(90deg, #000000b8 0%, #00000080 28%, #00000000 66%); }
+    Rectangle { y: parent.height * 0.52; height: parent.height * 0.48 + 1px; background: @linear-gradient(180deg, Tv.page.with-alpha(0) 0%, Tv.page.with-alpha(0.45) 48%, Tv.page.with-alpha(0.92) 88%, Tv.page 100%); }
+    VerticalLayout {
+        x: root.lead + 38 * u;
+        y: parent.height - self.height - 44 * u * root.big + (1 - root.risen) * 16 * u;
+        width: min(430 * u * root.big, parent.width - root.lead - 76 * u);
+        height: self.preferred-height;
+        spacing: 6 * u * root.big;
+        HorizontalLayout {
+            alignment: start;
+            if (root.now.logo.width > 0) : Image { width: 92 * u; height: 34 * u; source: root.now.logo; image-fit: contain; horizontal-alignment: left; }
+            if (root.now.logo.width == 0) : Text { text: root.now.channel; color: white; font-family: Tv.font; font-size: 16 * u * root.big; font-weight: 700; }
+        }
+        BigTitle { text: root.now.title; size: 38 * u * root.big; }
+        if (root.now.text != "") : Text { height: min(self.preferred-height, 2.6 * self.font-size); text: root.now.text; color: #ffffffd9; font-family: Tv.text-font; font-size: 13.5 * u * root.big; wrap: word-wrap; overflow: elide; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 9 * u;
+            VerticalLayout { alignment: center; Badge { u: root.u; live: true; height: 17 * u; border-radius: 4 * u; } }
+            Text { text: root.now.note; color: #ffffffbf; font-family: Tv.text-font; font-size: 13 * u * root.big; font-weight: 500; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Rectangle { width: 92 * u; height: 3 * u; border-radius: 1.5 * u; background: #ffffff40; clip: true; Rectangle { x: 0; width: parent.width * clamp(root.now.part, 0, 1); background: white; } } }
+        }
+        HorizontalLayout {
+            padding-top: 8 * u;
+            alignment: start;
+            spacing: 10 * u;
+            ButtonSurface {
+                swell: 0.035; give: 0.05;
+                width: words.preferred-width + 34 * u; height: 36 * u; border-radius: 18 * u;
+                background: self.has-hover ? #ffffff : #fffffff0;
+                accessible-name: @tr("Watch Live");
+                words := HorizontalLayout {
+                    width: self.preferred-width; spacing: 7 * u;
+                    VerticalLayout { alignment: center; Image { width: 13 * u; height: 13 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: black; } }
+                    Text { text: @tr("Watch Live"); color: black; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 600; vertical-alignment: center; }
+                }
+                clicked => { root.watch(root.now.channel-id, root.now.media-type); }
+            }
+            RoundButton {
+                u: root.u; width: 36 * u; height: 36 * u; icon-size: 17 * u;
+                icon: root.now.favorite ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/plus.svg");
+                accessible-name: root.now.favorite ? @tr("Remove Channel from Favorites") : @tr("Add Channel to Favorites");
+                clicked => { Live.love(root.now.channel-id); }
+            }
+        }
+    }
+    if (root.items.length > 1) : HorizontalLayout {
+        x: root.lead + (parent.width - root.lead - self.width) / 2;
+        y: parent.height - 26 * u;
+        width: self.preferred-width;
+        height: 16 * u;
+        for _item[i] in root.items : Rectangle {
+            width: 15 * u;
+            Rectangle { width: 6 * u; height: 6 * u; border-radius: 3 * u; background: i == root.at ? #ffffff : #ffffff59; animate background { duration: 300ms; } }
+            TouchArea { clicked => { root.show(i); } }
+        }
+    }
+}
+
+component WatchView inherits Rectangle {
+    in property <length> unit;
+    in property <length> lead;
+    in property <[LiveShelf]> shelves;
+    in property <[LiveChannel]> channels;
+    out property <length> scrolled;
+    callback watch(string, string);
+    callback guide-of(string);
+    private property <length> u: root.unit / 14;
+    list := ListView {
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        changed viewport-y => { root.scrolled = -self.viewport-y; Motion.moved(); }
+        for _all in 1 : body := Rectangle {
+            private property <length> top: Live.banner.length > 0 ? clamp(root.height * 0.62, 400 * u, 900 * u) : 84 * u;
+            private property <length> tall: 224 * u;
+            private property <length> sports-y: top + (Live.on.length > 0 ? tall : 0px);
+            private property <length> films-y: sports-y + (Live.sports.length > 0 ? tall : 0px);
+            private property <length> soon-y: films-y + (Live.films.length > 0 ? tall : 0px);
+            private property <length> groups-y: soon-y + (Live.soon.length > 0 ? tall : 0px);
+            private property <length> room: root.width - root.lead;
+            private property <int> fit: max(3, floor((self.room - 60 * u) / (166 * u)));
+            private property <length> cell: (self.room - 76 * u - (fit - 1) * 16 * u) / fit;
+            private property <length> tier: cell * 9 / 16 + 72 * u;
+            width: root.width;
+            height: groups-y + root.shelves.length * tier + 40 * u;
+            // The banner's light on the page.
+            if (Live.banner.length > 0 && Live.spill.width > 0 && root.scrolled < body.top + 460 * u) : Rectangle {
+                y: body.top - 7 * u;
+                height: 460 * u;
+                clip: true;
+                for _light in [Live.spill-of] : Image { x: -20 * u; y: -30 * u; width: parent.width + 40 * u; height: parent.height + 30 * u; source: Live.spill; image-fit: fill; opacity: self.lit; private property <float> lit: 0; init => { self.lit = 0.42; } animate lit { duration: 1100ms; easing: ease-out; } }
+                Rectangle { background: @linear-gradient(180deg, Tv.page 0%, Tv.page.with-alpha(0.62) 8%, Tv.page.with-alpha(0.22) 24%, Tv.page.with-alpha(0.12) 38%, Tv.page.with-alpha(0.50) 70%, Tv.page 100%); }
+            }
+            if (Live.banner.length > 0) : LiveBanner { y: 0; height: body.top - 6 * u; unit: root.unit; lead: root.lead; scrolled: root.scrolled; items: Live.banner; watch(id, kind) => { root.watch(id, kind); } }
+            if (Live.on.length > 0) : GlowRow { x: root.lead; width: body.room; y: body.top; unit: root.unit; title: @tr("On Now"); items: Live.on; watch(id, kind) => { root.watch(id, kind); } }
+            if (Live.sports.length > 0) : GlowRow { x: root.lead; width: body.room; y: body.sports-y; unit: root.unit; title: @tr("Sports"); items: Live.sports; watch(id, kind) => { root.watch(id, kind); } }
+            if (Live.films.length > 0) : GlowRow { x: root.lead; width: body.room; y: body.films-y; unit: root.unit; title: @tr("Films Tonight"); items: Live.films; watch(id, kind) => { root.watch(id, kind); } }
+            if (Live.soon.length > 0) : GlowRow { x: root.lead; width: body.room; y: body.soon-y; unit: root.unit; title: @tr("Starting Soon"); items: Live.soon; watch(id, kind) => { root.watch(id, kind); } }
+            for shelf[s] in root.shelves : Rectangle {
+                x: root.lead;
+                y: body.groups-y + s * body.tier;
+                width: body.room;
+                height: body.tier;
+                if (self.y < root.scrolled + root.height + 120 * u && self.y + body.tier > root.scrolled - 120 * u) : ShelfRow {
+                    unit: root.unit;
+                    shelf: shelf;
+                    channels: root.channels;
+                    card: body.cell;
+                    fit: body.fit;
+                    watch(id, kind) => { root.watch(id, kind); }
+                    open => { root.guide-of(shelf.title); }
+                }
+            }
+        }
+    }
+}
+
+// Two teams, large. Their colours press against each other, and give way to the pointer.
+component MainMatch inherits Rectangle {
+    in property <length> u;
+    in property <LiveMatch> match;
+    callback clicked;
+    private property <float> when;
+    private property <float> meets: hit.has-hover ? (0.5 - hit.mouse-x / max(1px, hit.width)) * -0.34 : 0.03 * sin(root.when * 720deg);
+    private property <float> felt: root.meets;
+    animate felt { duration: 900ms; easing: Motion.spring; }
+    private property <float> bright: hit.pressed ? 0.5 : hit.has-hover ? 0.12 : 0;
+    animate bright { duration: 380ms; easing: ease-out; }
+    private property <float> tick: root.when * 65535;
+    Timer { interval: 33ms; running: !Shown.away; triggered => { root.when = mod(animation-tick() / 1ms, 66000) / 66000; } }
+    height: 212 * u;
+    Rectangle {
+        border-radius: 26 * u;
+        background: @linear-gradient(1234deg, rgb(floor(root.tick / 256), mod(root.tick, 256), (root.felt + 1) * 127.5) 0%, rgb(12, 255 * root.bright, 255 * (hit.has-hover ? 0.12 : 0)) 1%, root.match.a.colour 2%, root.match.b.colour 100%);
+    }
+    for side[i] in [root.match.a, root.match.b] : VerticalLayout {
+        x: i == 0 ? 0 : root.width - self.width;
+        width: root.width * 0.3;
+        alignment: center;
+        spacing: 11 * u;
+        HorizontalLayout { alignment: center; Crest { size: 64 * u; team: side; pale: true; } }
+        Text { text: side.name; color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+    }
+    VerticalLayout {
+        x: root.width * 0.3;
+        width: root.width * 0.4;
+        alignment: center;
+        spacing: 7 * u;
+        HorizontalLayout {
+            alignment: center;
+            spacing: 8 * u;
+            if (root.match.live) : VerticalLayout { alignment: center; Badge { u: root.u; live: true; } }
+            if (!root.match.live) : Text { text: @tr("Next Match"); color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
+        }
+        Text { text: root.match.live ? @tr("Watch Live") : root.match.time; color: white; font-family: Tv.font; font-size: 38 * u; font-weight: 700; letter-spacing: -0.8 * u; horizontal-alignment: center; overflow: elide; }
+        Text { text: root.match.channel + (root.match.note != "" ? "  ·  " + root.match.note : ""); color: #ffffffe0; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+        if (!root.match.live) : HorizontalLayout { alignment: center; Image { width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/bell.svg"); colorize: root.match.reminded ? #ffd60a : #ffffffa6; } }
+    }
+    accessible-role: button;
+    accessible-label: root.match.title + ", " + root.match.channel;
+    accessible-action-default => { root.clicked(); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component MatchRow inherits Rectangle {
+    in property <length> u;
+    in property <LiveMatch> match;
+    in property <bool> first;
+    callback clicked;
+    // It comes from where it was.
+    background: hit.has-hover ? #ffffff14 : #ffffff00;
+    animate background { duration: 140ms; }
+    if (root.match.live) : Rectangle { background: @linear-gradient(90deg, root.match.a.colour.with-alpha(0.26) 0%, root.match.a.colour.with-alpha(0) 42%, root.match.b.colour.with-alpha(0) 58%, root.match.b.colour.with-alpha(0.26) 100%); }
+    if (!root.first) : Rectangle { x: 18 * u; y: 0; width: parent.width - 36 * u; height: 1px; background: #ffffff1a; }
+    private property <length> middle: 150 * u;
+    private property <length> half: (root.width - root.middle - 52 * u) / 2;
+    Crest { x: 18 * u; size: 30 * u; team: root.match.a; }
+    Text { x: 60 * u; width: root.half - 66 * u; text: root.match.a.name; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 600; overflow: elide; }
+    VerticalLayout {
+        x: root.half; width: root.middle; alignment: center; spacing: 2 * u;
+        if (root.match.live) : HorizontalLayout { alignment: center; Badge { u: root.u; live: true; height: 17 * u; border-radius: 4 * u; } }
+        if (!root.match.live) : Text { text: root.match.time; color: white; font-family: Tv.font; font-size: 16 * u; font-weight: 700; horizontal-alignment: center; }
+        Text { text: root.match.channel; color: Tv.second; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; horizontal-alignment: center; overflow: elide; }
+    }
+    Text { x: root.half + root.middle; width: root.half - 48 * u; text: root.match.b.name; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 600; horizontal-alignment: right; overflow: elide; }
+    Crest { x: root.width - 52 * u - self.width; size: 30 * u; team: root.match.b; }
+    Image {
+        x: root.width - 34 * u; width: 17 * u; height: 17 * u;
+        source: root.match.live ? @image-url("../assets/images/icons/tv/play.svg") : @image-url("../assets/images/icons/tv/bell.svg");
+        colorize: root.match.live || root.match.reminded ? Tv.accent : hit.has-hover ? white : #ffffff66;
+    }
+    accessible-role: button;
+    accessible-label: root.match.title + ", " + root.match.time;
+    accessible-action-default => { root.clicked(); }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Matches inherits Rectangle {
+    in property <length> u;
+    in property <string> title;
+    in property <[LiveMatch]> items;
+    callback watch(string, string);
+    height: root.items.length > 0 ? 36 * u + root.items.length * 66 * u + 26 * u : 0px;
+    animate height { duration: 420ms; easing: Motion.glide; }
+    clip: true;
+    Text { x: 0; y: 0; height: 26 * u; text: root.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
+    Rectangle {
+        y: 36 * u;
+        height: root.items.length * 66 * u;
+        border-radius: 16 * u;
+        background: #ffffff0f;
+        clip: true;
+        for match[i] in root.items : MatchRow {
+            y: i * 66 * u;
+            height: 66 * u;
+            u: root.u;
+            match: match;
+            first: i == 0;
+            clicked => {
+                if (match.live) { root.watch(match.channel-id, match.media-type); }
+                else { Live.remind(match.channel-id, match.media-type, match.channel, match.title, match.begins); }
+            }
+        }
+    }
+}
+
+component SportView inherits Rectangle {
+    in property <length> unit;
+    callback watch(string, string);
+    private property <length> u: root.unit / 14;
+    private property <bool> some: Live.main.a.name != "";
+    ListView {
+        horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+        changed viewport-y => { Motion.moved(); }
+        for _all in 1 : body := Rectangle {
+            private property <length> main-h: root.some ? 212 * u + 30 * u : 0px;
+            private property <length> teams-h: Live.teams.length > 0 ? 108 * u : 0px;
+            width: root.width;
+            height: 8 * u + main-h + teams-h + own.height + others.height + (Live.more.length > 0 ? 230 * u : 0px) + 40 * u;
+            if (root.some) : MainMatch {
+                x: 38 * u; y: 8 * u; width: root.width - 64 * u; u: root.u; match: Live.main;
+                clicked => {
+                    if (Live.main.live) { root.watch(Live.main.channel-id, Live.main.media-type); }
+                    else { Live.remind(Live.main.channel-id, Live.main.media-type, Live.main.channel, Live.main.title, Live.main.begins); }
+                }
+            }
+            if (Live.teams.length > 0) : crowd := TvStrip {
+                y: 8 * u + body.main-h;
+                height: 100 * u;
+                unit: root.unit;
+                edge: 38 * u;
+                card-width: 64 * u;
+                count: Live.teams.length;
+                for slot in crowd.slots : Rectangle {
+                    private property <LiveTeam> team: Live.teams[crowd.at(slot)];
+                    x: crowd.place(crowd.at(slot));
+                    y: 6 * u;
+                    width: 64 * u;
+                    height: 86 * u;
+                    ring := Rectangle {
+                        y: 0; width: 58 * u; height: 58 * u; border-radius: 29 * u;
+                        background: touch.has-hover ? #ffffff2e : #ffffff17;
+                        border-width: team.followed ? 2.5 * u : 0px;
+                        border-color: Tv.accent;
+                        drop-shadow-blur: team.followed ? 20 * u : 0px;
+                        drop-shadow-color: team.followed ? team.colour.with-alpha(0.75) : #00000000;
+                        transform-scale: touch.pressed ? 0.93 : 1;
+                        animate transform-scale { duration: 260ms; easing: Motion.spring; }
+                        Crest { size: 29 * u; team: team; }
+                    }
+                    if (team.followed) : Rectangle { x: 44 * u; y: 40 * u; width: 19 * u; height: 19 * u; border-radius: 9.5 * u; background: Tv.accent; border-width: 2 * u; border-color: Tv.page; Image { width: 10 * u; height: 10 * u; source: @image-url("../assets/images/icons/tv/check.svg"); colorize: white; } }
+                    Text { x: -5 * u; y: 65 * u; width: 74 * u; text: team.name; color: team.followed ? white : Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; font-weight: 500; horizontal-alignment: center; overflow: elide; }
+                    touch := TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: team.name; accessible-checked: team.followed; accessible-action-default => { self.clicked(); } clicked => { Live.follow(team.name); } }
+                }
+            }
+            own := Matches { x: 38 * u; y: 8 * u + body.main-h + body.teams-h; width: root.width - 64 * u; u: root.u; title: @tr("My Teams"); items: Live.own; watch(id, kind) => { root.watch(id, kind); } }
+            others := Matches { x: 38 * u; y: own.y + own.height; width: root.width - 64 * u; u: root.u; title: @tr("All Matches"); items: Live.others; watch(id, kind) => { root.watch(id, kind); } }
+            if (Live.more.length > 0) : GlowRow { y: others.y + others.height; unit: root.unit; title: @tr("More Sports"); items: Live.more; watch(id, kind) => { root.watch(id, kind); } }
+        }
+    }
+    if (!root.some && Live.more.length == 0) : VerticalLayout {
+        alignment: center;
+        EmptyState { unit: root.unit; height: 14 * root.unit; icon-source: @image-url("../assets/images/icons/tv/tv.svg"); title: @tr("No Sports Today"); message: @tr("Matches show up here when your channels’ guide has them."); }
+    }
+}
+
 export component LivePage inherits Page {
     in property <length> unit: Theme.root-font-size;
+    // How much of its left the sidebar covers: the banner's picture runs on behind it.
+    in property <length> lead;
     in property <[string]> sources;
     in property <string> source;
     in property <[string]> chips;
@@ -814,18 +1332,36 @@ export component LivePage inherits Page {
         }
     }
 
+    private property <bool> watching: root.guide && Live.part == 0 && !root.loading;
+    private property <length> watched;
+    if (root.watching && root.sources.length > 0) : WatchView {
+        x: -root.lead;
+        width: root.width + root.lead;
+        lead: root.lead;
+        unit: root.unit;
+        shelves: root.shelves;
+        channels: root.channels;
+        init => { root.watched = 0px; }
+        changed scrolled => { root.watched = self.scrolled; }
+        watch(id, kind) => { root.watch(id, kind); }
+        guide-of(title) => { Live.part = 1; root.chip-chosen(title); }
+    }
+    if (root.guide && Live.part == 2 && root.sources.length > 0) : SportView { y: 76 * u; height: root.height - 76 * u; unit: root.unit; watch(id, kind) => { root.watch(id, kind); } }
+
     Rectangle {
         z: 40;
         y: 0;
         height: 76 * u;
-        background: Tv.page;
-        EdgeFade { y: parent.height; u: root.u; scrolled: page.stuck ? 0px : page.scrolled; }
-        TvHeading { x: 38 * u; y: 16 * u; height: 30 * u; u: root.u; text: @tr("Live TV"); }
+        // (Clear while the banner is under it; then what passes below fades away.)
+        private property <float> filled: root.watching && Live.banner.length > 0 ? clamp((root.watched - 40 * u) / (120 * u), 0, 1) : 1;
+        Rectangle { x: -root.lead; width: parent.width + root.lead; opacity: parent.filled; visible: parent.filled > 0; background: root.watching ? @linear-gradient(180deg, Tv.page 0%, Tv.page.with-alpha(0.86) 60%, Tv.page.with-alpha(0) 100%) : Tv.page; }
+        EdgeFade { y: parent.height; u: root.u; scrolled: root.guide ? 0px : page.scrolled; }
+        if (!(root.watching && Live.banner.length > 0)) : TvHeading { x: 38 * u; y: 16 * u; height: 30 * u; u: root.u; text: @tr("Live TV"); }
         if (root.guide) : GlassSwitch {
             x: (parent.width - self.width) / 2; y: 14 * u; u: root.u;
             options: [@tr("Watch"), @tr("Guide"), @tr("Sports")];
             value: Live.part == 0 ? @tr("Watch") : Live.part == 1 ? @tr("Guide") : @tr("Sports");
-            chosen(name) => { Live.part = name == @tr("Watch") ? 0 : name == @tr("Guide") ? 1 : 2; }
+            chosen(name) => { Live.part = name == @tr("Watch") ? 0 : name == @tr("Guide") ? 1 : 2; Live.turned(); }
         }
         if (root.sources.length > 1) : SelectField {
             x: parent.width - self.width - Tv.free-right * u;
@@ -882,7 +1418,7 @@ export component LivePage inherits Page {
         y: 76 * u;
         height: root.height - 76 * u;
         clip: true;
-        visible: root.sources.length > 0 && (root.channels.length > 0 || root.loading || root.chip != "") && !(root.guide && Live.part == 1);
+        visible: root.sources.length > 0 && (root.channels.length > 0 || root.loading || root.chip != "") && !root.guide;
 
         list := ListView {
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
