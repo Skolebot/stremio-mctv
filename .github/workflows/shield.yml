@@ -1,11 +1,11 @@
 name: Shield
 on:
   push:
-    branches: ["shield"]
+    branches: ["shield", "shield-java"]
 permissions:
   contents: read
 concurrency:
-  group: shield
+  group: shield-${{ github.ref }}
   cancel-in-progress: true
 env:
   CARGO_TERM_COLOR: never
