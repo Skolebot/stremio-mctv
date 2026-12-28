@@ -21,13 +21,13 @@ use stremio_core::{
         msg::{Action, ActionCatalogsWithExtra, ActionCtx, ActionLink, ActionLoad, ActionMetaDetails, ActionPlayer, ActionSearch},
     },
     types::{
-        addon::{ExtraValue, ResourcePath},
+        addon::{AggrRequest, ExtraValue, ResourcePath, ResourceRequest, ResourceResponse},
         api::{AuthRequest, LinkAuthKey},
         events::DismissedEventsBucket,
         library::LibraryBucket,
         notifications::NotificationsBucket,
         profile::Profile,
-        resource::{MetaItemPreview, Video},
+        resource::{MetaItemPreview, Stream, Video},
         search_history::SearchHistoryBucket,
         server_urls::ServerUrlsBucket,
         streams::StreamsBucket,
@@ -239,6 +239,22 @@ pub fn load_film(kind: &str, id: &str, video: Option<&str>) {
             guess_stream: false,
         })),
     );
+}
+
+/// Everybody's sources for a video that isn't on yet. The answers are kept: the core asks for them again when it is.
+pub async fn ask_early(kind: &str, video: &str) -> Vec<(ResourceRequest, Vec<Stream>)> {
+    let path = ResourcePath::without_extra(STREAM_RESOURCE_NAME, kind, video);
+    let requests: Vec<ResourceRequest> = read(|tv| AggrRequest::AllOfResource(path).plan(&tv.ctx.profile.addons).into_iter().map(|(_, request)| request).collect()).unwrap_or_default();
+    let answers = requests.into_iter().map(|request| {
+        let answer = env::early(|| TvEnv::addon_transport(&request.base).resource(&request.path));
+        async move {
+            match answer.await {
+                Ok(ResourceResponse::Streams { streams }) => Some((request, streams)),
+                _ => None,
+            }
+        }
+    });
+    futures::future::join_all(answers).await.into_iter().flatten().collect()
 }
 
 pub fn player(action: ActionPlayer) {

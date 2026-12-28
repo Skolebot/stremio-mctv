@@ -40,6 +40,8 @@ const SLOW: Duration = Duration::from_secs(8);
 const CARD: f32 = 12.;
 /// Without a word about where the credits are: so long before the end.
 const NEAR_END: u64 = 25_000;
+/// So long before its card comes, the next one's sources are asked for.
+const ASKS_BEFORE: u64 = 75_000;
 /// The word that something can be skipped goes away after this.
 const PILL: Duration = Duration::from_secs(14);
 const SPEEDS: [f32; 6] = [0.75, 1., 1.25, 1.5, 1.75, 2.];
@@ -140,6 +142,8 @@ pub struct Play {
     others: Vec<Item>,
     card: Option<Instant>,
     card_gone: bool,
+    /// The sources of what comes next are asked for already.
+    asked_next: bool,
     /// "Are you still watching?", and which answer the remote is on.
     asking: Option<usize>,
     sleep: Sleep,
@@ -208,6 +212,7 @@ impl Default for Play {
             others: vec![],
             card: None,
             card_gone: false,
+            asked_next: false,
             asking: None,
             sleep: Sleep::Off,
             audio: vec![],
@@ -425,6 +430,11 @@ impl Tv {
         // The next one.
         let at = play.clock();
         let from = play.credits().unwrap_or(play.len.saturating_sub(NEAR_END));
+        if !play.asked_next && play.next.is_some() && self.set.card && self.set.best && play.len > 120_000 && at + ASKS_BEFORE >= from && play.to.is_none() && !play.waiting {
+            play.asked_next = true;
+            self.ask_for_next();
+        }
+        let play = &mut self.play;
         let near = play.next.is_some() && self.set.card && play.sleep != Sleep::End && play.len > 120_000 && at >= from && play.to.is_none() && !play.waiting;
         if !near {
             if at + 5000 < from {
@@ -445,7 +455,8 @@ impl Tv {
     fn mind_frames(&mut self) {
         let play = &self.play;
         let glass = play.shown || play.offered.is_some() || play.card.is_some() || play.asking.is_some() || play.fast || self.menu.is_some() || self.out || !self.note.is_empty();
-        let up = match (play.rests(), play.shown, play.panel.is_some()) {
+        let rests = play.rests() && !self.out && self.menu.is_none();
+        let up = match (rests, play.shown, play.panel.is_some()) {
             (true, ..) => 1080,
             (_, true, true) => MAKE_ROOM + ROOM_FOR_PANEL,
             (_, true, false) => MAKE_ROOM,
@@ -1129,6 +1140,9 @@ impl Tv {
                 play.at = At::Tab(to);
                 if play.panel.is_some() {
                     play.panel = tabs[to].1;
+                    if play.panel == Some(Panel::Cast) {
+                        self.ask_faces();
+                    }
                 }
             }
             (At::Tab(place), "ok" | "down") => match tabs[place.min(tabs.len() - 1)].1 {

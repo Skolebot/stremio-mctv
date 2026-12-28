@@ -2,12 +2,15 @@
 
 use chrono::{DateTime, Utc};
 use futures::{Future, FutureExt, future};
+use futures::future::{BoxFuture, Shared};
 use http::Request;
 use serde::{Deserialize, Serialize};
 use std::{
+    cell::Cell,
+    collections::HashMap,
     path::PathBuf,
-    sync::{Mutex, OnceLock, mpsc},
-    time::Duration,
+    sync::{Arc, LazyLock, Mutex, OnceLock, PoisonError, mpsc},
+    time::{Duration, Instant},
 };
 use stremio_core::{
     models::{ctx::Ctx, streaming_server::StreamingServer},
@@ -34,6 +37,47 @@ fn opened<IN: Serialize>(link: &http::Uri, body: &IN) -> Option<serde_json::Valu
     let body = serde_json::to_value(body).ok()?;
     let token = body.get("token")?.as_str()?;
     OPENED.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take_if(|(key, _)| key == token).map(|(_, answer)| answer)
+}
+
+type Answer = Shared<BoxFuture<'static, Result<Arc<Vec<u8>>, EnvError>>>;
+
+/// What was asked before it was needed: the next episode's sources, while this one still plays. Each is used once.
+static EARLY: LazyLock<Mutex<HashMap<String, (Instant, Answer)>>> = LazyLock::new(Mutex::default);
+/// (Links in it don't work for ever.)
+const EARLY_STAYS: Duration = Duration::from_secs(12 * 60);
+
+thread_local! {
+    static IS_EARLY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whatever is asked for in here is kept for the one who asks for it again.
+pub fn early<T>(ask: impl FnOnce() -> T) -> T {
+    IS_EARLY.set(true);
+    let asked = ask();
+    IS_EARLY.set(false);
+    asked
+}
+
+fn known_early(link: &str) -> Option<Answer> {
+    let mut all = EARLY.lock().unwrap_or_else(PoisonError::into_inner);
+    all.retain(|_, (when, _)| when.elapsed() < EARLY_STAYS);
+    // (One that failed is asked for again.)
+    all.remove(link).map(|(_, answer)| answer).filter(|answer| !matches!(answer.peek(), Some(Err(_))))
+}
+
+async fn answer_to(ask: reqwest::RequestBuilder, link: String) -> Result<Arc<Vec<u8>>, EnvError> {
+    let failed = |error: reqwest::Error| {
+        let error = error.without_url();
+        tracing::warn!(from = hidden(&link), %error, "no answer");
+        EnvError::Fetch(error.to_string())
+    };
+    let answer = ask.send().await.map_err(failed)?;
+    let status = answer.status();
+    let bytes = answer.bytes().await.map_err(failed)?;
+    if !status.is_success() {
+        tracing::warn!(from = hidden(&link), %status, "it says no");
+    }
+    Ok(Arc::new(bytes.to_vec()))
 }
 
 /// For trying the app out on a computer: a pretended Stremio instead of the real one.
@@ -133,31 +177,35 @@ impl Env for TvEnv {
         if let Some(answer) = opened(&parts.uri, &body) {
             return future::ready(serde_json::from_value(answer).map_err(|error| EnvError::Serde(error.to_string()))).boxed();
         }
-        let body = (parts.method != http::Method::GET).then(|| serde_json::to_vec(&body));
+        let link = way(&parts.uri.to_string());
+        let mut ask = client()
+            .request(parts.method.clone(), &link)
+            .header("Origin", "https://app.strem.io")
+            .header("Referer", "https://app.strem.io/");
+        for (name, value) in &parts.headers {
+            ask = ask.header(name, value);
+        }
+        let answer = if parts.method == http::Method::GET {
+            match known_early(&link) {
+                Some(answer) => answer,
+                None => {
+                    let answer = answer_to(ask, link.clone()).boxed().shared();
+                    if IS_EARLY.get() {
+                        EARLY.lock().unwrap_or_else(PoisonError::into_inner).insert(link.clone(), (Instant::now(), answer.clone()));
+                    }
+                    answer
+                }
+            }
+        } else {
+            match serde_json::to_vec(&body) {
+                Ok(body) => answer_to(ask.header("Content-Type", "application/json").body(body), link.clone()).boxed().shared(),
+                Err(error) => return future::ready(Err(EnvError::Serde(error.to_string()))).boxed(),
+            }
+        };
         async move {
-            let link = way(&parts.uri.to_string());
-            let mut ask = client()
-                .request(parts.method, &link)
-                .header("Origin", "https://app.strem.io")
-                .header("Referer", "https://app.strem.io/");
-            for (name, value) in &parts.headers {
-                ask = ask.header(name, value);
-            }
-            if let Some(body) = body {
-                ask = ask
-                    .header("Content-Type", "application/json")
-                    .body(body.map_err(|error| EnvError::Serde(error.to_string()))?);
-            }
-            let failed = |error: reqwest::Error| {
-                let error = error.without_url();
-                tracing::warn!(from = hidden(&link), %error, "no answer");
-                EnvError::Fetch(error.to_string())
-            };
-            let answer = ask.send().await.map_err(failed)?;
-            let status = answer.status();
-            let bytes = answer.bytes().await.map_err(failed)?;
+            let bytes = answer.await?;
             serde_json::from_slice(&bytes).map_err(|error| {
-                tracing::warn!(from = hidden(&link), %status, "an answer that says nothing");
+                tracing::warn!(from = hidden(&link), "an answer that says nothing");
                 EnvError::Serde(error.to_string())
             })
         }

@@ -1,7 +1,7 @@
 //! Where a film can come from: every add-on's answers in one order, and the one that plays by itself.
 
 use crate::{
-    app::{Page, Tv},
+    app::{Page, Tv, later},
     core,
     draw::busy,
     play::is_live,
@@ -11,7 +11,7 @@ use std::time::Duration;
 use stremio_core::{
     models::common::Loadable,
     types::{
-        addon::ResourceRequest,
+        addon::{Descriptor, ResourceRequest},
         resource::{Stream, StreamSource},
     },
 };
@@ -31,7 +31,7 @@ pub struct Src {
 impl Tv {
     pub fn fill_sources(&mut self) {
         let video = self.sources_for.clone();
-        let Some((mut found, loading, torrents)) = core::read(|tv| {
+        let Some((found, loading, torrents)) = core::read(|tv| {
             let film = &tv.film;
             let ours = film.selected.as_ref().and_then(|selected| selected.stream_path.as_ref()).is_some_and(|path| path.id == video);
             if !ours {
@@ -48,29 +48,7 @@ impl Tv {
                     }
                     _ => continue,
                 };
-                let from = tv
-                    .ctx
-                    .profile
-                    .addons
-                    .iter()
-                    .find(|addon| addon.transport_url == page.request.base)
-                    .map(|addon| addon.manifest.name.clone())
-                    .unwrap_or_default();
-                for stream in streams {
-                    match &stream.source {
-                        StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => found.push(Src {
-                            url: url.to_string(),
-                            badges: read_badges(stream),
-                            words: words_of(stream),
-                            stream: stream.clone(),
-                            request: page.request.clone(),
-                            from: from.clone(),
-                            good: true,
-                        }),
-                        StreamSource::Torrent { .. } => torrents += 1,
-                        _ => {}
-                    }
-                }
+                torrents += read(streams, &page.request, &tv.ctx.profile.addons, &mut found);
             }
             (found, loading, torrents)
         }) else {
@@ -78,6 +56,14 @@ impl Tv {
         };
         self.loading = loading;
         self.torrents = torrents;
+        let on = self.sources.get(self.source).map(|source| source.url.clone());
+        self.sources = self.best_first(found);
+        self.source = on.filter(|_| self.source > 0).and_then(|url| self.sources.iter().position(|source| source.url == url)).unwrap_or(0);
+        self.try_to_play();
+    }
+
+    /// The best first, as far as one can tell from what is written about them.
+    fn best_first(&self, mut found: Vec<Src>) -> Vec<Src> {
         for source in &mut found {
             let badges = &source.badges;
             // (The Shield's chip doesn't know AV1: it would be a slide show.)
@@ -104,21 +90,52 @@ impl Tv {
         );
         let mut order: Vec<(bool, usize)> = ranked.iter().map(|one| (one.filtered, one.input.original_index)).collect();
         // The same kind as the episode before, then the good ones.
-        let group = self.last_group.clone();
+        let group = self.last_group.as_ref();
         // (This box was found to be too slow for it.)
         let av1_last = self.set.av1_last;
         order.sort_by_key(|(filtered, place)| {
             let source = &found[*place];
-            let same = group.as_ref().is_some_and(|(base, group)| {
+            let same = group.is_some_and(|(base, group)| {
                 source.request.base.as_str() == base && source.stream.behavior_hints.binge_group.as_ref() == Some(group)
             });
             (!(same && source.good), !source.good, av1_last && source.is_av1(), *filtered)
         });
-        let on = self.sources.get(self.source).map(|source| source.url.clone());
         let mut found: Vec<Option<Src>> = found.into_iter().map(Some).collect();
-        self.sources = order.iter().filter_map(|(_, place)| found[*place].take()).collect();
-        self.source = on.filter(|_| self.source > 0).and_then(|url| self.sources.iter().position(|source| source.url == url)).unwrap_or(0);
-        self.try_to_play();
+        order.iter().filter_map(|(_, place)| found[*place].take()).collect()
+    }
+
+    /// The episode after this one: its sources are asked for now, and the link that will be used is followed once, so
+    /// that it begins at once when its turn comes.
+    pub fn ask_for_next(&mut self) {
+        let next = match self.play.queue.front() {
+            // (A show from a playlist goes on wherever it was left, and that isn't known here.)
+            Some(one) if one.video.is_none() && one.kind != "movie" => None,
+            Some(one) => Some((one.kind.clone(), one.video.clone().unwrap_or_else(|| one.id.clone()))),
+            None => core::read(|tv| tv.player.next_video.as_ref().map(|video| video.id.clone())).flatten().map(|video| (self.film.kind.clone(), video)),
+        };
+        let Some((kind, video)) = next else { return };
+        crate::env::spawn(async move {
+            let began = std::time::Instant::now();
+            let answers = core::ask_early(&kind, &video).await;
+            later(move |tv| {
+                if tv.page != Page::Playing {
+                    return;
+                }
+                let mut found = Vec::new();
+                core::read(|core| {
+                    for (request, streams) in &answers {
+                        read(streams, request, &core.ctx.profile.addons, &mut found);
+                    }
+                });
+                let sources = found.len();
+                let Some(best) = tv.best_first(found).into_iter().find(|source| source.good) else { return };
+                let headers = best.stream.behavior_hints.proxy_headers.as_ref().map(|headers| headers.request.clone()).unwrap_or_default();
+                crate::env::spawn(async move {
+                    let there = crate::peeks::led_to(&best.url, &headers).await.is_some();
+                    tracing::info!(sources, there, took_ms = began.elapsed().as_millis() as u64, "what comes next was asked for early");
+                });
+            });
+        });
     }
 
     pub fn open_sources(&mut self) {
@@ -217,6 +234,28 @@ impl Tv {
         };
         self.say(words);
     }
+}
+
+/// What can be played here of an add-on's answer. Gives back how many torrents were in it.
+fn read(streams: &[Stream], request: &ResourceRequest, addons: &[Descriptor], found: &mut Vec<Src>) -> usize {
+    let from = addons.iter().find(|addon| addon.transport_url == request.base).map(|addon| addon.manifest.name.clone()).unwrap_or_default();
+    let mut torrents = 0;
+    for stream in streams {
+        match &stream.source {
+            StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => found.push(Src {
+                url: url.to_string(),
+                badges: read_badges(stream),
+                words: words_of(stream),
+                stream: stream.clone(),
+                request: request.clone(),
+                from: from.clone(),
+                good: true,
+            }),
+            StreamSource::Torrent { .. } => torrents += 1,
+            _ => {}
+        }
+    }
+    torrents
 }
 
 fn read_badges(stream: &Stream) -> stream_badges::Source {

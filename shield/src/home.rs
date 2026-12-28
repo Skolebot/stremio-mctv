@@ -297,7 +297,8 @@ impl Tv {
         }
         home.empty = match tab {
             _ if cut_off && home.lines.is_empty() => "Can’t connect. Check your internet connection. Trying again…",
-            Tab::Search if typed && home.lines.is_empty() && !waiting => "No Results",
+            // (Somebody or something else is suggested right above: that is a result.)
+            Tab::Search if typed && home.lines.is_empty() && !waiting && !self.search.suggests() => "No Results",
             Tab::Genre if home.lines.is_empty() && !waiting => "None of your add-ons has titles in this genre.",
             _ => "",
         };
@@ -483,7 +484,9 @@ pub fn upcoming() -> Option<Vec<Coming>> {
     let now = Utc::now();
     core::read(|tv| {
         let asked = &tv.calendar.meta_items;
-        if asked.is_empty() || asked.iter().any(|one| !matches!(one.content, Some(Loadable::Ready(_) | Loadable::Err(_)))) {
+        // (Without the internet all of them are errors, and what was known stays.)
+        let ready = asked.iter().any(|one| matches!(one.content, Some(Loadable::Ready(_))));
+        if !ready || asked.iter().any(|one| !matches!(one.content, Some(Loadable::Ready(_) | Loadable::Err(_)))) {
             return None;
         }
         let shows = asked.iter().filter_map(|one| one.content.as_ref()?.ready()).flatten();

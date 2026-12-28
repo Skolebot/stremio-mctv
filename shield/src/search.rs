@@ -49,6 +49,12 @@ impl Default for Search {
     }
 }
 
+impl Search {
+    pub fn suggests(&self) -> bool {
+        !self.ideas.is_empty() || !self.people.is_empty()
+    }
+}
+
 /// The latest searches, without those that were only the way to a longer one.
 fn latest(mut all: Vec<(String, chrono::DateTime<chrono::Utc>)>) -> Vec<String> {
     all.sort_by_key(|(_, when)| std::cmp::Reverse(*when));

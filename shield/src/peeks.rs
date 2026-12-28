@@ -127,7 +127,8 @@ impl Tv {
         if w > 0 {
             peeks.missed = 0;
             peeks.came.insert((id & 0xFFFF_FFFF) as usize, (w, h, bytes));
-        } else {
+        } else if h == 0 {
+            // (Android couldn't draw it. When it only didn't come over the internet, the next one may.)
             peeks.missed += 1;
         }
         peeks.fetch();
@@ -203,7 +204,7 @@ impl Peeks {
                     Ok(()) => player::tell(Order::Peek { file: file.to_string_lossy().into_owned(), id }),
                     Err(why) => {
                         tracing::debug!(why, "a picture didn't come");
-                        crate::app::peeked(id, 0, 0, vec![]);
+                        crate::app::peeked(id, 0, 1, vec![]);
                     }
                 }
             });

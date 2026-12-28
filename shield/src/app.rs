@@ -872,7 +872,9 @@ impl Tv {
             _ => None,
         };
         if let Some(item) = item {
-            self.open(&item, true);
+            // (What only comes in some days can't play yet: its page says when.)
+            let comes_later = !item.goes_on && !item.chip.is_empty();
+            self.open(&item, !comes_later);
         }
     }
 
@@ -998,11 +1000,24 @@ pub fn kind_name(kind: &str) -> String {
     }
 }
 
-/// "S1, E4" from "tt123:1:4".
-pub fn part_of(video: &str) -> Option<String> {
+/// Season and episode, from "tt123:1:4".
+fn number_of(video: &str) -> Option<(u32, u32)> {
     let mut words = video.rsplit(':');
     let (episode, season) = (words.next()?.parse::<u32>().ok()?, words.next()?.parse::<u32>().ok()?);
-    (season < 500).then(|| format!("S{season}, E{episode}"))
+    (season < 500).then_some((season, episode))
+}
+
+/// "S1, E4" from "tt123:1:4".
+pub fn part_of(video: &str) -> Option<String> {
+    number_of(video).map(|(season, episode)| format!("S{season}, E{episode}"))
+}
+
+/// Whether one episode comes right after the other: only then is it sure which one plays next.
+fn follows(before: &str, video: &str) -> bool {
+    match (number_of(before), number_of(video)) {
+        (Some((s, e)), Some((season, episode))) => (season == s && episode == e + 1) || (season == s + 1 && episode == 1),
+        _ => false,
+    }
 }
 
 pub fn from_library(item: &LibraryItem) -> Item {
@@ -1029,7 +1044,7 @@ pub fn going_on(item: &LibraryItem) -> Item {
     Item { card: from.back.clone(), line: sub.clone(), sub, goes_on: true, ..from }
 }
 
-/// What is being watched, or was seen to its end until new episodes came: then the first of those is what comes next.
+/// What is being watched, or was seen to its end until new episodes came: then the one after the last that was seen.
 pub fn goes_on_with(tv: &core::Stremio, item: &Going) -> Item {
     let mut card = going_on(&item.library_item);
     card.chip = match item.notifications {
@@ -1038,8 +1053,9 @@ pub fn goes_on_with(tv: &core::Stremio, item: &Going) -> Item {
         many => format!("{many} New Episodes"),
     };
     if item.library_item.state.time_offset == 0 {
+        let last = item.library_item.state.video_id.as_deref().unwrap_or_default();
         let news = tv.ctx.notifications.items.get(&item.library_item.id);
-        card.sub = news.and_then(|news| news.values().min_by_key(|one| one.video_released)).and_then(|one| part_of(&one.video_id)).unwrap_or_default();
+        card.sub = news.and_then(|news| news.values().find(|one| follows(last, &one.video_id))).and_then(|one| part_of(&one.video_id)).unwrap_or_default();
         card.line.clone_from(&card.sub);
     }
     card
@@ -1179,6 +1195,8 @@ mod tests {
     fn small_things() {
         assert_eq!(part_of("tt123:1:4").as_deref(), Some("S1, E4"));
         assert_eq!(part_of("tt123"), None);
+        assert!(follows("tt123:1:3", "tt123:1:4") && follows("tt123:1:10", "tt123:2:1"));
+        assert!(!follows("tt123:1:3", "tt123:1:10") && !follows("tt123:1:3", "tt123:0:3") && !follows("", "tt123:1:1"));
         assert_eq!(clock(3_723_000), "1:02:03");
         assert_eq!(clock(63_000), "1:03");
         assert_eq!(left(0, 4_320_000), "1 h 12 min left");
