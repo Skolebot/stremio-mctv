@@ -40,7 +40,7 @@ import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
 import { SearchIdeas, SearchIdea } from "components/search_ideas.slint";
 import { HomeRows, HomeRow } from "components/home_rows.slint";
-import { LivePage, LiveCard, LiveShow, LiveChannel, Live, LiveReminder } from "pages/live.slint";
+import { LivePage, LiveCard, LiveShow, LiveChannel, LiveShelf, Live, LiveReminder } from "pages/live.slint";
 import { Friends, FriendRating } from "components/friends.slint";
 import { PlaylistsPage, Lists, PlaylistCard, PlaylistEntry } from "pages/playlists.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
@@ -97,7 +97,7 @@ component GuideSectionTitle inherits Text {
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
 import { ChapterItem } from "components/player_extras.slint";
-export { Friends, FriendRating, Lists, PlaylistCard, PlaylistEntry, Live, Behind, Choices, Pad, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+export { Friends, FriendRating, Lists, PlaylistCard, PlaylistEntry, Live, Behind, Choices, Pad, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, LiveShelf, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -520,6 +520,9 @@ export component MainWindow inherits Window {
     in-out property <[LiveCard]> live-on: [];
     in-out property <[LiveCard]> live-next: [];
     in-out property <[LiveChannel]> live-channels: [];
+    in-out property <[LiveShelf]> live-shelves: [];
+    in property <string> live-opened;
+    callback live-shelf-chosen(string);
     in property <[string]> live-hours: [];
     in property <float> live-now;
     in property <float> live-opens;
@@ -2046,6 +2049,9 @@ export component MainWindow inherits Window {
                         on: root.live-on;
                         next: root.live-next;
                         channels: root.live-channels;
+                        shelves: root.live-shelves;
+                        opened: root.live-opened;
+                        shelf-chosen(title) => { root.live-shelf-chosen(title); }
                         hours: root.live-hours;
                         now: root.live-now;
                         opens: root.live-opens;

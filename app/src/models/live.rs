@@ -2,10 +2,12 @@
 //! add-ons, in the way Stremio describes for them (docs/epg.md of its add-on SDK): a `tv` catalogue that takes a `date`
 //! gives channels with programmes, one that doesn't gives only channels.
 
-use crate::live_guide::{Channel, FAVORITES, HOURS, SPORTS, Show, ask, chips, clock, day_name, is_sport, of_genre, remaining, sources, tidy, wanted_genre, window};
-use crate::live_guide::Source;
+use crate::live_guide::{
+    ALL_CHANNELS, Channel, FAVORITES, HOURS, MORE, SPORTS, Shelf, Show, Source, ask, chips, clock, day_name, is_sport, of_genre, remaining, shelves,
+    sources, tidy, wanted_genre, window,
+};
 use crate::models::details::{load_meta_details_for_video, open_details_route};
-use crate::{AppModel, LiveCard, LiveChannel, LiveShow, MainWindow, NavigationController, image_cache};
+use crate::{AppModel, LiveCard, LiveChannel, LiveShelf, LiveShow, MainWindow, NavigationController, image_cache};
 pub use crate::live_guide::part;
 use chrono::{DateTime, Duration, Local, Timelike, Utc};
 use core_env::DesktopEnv;
@@ -30,6 +32,8 @@ struct State {
     sources: Vec<Source>,
     at: usize,
     genre: String,
+    /// The row that is opened by itself.
+    shelf: String,
     /// Only the favourites.
     favorites: bool,
     /// Days from today.
@@ -96,6 +100,7 @@ pub fn opened(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
             state.at = before.and_then(|before| found.iter().position(|source| *source == before)).unwrap_or(0);
             state.sources = found;
             state.genre.clear();
+            state.shelf.clear();
             state.channels.clear();
         }
         (new, state.loaded.is_none_or(|loaded| loaded.elapsed() > FRESH) && !state.loading)
@@ -106,24 +111,42 @@ pub fn opened(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
     show(ui);
 }
 
-/// A colour of its own for a channel without pictures.
-fn tone(id: &str) -> slint::Color {
-    let hue = id.bytes().fold(7u32, |sum, byte| sum.wrapping_mul(31).wrapping_add(byte.into())).wrapping_mul(137) % 360;
-    slint::Color::from_hsva(hue as f32, 0.52, 0.42, 1.)
-}
-
 fn list<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
 }
 
 /// The new ones into the list that is there: what stays the same stays as it is on screen.
 fn keep<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: Vec<T>) -> Option<ModelRc<T>> {
-    if old.row_count() != new.len() || new.is_empty() {
+    if old.row_count() != new.len() {
         return Some(list(new));
     }
     for (i, item) in new.into_iter().enumerate() {
         if old.row_data(i).as_ref() != Some(&item) {
             old.set_row_data(i, item);
+        }
+    }
+    None
+}
+
+/// The rows into those that are there. A row of favourites comes and goes without the others being made anew, so
+/// they stay where they were scrolled to.
+fn put_shelves(old: &ModelRc<LiveShelf>, new: Vec<LiveShelf>) -> Option<ModelRc<LiveShelf>> {
+    let same = |a: &LiveShelf, b: &LiveShelf| a.title == b.title && a.mixed == b.mixed && a.whole == b.whole && a.at.iter().eq(b.at.iter());
+    let titles: Vec<_> = old.iter().map(|shelf| shelf.title).collect();
+    if let Some(model) = old.as_any().downcast_ref::<VecModel<LiveShelf>>() {
+        let first_is = |shelf: Option<&slint::SharedString>| shelf.is_some_and(|title| title.as_str() == FAVORITES);
+        if new.len() == titles.len() + 1 && first_is(new.first().map(|shelf| &shelf.title)) && new[1..].iter().map(|shelf| &shelf.title).eq(&titles) {
+            model.insert(0, new[0].clone());
+        } else if new.len() + 1 == titles.len() && first_is(titles.first()) && new.iter().map(|shelf| &shelf.title).eq(&titles[1..]) {
+            model.remove(0);
+        }
+    }
+    if old.row_count() != new.len() || !old.iter().zip(&new).all(|(old, new)| old.title == new.title) {
+        return Some(list(new));
+    }
+    for (i, shelf) in new.into_iter().enumerate() {
+        if old.row_data(i).is_some_and(|old| !same(&old, &shelf)) {
+            old.set_row_data(i, shelf);
         }
     }
     None
@@ -156,7 +179,16 @@ fn show(ui: &MainWindow) {
         .iter()
         .filter(|channel| if favorites { crate::live_kept::is_favorite(&channel.id) } else { !here || genre.is_empty() || of_genre(channel, &genre) })
         .collect();
-    seen.sort_by_key(|channel| !crate::live_kept::is_favorite(&channel.id));
+    if guide {
+        seen.sort_by_key(|channel| !crate::live_kept::is_favorite(&channel.id));
+    }
+    // (A name that the guide has twice says which is which.)
+    let mut names: HashMap<&str, usize> = HashMap::new();
+    for channel in &seen {
+        *names.entry(&channel.name).or_default() += 1;
+    }
+    // The picture only when it says which channel it is.
+    let logo = |channel: &Channel| if channel.own_logo { channel.logo.clone() } else { String::new() };
     let sporty = is_sport([&genre]);
     let card = |channel: &Channel, show: &Show| {
         let live = show.from <= now && show.to > now;
@@ -178,9 +210,8 @@ fn show(ui: &MainWindow) {
             part: if live { (now - show.from).num_seconds() as f32 / (show.to - show.from).num_seconds().max(1) as f32 } else { 0. },
             picture: image_cache::wanted(image_cache::Size::Wide, &show.picture),
             picture_url: show.picture.as_str().into(),
-            logo: image_cache::wanted(image_cache::Size::Icon, &channel.logo),
-            logo_url: channel.logo.as_str().into(),
-            tone: tone(&channel.id),
+            logo: image_cache::wanted(image_cache::Size::Icon, &logo(channel)),
+            logo_url: logo(channel).into(),
         }
     };
     let sport = |channel: &Channel, show: &Show| is_sport(&show.genres) || is_sport(&channel.genres) || is_sport([&channel.name]) || sporty;
@@ -222,10 +253,11 @@ fn show(ui: &MainWindow) {
                 favorite: crate::live_kept::is_favorite(&channel.id),
                 id: channel.id.as_str().into(),
                 media_type: channel.kind.as_str().into(),
-                name: channel.name.as_str().into(),
-                logo: image_cache::wanted(image_cache::Size::Icon, &channel.logo),
-                logo_url: channel.logo.as_str().into(),
-                tone: tone(&channel.id),
+                name: if guide && names[channel.name.as_str()] > 1 && !channel.quality.is_empty() { format!("{} · {}", channel.name, channel.quality).into() } else { channel.name.as_str().into() },
+                country: channel.country.as_str().into(),
+                quality: channel.quality.as_str().into(),
+                logo: image_cache::wanted(image_cache::Size::Icon, &logo(channel)),
+                logo_url: logo(channel).into(),
                 shows: match before.row_data(i).filter(|old| old.id == channel.id.as_str()) {
                     Some(old) => keep(&old.shows, shows).unwrap_or(old.shows),
                     None => list(shows),
@@ -233,6 +265,33 @@ fn show(ui: &MainWindow) {
             }
         })
         .collect();
+    // Without programmes the channels stand in rows; one that is chosen, or opened, fills the page.
+    let chosen = if favorites { FAVORITES } else { genre.as_str() };
+    let mut opened = String::new();
+    let rows_of = if guide || seen.is_empty() {
+        Vec::new()
+    } else if favorites || (!genre.is_empty() && !source.is_some_and(|source| source.needs_genre)) {
+        vec![Shelf { title: chosen.to_owned(), channels: (0..seen.len()).collect() }]
+    } else {
+        // (Nothing is left out here, so the places are those of the whole list.)
+        let mut all = shelves(&state.channels, crate::live_kept::is_favorite);
+        if let Some(at) = all.iter().position(|shelf| shelf.title == state.shelf) {
+            opened.clone_from(&state.shelf);
+            all = vec![all.swap_remove(at)];
+        }
+        all
+    };
+    let alone = rows_of.len() == 1;
+    let rows_of: Vec<LiveShelf> = rows_of
+        .into_iter()
+        .map(|shelf| LiveShelf {
+            mixed: favorites || !genre.is_empty() || [FAVORITES, SPORTS, MORE, ALL_CHANNELS].contains(&shelf.title.as_str()),
+            whole: alone || shelf.title == ALL_CHANNELS,
+            at: list(shelf.channels.iter().map(|&at| at as i32).collect()),
+            title: shelf.title.into(),
+        })
+        .collect();
+
     let first = from.with_timezone(&Local);
     // (The first half hour that is a whole one: a day begins at one, and today's window too.)
     let hours: Vec<slint::SharedString> = (0..HOURS * 2).map(|i| (first + Duration::minutes(30 * i)).format("%H:%M").to_string().into()).collect();
@@ -240,7 +299,11 @@ fn show(ui: &MainWindow) {
     ui.set_live_sources(list(state.sources.iter().map(|source| source.name.as_str().into()).collect()));
     ui.set_live_source(source.map(|source| source.name.as_str().into()).unwrap_or_default());
     ui.set_live_chips(list(chips.iter().map(|chip| chip.as_str().into()).collect()));
-    ui.set_live_chip(if favorites { FAVORITES } else { genre.as_str() }.into());
+    ui.set_live_chip(chosen.into());
+    ui.set_live_opened(opened.into());
+    if let Some(new) = put_shelves(&ui.get_live_shelves(), rows_of) {
+        ui.set_live_shelves(new);
+    }
     ui.set_live_opens((first.hour() * 60 + first.minute()) as f32);
     ui.set_live_day(day_name(state.day).into());
     ui.set_live_today(state.day == 0);
@@ -280,6 +343,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 state.at = at;
                 if other {
                     state.genre.clear();
+                    state.shelf.clear();
                 }
                 other
             });
@@ -289,6 +353,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |genre| {
             change(&weak, &|state| {
+                state.shelf.clear();
                 state.favorites = genre == FAVORITES;
                 if state.favorites {
                     return false;
@@ -297,6 +362,15 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 state.genre = genre.to_string();
                 // (Those we found ourselves are only a view of what is here.)
                 other && state.sources.get(state.at).is_some_and(|source| !source.genres.is_empty())
+            });
+        }
+    });
+    ui.on_live_shelf_chosen({
+        let weak = weak.clone();
+        move |title| {
+            change(&weak, &|state| {
+                state.shelf = title.to_string();
+                false
             });
         }
     });
