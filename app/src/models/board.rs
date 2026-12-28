@@ -585,7 +585,7 @@ pub fn sync(
                 )
                 .unwrap_or_default()
                 .into(),
-                title: library_item.name.as_str().into(),
+                title: crate::live_guide::plain_name(&library_item.r#type, &library_item.name).as_ref().into(),
                 poster_url: poster_url.into(),
                 poster: image_cache::kept(Size::Card, poster_url),
                 description: {

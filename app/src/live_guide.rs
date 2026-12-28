@@ -4,6 +4,7 @@
 use chrono::{DateTime, Duration, Local, NaiveDate, NaiveTime, TimeZone, Timelike, Utc};
 use serde_json::Value;
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::OnceLock,
 };
@@ -564,6 +565,15 @@ fn trimmed(mut name: &str) -> &str {
     }
 }
 
+/// A title's name as it is to be read: a channel's without the country, quality and signs that lists put into it.
+pub fn plain_name<'a>(kind: &str, name: &'a str) -> Cow<'a, str> {
+    if !is_live(kind) {
+        return name.into();
+    }
+    let channel = Channel { name: name.to_owned(), ..Channel::default() };
+    tidy(vec![channel]).pop().map_or(Cow::Borrowed(name), |channel| channel.name.into())
+}
+
 /// The list as it is to be shown: headings out of it and naming what follows them, countries and qualities out of
 /// the names, and the same channel's qualities side by side, the best first.
 pub fn tidy(channels: Vec<Channel>) -> Vec<Channel> {
@@ -708,6 +718,15 @@ pub fn shelves(channels: &[Channel], favourite: impl Fn(&str) -> bool) -> Vec<Sh
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_single_channels_name() {
+        assert_eq!(plain_name("tv", "IT: Rai 1 ᴿᴬᵂ"), "Rai 1");
+        assert_eq!(plain_name("tv", "DK - TV2 Sport ᴿᴬᵂ"), "TV2 Sport");
+        assert_eq!(plain_name("tv", "Local 7"), "Local 7");
+        // A film keeps whatever name it has.
+        assert_eq!(plain_name("movie", "IT: Chapter Two"), "IT: Chapter Two");
+    }
 
     #[test]
     fn channels_with_and_without_programmes() {

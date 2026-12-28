@@ -493,7 +493,7 @@ pub(crate) fn library_card(item: &LibraryItem, from_the_start: bool) -> MediaCar
         )
         .unwrap_or_default()
         .into(),
-        title: item.name.as_str().into(),
+        title: crate::live_guide::plain_name(&item.r#type, &item.name).as_ref().into(),
         poster_url: poster.into(),
         poster: crate::image_cache::kept(crate::image_cache::Size::Card, poster),
         description: item.r#type.as_str().into(),

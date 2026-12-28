@@ -617,7 +617,7 @@ pub(crate) fn format_player_title(
     if let Some(Loadable::Ready(meta_item)) =
         player.meta_item.as_ref().and_then(|m| m.content.as_ref())
     {
-        let meta_name = &meta_item.preview.name;
+        let meta_name = &crate::live_guide::plain_name(&meta_item.preview.r#type, &meta_item.preview.name).into_owned();
         if meta_item.preview.behavior_hints.default_video_id.is_some() {
             return Some(meta_name.clone());
         }
@@ -655,7 +655,7 @@ pub(crate) fn format_player_title(
             .get(&stream_request.path.id)
             .or_else(|| library.items.get(meta_id))
         {
-            return Some(lib_item.name.clone());
+            return Some(crate::live_guide::plain_name(&lib_item.r#type, &lib_item.name).into_owned());
         }
     }
 
@@ -700,7 +700,7 @@ fn heading_and_line(player: &Player) -> Option<(String, String)> {
             episode_line(season, episode, title)
         })
         .unwrap_or_default();
-    Some((name.clone(), line))
+    Some((crate::live_guide::plain_name(&meta_item.preview.r#type, name).into_owned(), line))
 }
 
 /// For the pause screen: what this episode or film is about, and its year, length and kind.
@@ -803,7 +803,7 @@ fn player_episode_selector_projection(
         .and_then(|video| video.thumbnail.clone())
         .or_else(|| meta_item.preview.poster.as_ref().map(ToString::to_string))
         .unwrap_or_default();
-    let series_name = meta_item.preview.name.clone();
+    let series_name = crate::live_guide::plain_name(&meta_item.preview.r#type, &meta_item.preview.name).into_owned();
     let series_runtime = meta_item.preview.runtime.clone().unwrap_or_default();
     let series_release_year = meta_item
         .preview
@@ -2974,15 +2974,18 @@ impl NativePlaybackBridge {
                 // that emits no further playback state can't strand either.
                 media_session.clear();
                 crate::taskbar_media::set_state(crate::taskbar_media::ButtonState::Hidden);
+                let mut was_channel = false;
                 if let Some(ui) = weak.upgrade() {
                     if !navigation.is_player_visible() {
                         return;
                     }
+                    was_channel = ui.get_player_has_video_frame();
                     let _ = ui.window().with_winit_window(|window| {
                         pip_controller.borrow_mut().exit(window, false);
                     });
                     ui.set_player_pip_active(false);
                     navigation.dispatch_and_project(&ui, NavigationIntent::Back);
+                    was_channel &= crate::models::live::opened_here(navigation.snapshot().open_title());
                     ui.invoke_close_player_menus();
                     // Never leave the player with the pointer hidden after exit.
                     set_player_cursor_hidden(&ui, false);
@@ -3007,6 +3010,10 @@ impl NativePlaybackBridge {
                     &discord_rpc,
                     &thumbnails,
                 );
+                // (A channel goes back to the channels, not to a page about it.)
+                if was_channel && let Some(ui) = weak.upgrade() {
+                    ui.invoke_navigation_back();
+                }
             }
         });
 

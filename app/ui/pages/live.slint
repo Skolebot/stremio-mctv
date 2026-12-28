@@ -22,7 +22,6 @@ export struct LiveCard {
     picture-url: string,
     logo: image,
     logo-url: string,
-    tone: color,
 }
 
 export struct LiveShow {
@@ -49,9 +48,21 @@ export struct LiveChannel {
     name: string,
     logo: image,
     logo-url: string,
-    tone: color,
+    // The country or group, and "HD" and such.
+    country: string,
+    quality: string,
     favorite: bool,
     shows: [LiveShow],
+}
+
+// A row of channels that have no programmes, by their places in the list.
+export struct LiveShelf {
+    title: string,
+    at: [int],
+    // Of many countries: a card says whose it is.
+    mixed: bool,
+    // All of it at once, not a row to leaf through.
+    whole: bool,
 }
 
 export global Live {
@@ -137,7 +148,6 @@ component Card inherits Rectangle {
     Lift {
         u: root.u;
         picture: root.item.picture;
-        under: @linear-gradient(160deg, root.item.tone.brighter(0.35) 0%, root.item.tone.darker(0.5) 100%);
         hovered: hit.has-hover && !Motion.scrolling;
         pressed: hit.pressed;
         grow: 0.035;
@@ -177,6 +187,98 @@ component Card inherits Rectangle {
     accessible-label: root.item.title + ", " + root.item.channel;
     accessible-action-default => { root.clicked(); }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A channel without a programme: its own picture, or else its name.
+component ChannelCard inherits Rectangle {
+    in property <length> u;
+    in property <LiveChannel> channel;
+    in property <bool> mixed;
+    callback clicked;
+    private property <bool> marked: root.channel.logo.width > 0;
+    private property <bool> over: tap.has-hover || like.has-hover;
+    Lift {
+        u: root.u;
+        hovered: root.over && !Motion.scrolling;
+        pressed: tap.pressed;
+        grow: 0.04;
+        px: tap.mouse-x / max(1px, tap.width);
+        py: tap.mouse-y / max(1px, tap.height);
+        if (root.marked) : Image { width: parent.width * 0.6; height: parent.height * 0.56; source: root.channel.logo; image-fit: contain; }
+        if (!root.marked) : Text {
+            // (As tall as its words, three lines at most: a long name keeps its beginning.)
+            x: 12 * u; y: (parent.height - self.height) / 2; width: parent.width - 24 * u; height: min(self.preferred-height, 3.7 * self.font-size);
+            text: root.channel.name; color: white; font-family: Tv.font; font-size: (root.channel.name.character-count > 24 ? 14 : 17) * u; font-weight: 600;
+            horizontal-alignment: center; wrap: word-wrap; overflow: elide;
+        }
+        if (root.channel.quality != "") : Rectangle {
+            x: parent.width - self.width - 7 * u;
+            y: parent.height - self.height - 7 * u;
+            width: words.preferred-width + 10 * u;
+            height: 15 * u;
+            border-radius: 4 * u;
+            background: #ffffff14;
+            words := Text { text: root.channel.quality; color: Tv.second; font-family: Tv.text-font; font-size: 9.5 * u; font-weight: 600; }
+        }
+    }
+    Text {
+        x: 2 * u; y: parent.height + 8 * u; width: parent.width - 4 * u; height: 16 * u;
+        text: root.marked ? root.channel.name : root.mixed ? root.channel.country : "";
+        color: root.over ? white : Tv.second; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; overflow: elide;
+    }
+    accessible-role: button;
+    accessible-label: root.channel.name;
+    accessible-action-default => { root.clicked(); }
+    tap := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    if (root.channel.favorite || root.over) : Image { x: parent.width - 24 * u; y: 9 * u; width: 14 * u; height: 14 * u; source: @image-url("../assets/images/icons/tv/heart.svg"); colorize: root.channel.favorite ? #ff375f : #ffffffb3; }
+    like := TouchArea { x: parent.width - 34 * u; y: 0; width: 34 * u; height: 32 * u; mouse-cursor: pointer; clicked => { Live.love(root.channel.id); } }
+}
+
+// A heading and its channels, side by side.
+component ShelfRow inherits Rectangle {
+    in property <length> unit;
+    in property <LiveShelf> shelf;
+    in property <[LiveChannel]> channels;
+    in property <length> card;
+    // How many of them are seen at once.
+    in property <int> fit;
+    callback watch(string, string);
+    callback open;
+    private property <length> u: root.unit / 14;
+    private property <bool> more: root.shelf.at.length > root.fit;
+    heading := HorizontalLayout {
+        x: 38 * u; y: 0; height: 26 * u;
+        width: min(self.preferred-width, root.width - 76 * u);
+        spacing: 3 * u;
+        Text { text: root.shelf.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; overflow: elide; }
+        if (root.more) : VerticalLayout { alignment: center; Image { width: 17 * u; height: 17 * u; source: @image-url("../assets/images/icons/tv/chevron-right.svg"); colorize: Tv.second; } }
+    }
+    if (root.more) : TouchArea {
+        x: heading.x; y: 0; width: heading.width; height: 26 * u; mouse-cursor: pointer;
+        accessible-role: button;
+        accessible-label: root.shelf.title;
+        accessible-action-default => { root.open(); }
+        clicked => { root.open(); }
+    }
+    strip := TvStrip {
+        y: 22 * u;
+        height: root.card * 9 / 16 + 36 * u;
+        unit: root.unit;
+        edge: 38 * u;
+        card-width: root.card;
+        count: root.shelf.at.length;
+        for slot in strip.slots : ChannelCard {
+            private property <int> i: strip.at(slot);
+            x: strip.place(self.i);
+            y: 8 * u;
+            width: root.card;
+            height: root.card * 9 / 16;
+            u: root.u;
+            channel: root.channels[root.shelf.at[self.i]];
+            mixed: root.shelf.mixed;
+            clicked => { root.watch(self.channel.id, self.channel.media-type); }
+        }
+    }
 }
 
 component CardRow inherits Rectangle {
@@ -220,6 +322,9 @@ export component LivePage inherits Page {
     in property <[LiveCard]> on;
     in property <[LiveCard]> next;
     in property <[LiveChannel]> channels;
+    // The rows of channels without programmes, and the one that is open by itself.
+    in property <[LiveShelf]> shelves;
+    in property <string> opened;
     in property <[string]> hours;
     // Minutes from the guide's beginning.
     in property <float> now;
@@ -232,6 +337,7 @@ export component LivePage inherits Page {
     callback watch(string, string);
     callback again;
     callback browse-addons;
+    callback shelf-chosen(string);
 
     private property <length> u: root.unit / 14;
     in-out property <bool> source-open;
@@ -252,6 +358,22 @@ export component LivePage inherits Page {
     private property <length> clock;
     function other-day(by: int) { root.clock = root.opens * root.minute + root.across; root.day-moved(by); }
     changed day => { root.to = max(0px, root.clock - root.opens * root.minute); root.about-open = false; }
+
+    // A row opens from its top; going back is to where it was.
+    private property <length> back-to;
+    // How much stands over the rows: favourites, and their chip. (-1px: the page is being turned.)
+    private property <length> above: -1px;
+    function open-shelf(title: string) {
+        root.back-to = list.viewport-y;
+        root.above = -1px;
+        root.shelf-chosen(title);
+        list.viewport-y = 0px;
+    }
+    function close-shelf() {
+        root.above = -1px;
+        root.shelf-chosen("");
+        list.viewport-y = root.back-to;
+    }
 
     // What one programme is about.
     private property <bool> about-open;
@@ -316,7 +438,8 @@ export component LivePage inherits Page {
             options: root.sources;
             open: root.source-open;
             toggle => { root.source-open = !root.source-open; }
-            selected(value) => { root.source-open = false; root.source-chosen(value); }
+            // (Another source is read from its top.)
+            selected(value) => { root.source-open = false; root.above = -1px; root.source-chosen(value); list.viewport-y = 0px; }
         }
     }
 
@@ -361,18 +484,33 @@ export component LivePage inherits Page {
                 private property <length> guide-y: next-y + (root.next.length > 0 ? 216 * u : 0px);
                 // The day and the hours stay at the top while the channels pass under them.
                 private property <length> head-y: max(guide-y, page.scrolled);
-                private property <length> head: root.guide ? 74 * u : 38 * u;
-                private property <int> cols: root.guide ? 1 : max(1, floor((root.width - 48 * u) / (192 * u)));
-                private property <length> cell: (root.width - 48 * u) / cols - 16 * u;
+                private property <length> head: root.guide ? 74 * u : 34 * u;
+                // Cards: as many side by side as have room, and rows of the same size.
+                private property <int> fit: max(2, floor((root.width - 60 * u) / (176 * u)));
+                private property <length> cell: (root.width - 76 * u - (fit - 1) * 16 * u) / fit;
+                private property <length> tier: cell * 9 / 16 + 72 * u;
+                // The last may show all it has, under the rows.
+                private property <LiveShelf> last: root.shelves[root.shelves.length - 1];
+                private property <bool> wall: !root.guide && root.shelves.length > 0 && last.whole;
+                private property <int> rows: root.guide ? 0 : root.shelves.length - (wall ? 1 : 0);
+                private property <length> top: guide-y + rows * tier;
+                private property <int> cols: root.guide ? 1 : fit;
                 private property <length> line: root.guide ? root.lane + root.gap : cell * 9 / 16 + 40 * u;
-                private property <int> lines: ceil(root.channels.length / cols);
+                private property <int> lines: root.guide ? root.channels.length : wall ? ceil(last.at.length / cols) : 0;
                 // (Only the rows around what is seen exist.)
                 private property <int> slots: min(lines, ceil(page.height / line) + 3);
-                private property <int> first: clamp(floor((page.scrolled - guide-y - head) / line) - 1, 0, max(0, lines - slots));
+                private property <int> first: clamp(floor((page.scrolled - top - head) / line) - 1, 0, max(0, lines - slots));
+                // A favourite more or less mustn't move what is looked at.
+                private property <length> lead: on-y + (!root.guide && root.opened == "" && root.chip == "" && root.shelves.length > 1 && root.shelves[0].title == "Favorites" ? tier : 0px);
+                init => { root.above = lead; }
+                changed lead => {
+                    if (root.above >= 0px && root.chip == "" && page.scrolled > 40 * root.u) { list.viewport-y += root.above - self.lead; }
+                    root.above = self.lead;
+                }
                 private property <bool> at-top: root.guide && page.scrolled > guide-y;
                 changed at-top => { page.stuck = self.at-top; }
                 width: root.width;
-                height: root.loading ? 900 * u : guide-y + head + lines * line + 40 * u;
+                height: root.loading ? 900 * u : top + (root.guide || wall ? head + lines * line : 0px) + 40 * u;
 
                 if (root.chips.length > 0) : Flickable {
                     y: 2 * u;
@@ -406,33 +544,54 @@ export component LivePage inherits Page {
                 if (!root.loading && root.on.length > 0) : CardRow { y: content.on-y; unit: root.unit; title: @tr("On Now"); items: root.on; watch(id, kind) => { root.watch(id, kind); } }
                 if (!root.loading && root.next.length > 0) : CardRow { y: content.next-y; unit: root.unit; title: @tr("Sports Coming Up"); items: root.next; watch(id, kind) => { root.watch(id, kind); } }
 
-                // Channels without programmes: cards.
-                if (!root.loading && !root.guide) : Text { x: 38 * u; y: content.guide-y; height: 26 * u; text: @tr("Channels"); color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; }
+                // Channels without programmes: rows of cards,
                 if (!root.loading && !root.guide) : Rectangle {
-                    y: content.guide-y + content.head;
-                    height: content.lines * content.line;
-                    for slot in content.slots * content.cols : Rectangle {
-                        private property <int> i: content.first * content.cols + mod(slot - content.first * content.cols, content.slots * content.cols);
-                        private property <LiveChannel> channel: root.channels[self.i];
-                        visible: self.i < root.channels.length;
-                        x: 38 * u + mod(self.i, content.cols) * (content.cell + 16 * u);
-                        y: floor(self.i / content.cols) * content.line;
-                        width: content.cell;
-                        height: content.cell * 9 / 16;
-                        Lift {
-                            u: root.u;
-                            under: @linear-gradient(160deg, channel.tone.brighter(0.35) 0%, channel.tone.darker(0.5) 100%);
-                            hovered: tap.has-hover && !Motion.scrolling;
-                            pressed: tap.pressed;
-                            grow: 0.04;
-                            px: tap.mouse-x / max(1px, tap.width);
-                            py: tap.mouse-y / max(1px, tap.height);
-                            Sign { u: root.u; width: parent.width * 0.6; height: parent.height * 0.56; logo: channel.logo; name: channel.name; size: 16 * u; }
+                    y: content.guide-y;
+                    height: content.rows * content.tier;
+                    for shelf[s] in root.shelves : Rectangle {
+                        y: s * content.tier;
+                        height: content.tier;
+                        private property <length> at: content.guide-y + self.y;
+                        if (s < content.rows && self.at < page.scrolled + page.height + 120 * u && self.at + content.tier > page.scrolled - 120 * u) : ShelfRow {
+                            unit: root.unit;
+                            shelf: shelf;
+                            channels: root.channels;
+                            card: content.cell;
+                            fit: content.fit;
+                            watch(id, kind) => { root.watch(id, kind); }
+                            open => { root.open-shelf(shelf.title); }
                         }
-                        Text { x: 2 * u; y: parent.height + 8 * u; width: parent.width - 4 * u; text: channel.name; color: tap.has-hover ? white : Tv.second; font-family: Tv.text-font; font-size: 12.5 * u; font-weight: 500; overflow: elide; }
-                        tap := TouchArea { mouse-cursor: pointer; clicked => { root.watch(channel.id, channel.media-type); } }
-                        if (channel.favorite || tap.has-hover || like.has-hover) : Image { x: parent.width - 26 * u; y: 10 * u; width: 15 * u; height: 15 * u; source: @image-url("../assets/images/icons/tv/heart.svg"); colorize: channel.favorite ? #ff375f : #ffffffb3; }
-                        like := TouchArea { x: parent.width - 36 * u; y: 0; width: 36 * u; height: 34 * u; mouse-cursor: pointer; clicked => { Live.love(channel.id); } }
+                    }
+                }
+                // and one that shows all it has.
+                if (!root.loading && content.wall) : Rectangle {
+                    y: content.top;
+                    height: content.head + content.lines * content.line;
+                    if (root.opened != "") : RoundButton {
+                        x: 38 * u; y: 0; width: 26 * u; height: 26 * u; u: root.u; icon-size: 15 * u;
+                        icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
+                        accessible-name: @tr("Back");
+                        clicked => { root.close-shelf(); }
+                    }
+                    Text {
+                        x: (root.opened != "" ? 74 : 38) * u; y: 0; height: 26 * u; width: parent.width - self.x - 38 * u;
+                        text: content.last.title; color: Tv.label; font-family: Tv.font; font-size: 17 * u; font-weight: 700; vertical-alignment: center; overflow: elide;
+                    }
+                    Rectangle {
+                        y: content.head;
+                        height: content.lines * content.line;
+                        for slot in content.slots * content.cols : ChannelCard {
+                            private property <int> i: content.first * content.cols + mod(slot - content.first * content.cols, content.slots * content.cols);
+                            visible: self.i < content.last.at.length;
+                            x: 38 * u + mod(self.i, content.cols) * (content.cell + 16 * u);
+                            y: floor(self.i / content.cols) * content.line;
+                            width: content.cell;
+                            height: content.cell * 9 / 16;
+                            u: root.u;
+                            channel: root.channels[content.last.at[self.i]];
+                            mixed: content.last.mixed;
+                            clicked => { root.watch(self.channel.id, self.channel.media-type); }
+                        }
                     }
                 }
 
