@@ -110,6 +110,7 @@ mod friend_ratings;
 mod friends;
 mod gamepad;
 mod offline;
+mod live_guide;
 mod live_kept;
 mod subtitle_match;
 mod people;
