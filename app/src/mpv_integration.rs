@@ -617,7 +617,7 @@ pub(crate) fn format_player_title(
     if let Some(Loadable::Ready(meta_item)) =
         player.meta_item.as_ref().and_then(|m| m.content.as_ref())
     {
-        let meta_name = &meta_item.preview.name;
+        let meta_name = &crate::live_guide::plain_name(&meta_item.preview.r#type, &meta_item.preview.name).into_owned();
         if meta_item.preview.behavior_hints.default_video_id.is_some() {
             return Some(meta_name.clone());
         }
@@ -655,7 +655,7 @@ pub(crate) fn format_player_title(
             .get(&stream_request.path.id)
             .or_else(|| library.items.get(meta_id))
         {
-            return Some(lib_item.name.clone());
+            return Some(crate::live_guide::plain_name(&lib_item.r#type, &lib_item.name).into_owned());
         }
     }
 

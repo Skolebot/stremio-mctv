@@ -886,7 +886,7 @@ fn projected_links(preview: &MetaItemPreview, categories: &[&str]) -> Vec<slint:
 /// What a title's page says about it, apart from its episodes and its sources.
 #[derive(Default)]
 struct Facts<'a> {
-    title: &'a str,
+    title: Cow<'a, str>,
     description: &'a str,
     year: Cow<'a, str>,
     runtime: &'a str,
@@ -904,7 +904,7 @@ impl<'a> Facts<'a> {
     fn of(preview: &'a MetaItemPreview) -> Self {
         let poster = preview.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
         Self {
-            title: &preview.name,
+            title: crate::live_guide::plain_name(&preview.r#type, &preview.name),
             description: preview.description.as_deref().unwrap_or_default(),
             year: preview
                 .release_info
@@ -932,7 +932,7 @@ impl<'a> Facts<'a> {
     }
 
     fn show(self, ui: &MainWindow) {
-        ui.set_detail_title(self.title.into());
+        ui.set_detail_title(self.title.as_ref().into());
         ui.set_detail_description(self.description.into());
         ui.set_detail_year(self.year.as_ref().into());
         ui.set_detail_runtime(self.runtime.into());
@@ -978,7 +978,7 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
     } else if let Some(item) = item {
         let poster = item.poster.as_ref().map(url::Url::as_str).unwrap_or_default();
         let facts = Facts {
-            title: &item.name,
+            title: crate::live_guide::plain_name(&item.r#type, &item.name),
             poster,
             background: poster.into(),
             ..Default::default()

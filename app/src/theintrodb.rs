@@ -85,7 +85,8 @@ async fn request_segments(
         }
     }
 
-    tracing::info!(%url, "fetching TheIntroDB segments");
+    // (Not what it is about: that would be what somebody watches.)
+    tracing::info!(episode = episode.is_some(), "asking TheIntroDB");
     let mut request = client()
         .get(url)
         .header("User-Agent", "TheIntroDB Stremio Native Client");
