@@ -1155,16 +1155,20 @@ impl Tv {
         self.press_sign(Sign::More);
     }
 
-    fn media_key(&mut self, name: &str) {
+    pub fn media_key(&mut self, name: &str) {
         self.play.touched = now();
         habits::awake();
         if self.trailer.full && matches!(name, "playpause" | "play" | "pause") {
             return self.press_trailer("ok");
         }
         if self.page != Page::Playing {
-            if name == "search" && self.page == Page::Rows {
-                self.go_to(Tab::Search);
-                self.side = None;
+            match name {
+                "search" if self.page == Page::Rows => {
+                    self.go_to(Tab::Search);
+                    self.side = None;
+                }
+                "play" | "playpause" => self.play_in_focus(),
+                _ => {}
             }
             return;
         }

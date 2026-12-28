@@ -9,6 +9,7 @@ use crate::{
     play::is_live,
     rows_order,
 };
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, Utc};
 use std::{
     collections::HashSet,
     time::{Duration, Instant},
@@ -173,6 +174,11 @@ impl Tv {
     pub fn fill_rows(&mut self) {
         let (tab, words) = (self.tab, self.search.words.trim().to_owned());
         let typed = words.chars().count() > 1;
+        let coming: Vec<Item> = match tab {
+            Tab::Home => coming_up(&self.upcoming, 7),
+            Tab::Series => coming_up(&self.upcoming, 30),
+            _ => vec![],
+        };
         let wanted: Vec<Row> = core::read(|tv| match tab {
             Tab::Home | Tab::Films | Tab::Series => {
                 let kind = match tab {
@@ -187,10 +193,13 @@ impl Tv {
                     .iter()
                     .filter(|item| if kind.is_empty() { !is_live(&item.library_item.r#type) } else { item.library_item.r#type == kind })
                     .take(20)
-                    .map(|item| Item { new: item.notifications as u32, ..going_on(&item.library_item) })
+                    .map(|item| Item { chip: news(item.notifications), ..going_on(&item.library_item) })
                     .collect();
                 if !going.is_empty() {
                     rows.push(("Continue Watching".to_owned(), Shape::Wide, going));
+                }
+                if !coming.is_empty() {
+                    rows.push(("Upcoming Episodes".to_owned(), Shape::Wide, coming.clone()));
                 }
                 if tab == Tab::Home {
                     let seen: HashSet<String> = tv.ctx.library.items.values().filter(|item| item.watched() || item.state.time_offset > 0).map(|item| item.id.clone()).collect();
@@ -389,13 +398,18 @@ impl Tv {
     }
 
     /// OK was held on a card: what can be done with it.
-    pub fn rows_held(&mut self) -> bool {
+    /// The title that is looked at.
+    pub fn row_in_focus(&self) -> Option<Item> {
         let item = match self.home.zone {
             Zone::Rows => self.home.lines.get(self.home.row).and_then(|line| line.items.get(line.col)),
             Zone::Top if self.has_hero() => self.hero(),
             Zone::Top => None,
         };
-        let Some(item) = item.filter(|item| item.kind != "genre").cloned() else { return false };
+        item.filter(|item| item.kind != "genre").cloned()
+    }
+
+    pub fn rows_held(&mut self) -> bool {
+        let Some(item) = self.row_in_focus() else { return false };
         self.title_menu(&item, draw::spot());
         true
     }
@@ -459,6 +473,74 @@ fn liked(seen: &HashSet<String>) -> Vec<Item> {
             ..Item::default()
         })
         .collect()
+}
+
+fn news(episodes: usize) -> String {
+    match episodes {
+        0 => String::new(),
+        1 => "New Episode".to_owned(),
+        many => format!("{many} New Episodes"),
+    }
+}
+
+/// When the next episode comes, and of what.
+pub type Coming = (DateTime<Utc>, Item);
+
+/// The next episode of every show in the library. (`None`: not all of the answers are there.)
+pub fn upcoming() -> Option<Vec<Coming>> {
+    let now = Utc::now();
+    core::read(|tv| {
+        let asked = &tv.calendar.meta_items;
+        if asked.is_empty() || asked.iter().any(|one| !matches!(one.content, Some(Loadable::Ready(_) | Loadable::Err(_)))) {
+            return None;
+        }
+        let shows = asked.iter().filter_map(|one| one.content.as_ref()?.ready()).flatten();
+        let mut had = HashSet::new();
+        let mut all: Vec<Coming> = shows
+            .filter(|show| had.insert(show.preview.id.clone()))
+            .filter_map(|show| {
+                let next = show.videos.iter().filter(|video| video.released.is_some_and(|at| at > now)).min_by_key(|video| video.released)?;
+                let part = next.series_info.as_ref();
+                let sub = match part.map(|part| (part.season, part.episode)) {
+                    Some((1, 1)) => "Series Premiere".to_owned(),
+                    Some((season, 1)) if season > 0 => format!("Season {season} Premiere"),
+                    Some((season, episode)) if season > 0 => format!("S{season}, E{episode}"),
+                    _ => "Special".to_owned(),
+                };
+                let show = from_preview(&show.preview);
+                Some((next.released?, Item { card: show.back.clone(), line: sub.clone(), sub, ..show }))
+            })
+            .collect();
+        all.sort_by_key(|(at, _)| *at);
+        Some(all)
+    })?
+}
+
+/// Those of the next days, with the day in the corner.
+fn coming_up(all: &[Coming], days: i64) -> Vec<Item> {
+    let today = Local::now().date_naive();
+    all.iter()
+        .filter_map(|(at, item)| {
+            let day = day_of(*at);
+            let to = (day - today).num_days();
+            (to <= days).then(|| Item { chip: day_words(day, to), ..item.clone() })
+        })
+        .take(12)
+        .collect()
+}
+
+/// (Midnight stands for a day without a time: it is the same day everywhere.)
+fn day_of(at: DateTime<Utc>) -> NaiveDate {
+    if at.time() == NaiveTime::MIN { at.date_naive() } else { at.with_timezone(&Local).date_naive() }
+}
+
+fn day_words(day: NaiveDate, to: i64) -> String {
+    match to {
+        ..=0 => "Today".to_owned(),
+        1 => "Tomorrow".to_owned(),
+        2..=6 => day.format("%A").to_string(),
+        _ => day.format("%b %-d").to_string(),
+    }
 }
 
 /// The genres that the add-ons can be asked for, each with a picture of something that is in it.

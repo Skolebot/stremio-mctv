@@ -192,12 +192,15 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         String name = switch (event.getKeyCode()) {
-            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK -> "playpause";
+            case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK,
+                    KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_START -> "playpause";
             case KeyEvent.KEYCODE_MEDIA_PLAY -> "play";
             case KeyEvent.KEYCODE_MEDIA_PAUSE -> "pause";
             case KeyEvent.KEYCODE_MEDIA_STOP -> "stop";
-            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "forward";
-            case KeyEvent.KEYCODE_MEDIA_REWIND -> "rewind";
+            case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_SKIP_FORWARD,
+                    KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_R2 -> "forward";
+            case KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_SKIP_BACKWARD,
+                    KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_L2 -> "rewind";
             case KeyEvent.KEYCODE_MEDIA_NEXT -> "next";
             case KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "previous";
             case KeyEvent.KEYCODE_CHANNEL_UP -> "channelup";

@@ -363,6 +363,13 @@ impl Tv {
         self.look_at_live();
     }
 
+    /// The remote's play button.
+    pub fn play_of_live(&mut self) {
+        if matches!(self.live.spot, Spot::Cards | Spot::Guide) {
+            self.press_live("ok");
+        }
+    }
+
     /// Asks for the channels anew if they were asked for too long ago.
     pub fn look_at_live(&mut self) {
         if self.live.loaded.is_none_or(|loaded| since(loaded) > FRESH) && !self.live.loading {

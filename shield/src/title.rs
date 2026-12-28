@@ -583,6 +583,20 @@ impl Tv {
         core::load_film(&self.film.kind, &self.film.id, Some(id));
     }
 
+    /// The remote's play button.
+    pub fn play_of_film(&mut self) {
+        let row = if let Spot::Shelf(place) = self.film.spot { self.film.rows().get(place).copied() } else { None };
+        match row {
+            Some(Row::Parts) => self.press_shelf(Row::Parts),
+            Some(Row::Related) => {
+                if let Some(item) = self.film.related.get(self.film.col(Row::Related)).cloned() {
+                    self.open(&item, true);
+                }
+            }
+            _ => self.play_when_ready(),
+        }
+    }
+
     pub fn film_held(&mut self) -> bool {
         if self.trailer.full {
             return false;

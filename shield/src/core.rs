@@ -7,6 +7,7 @@ use stremio_core::{
     Model,
     constants::*,
     models::{
+        calendar::Calendar,
         catalogs_with_extra::{CatalogsWithExtra, Selected as Catalogs},
         continue_watching_preview::ContinueWatchingPreview,
         ctx::Ctx,
@@ -39,6 +40,8 @@ pub struct Stremio {
     pub ctx: Ctx,
     pub link: Link<LinkAuthKey>,
     pub going_on: ContinueWatchingPreview,
+    /// The shows of the library with their episodes, for those that are still to come.
+    pub calendar: Calendar,
     pub board: CatalogsWithExtra,
     pub search: CatalogsWithExtra,
     /// Everything of one genre.
@@ -88,6 +91,7 @@ pub async fn start(changed: impl Fn(Vec<StremioField>) + Send + 'static) -> Resu
         ctx: Ctx::new(profile, library, streams, servers, news, searches, dismissed),
         link: Default::default(),
         going_on,
+        calendar: Default::default(),
         board: Default::default(),
         search: Default::default(),
         genre: Default::default(),
@@ -182,6 +186,15 @@ pub fn load_home() {
     let all = Catalogs { r#type: None, extra: vec![] };
     act(Some(StremioField::Board), Action::Load(ActionLoad::CatalogsWithExtra(all)));
     load_rows(StremioField::Board, 5);
+}
+
+pub fn ask_upcoming() {
+    act(Some(StremioField::Calendar), Action::Load(ActionLoad::Calendar(None)));
+}
+
+/// (All episodes of a hundred shows: they aren't kept once they have been looked through.)
+pub fn forget_upcoming() {
+    act(Some(StremioField::Calendar), Action::Unload);
 }
 
 /// The rows are asked for again the next time, not taken from before.

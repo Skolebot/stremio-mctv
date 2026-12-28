@@ -113,7 +113,7 @@ fn name(key: Keycode) -> Option<&'static str> {
         Keycode::DpadRight => "right",
         Keycode::DpadCenter | Keycode::Enter | Keycode::NumpadEnter | Keycode::ButtonA => "ok",
         Keycode::Back | Keycode::Escape | Keycode::ButtonB => "back",
-        Keycode::Menu => "menu",
+        Keycode::Menu | Keycode::ButtonY => "menu",
         Keycode::Del => "delete",
         Keycode::Space => " ",
         _ => return None,

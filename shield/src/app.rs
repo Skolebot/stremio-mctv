@@ -113,8 +113,8 @@ pub struct Item {
     pub progress: f32,
     /// Being watched: choosing it goes on at once.
     pub goes_on: bool,
-    /// So many episodes are out since somebody was here last.
-    pub new: u32,
+    /// A few words in its corner: that new episodes are out, or on which day the next one comes.
+    pub chip: String,
     pub friend: Option<Friend>,
 }
 
@@ -180,6 +180,8 @@ pub struct Tv {
     /// The newest small copy of the film's picture.
     pub copy: Option<(u32, u32, Vec<u8>)>,
     told_going: Vec<player::Going>,
+    /// The next episode of each show, the soonest first.
+    pub upcoming: Vec<crate::home::Coming>,
     wanted: Option<(String, String)>,
     /// Whose things are open here.
     pub me: String,
@@ -235,6 +237,14 @@ impl tvkit::App for Tv {
         if self.opening {
             if press == Press::Down {
                 self.opening = false;
+            }
+            return true;
+        }
+        // (On a computer the remote's other buttons come this way.)
+        #[cfg(not(target_os = "android"))]
+        if let Some(name) = key.strip_prefix("media:") {
+            if press == Press::Down {
+                self.media_key(name);
             }
             return true;
         }
@@ -379,6 +389,7 @@ impl Tv {
             note: String::new(),
             copy: None,
             told_going: vec![],
+            upcoming: vec![],
             wanted: None,
             me: String::new(),
             mic: false,
@@ -393,6 +404,7 @@ impl Tv {
         self.addons = addons();
         self.whose();
         core::load_home();
+        self.ask_upcoming();
         self.opened = Some(now());
         if self.was_signed_in {
             self.fill();
@@ -453,7 +465,9 @@ impl Tv {
         self.addons = addons();
         self.was_signed_in = true;
         self.whose();
+        self.upcoming.clear();
         core::load_home();
+        self.ask_upcoming();
         self.fill();
         self.tell_going();
     }
@@ -463,6 +477,11 @@ impl Tv {
             self.say(&format!("Stremio TV {name} is available. You’ll find it in the sidebar."));
         }
         self.update = Some((name, file));
+    }
+
+    /// The next episodes of the shows in the library, once everything that is in sight has had its turn.
+    fn ask_upcoming(&mut self) {
+        after("upcoming", Duration::from_secs(5), |_: &mut Self| core::ask_upcoming());
     }
 
     /// Which pictures of people the sidebar shows.
@@ -510,6 +529,7 @@ impl Tv {
         core::sync();
         if gone > Duration::from_secs(10 * 60) {
             self.live.is_old();
+            self.ask_upcoming();
             if self.page == Page::Rows && self.tab == Tab::Live {
                 self.look_at_live();
             }
@@ -573,6 +593,11 @@ impl Tv {
             self.whose();
             crate::live::look_for_sources();
         }
+        if fields.contains(&Field::Calendar) && let Some(upcoming) = crate::home::upcoming() {
+            tracing::info!(shows = upcoming.len(), "episodes to come");
+            self.upcoming = upcoming;
+            core::forget_upcoming();
+        }
         if self.page != Page::Playing && (fields.contains(&Field::GoingOn) || fields.contains(&Field::Ctx)) {
             self.tell_going();
         }
@@ -588,7 +613,7 @@ impl Tv {
         if fields.contains(&Field::Ideas) && self.tab == Tab::Search {
             self.fill_ideas();
         }
-        let rows = [Field::Board, Field::GoingOn, Field::Search, Field::Genre, Field::Ctx];
+        let rows = [Field::Board, Field::GoingOn, Field::Calendar, Field::Search, Field::Genre, Field::Ctx];
         if self.page != Page::Playing && fields.iter().any(|field| rows.contains(field)) {
             self.fill();
         }
@@ -688,6 +713,7 @@ impl Tv {
         let kept = self.is_kept(&item.id);
         if let Some(preview) = preview_of(item) {
             core::keep(preview, !kept);
+            self.ask_upcoming();
             self.say(if kept { "Removed from Library" } else { "Added to Library" });
         }
     }
@@ -766,6 +792,24 @@ impl Tv {
             Page::Title => self.film_held(),
             Page::Playing => self.play_held(),
             _ => false,
+        }
+    }
+
+    /// The remote's own play button: what is looked at plays, without its page first.
+    pub fn play_in_focus(&mut self) {
+        if self.typing.is_some() || self.reader.is_some() || self.menu.is_some() || self.side.is_some() || self.out || self.trailer.full {
+            return;
+        }
+        let item = match (self.page, self.tab) {
+            (Page::Title, _) => return self.play_of_film(),
+            (Page::Rows, Tab::Library) => return self.play_of_library(),
+            (Page::Rows, Tab::Live) => return self.play_of_live(),
+            (Page::Rows, Tab::Settings) => None,
+            (Page::Rows, _) => self.row_in_focus(),
+            _ => None,
+        };
+        if let Some(item) = item {
+            self.open(&item, true);
         }
     }
 

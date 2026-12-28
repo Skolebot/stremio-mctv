@@ -439,18 +439,19 @@ pub fn named(g: &mut Gfx, which: usize, to: Rect, on: bool, name: &str) {
 pub fn going(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &Item) {
     let (now, k, tilt) = card(g, which, to, on, from, Card { veiled: false, link: &item.card, other: &item.other, size: Size::Wide, radius: 24., grow: 1.09 }, 0.82);
     let middle = (now.cx(), now.cy());
-    if item.new > 0 {
-        let words = if item.new == 1 { "New Episode".to_owned() } else { format!("{} New Episodes", item.new) };
-        tag(g, &words, now.x + 18. * k, now.y + 18. * k, k, 1.);
+    if !item.chip.is_empty() {
+        tag(g, &item.chip, now.x + 18. * k, now.y + 18. * k, k, 1.);
     }
     let left = now.x + 24. * k;
     let y = now.y + now.h - 32. * k;
     // (Only looking up from below the edge, it is a picture and nothing else.)
     let there = edge(y);
     g.text_at(&item.name, left, now.y + now.h - 74. * k, font(27., 700).within(to.w - 48., 1).color(white(there)), k, tilt, middle);
-    let bar = 84. * k;
-    progress(g, rect(left, y - 3.5 * k, bar, 7. * k), item.progress, there, tilt);
-    g.text_at(&item.sub, left + bar + 16. * k, y, font(23., 600).within(to.w - 150., 1).color(white(0.88 * there)), k, tilt, middle);
+    let bar = if item.goes_on { 100. * k } else { 0. };
+    if item.goes_on {
+        progress(g, rect(left, y - 3.5 * k, 84. * k, 7. * k), item.progress, there, tilt);
+    }
+    g.text_at(&item.sub, left + bar, y, font(23., 600).within(to.w - if item.goes_on { 150. } else { 48. }, 1).color(white(0.88 * there)), k, tilt, middle);
 }
 
 /// Letters that stand on a film: white, with a dark edge all round.

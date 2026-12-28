@@ -203,6 +203,17 @@ impl Tv {
         }
     }
 
+    /// The remote's play button.
+    pub fn play_of_library(&mut self) {
+        let shelf = &self.shelf;
+        if shelf.open.is_some() && !shelf.on_buttons {
+            return self.press_library("ok");
+        }
+        if shelf.open.is_none() && shelf.chip.is_none() && shelf.chosen != Chip::Lists && let Some(item) = shelf.items.get(shelf.at).cloned() {
+            self.open(&item, true);
+        }
+    }
+
     pub fn library_held(&mut self) -> bool {
         let spot = draw::spot();
         let shelf = &self.shelf;
