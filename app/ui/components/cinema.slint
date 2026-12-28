@@ -913,6 +913,15 @@ export component TvCard inherits Rectangle {
             }
             Text { horizontal-stretch: 1; text: root.item.description == "" ? @tr("PLAYER_PLAY" => "Play") : root.item.description; color: #ffffffd9; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; vertical-alignment: center; overflow: elide; }
         }
+        // New episodes are out.
+        if (root.wide && root.item.new-videos > 0) : Rectangle {
+            x: 10 * u; y: 10 * u; width: news.preferred-width + 18 * u; height: 22 * u; border-radius: 11 * u;
+            background: #0d0d12b8;
+            news := Text {
+                text: root.item.new-videos == 1 ? @tr("New Episode") : @tr("{} New Episodes", root.item.new-videos);
+                color: white; font-family: Tv.text-font; font-size: 11 * u; font-weight: 600;
+            }
+        }
         if (root.wide) : Rectangle {
             x: parent.width - 34 * u; y: 10 * u; width: 24 * u; height: 24 * u; border-radius: 12 * u;
             background: bin.has-hover ? #000000b3 : #00000080;
