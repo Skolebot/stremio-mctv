@@ -65,6 +65,17 @@ pub fn install(home: PathBuf, runtime: Handle) {
     });
 }
 
+/// For tests: a place of their own to keep things, and something to run the work.
+#[cfg(test)]
+pub fn install_for_tests() {
+    static RUNTIME: std::sync::LazyLock<tokio::runtime::Runtime> = std::sync::LazyLock::new(|| {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().expect("threads can be made");
+        install(std::env::temp_dir().join(format!("tv-tests-{}", std::process::id())), runtime.handle().clone());
+        runtime
+    });
+    std::sync::LazyLock::force(&RUNTIME);
+}
+
 pub fn home() -> &'static PathBuf {
     HOME.get().expect("installed first")
 }
