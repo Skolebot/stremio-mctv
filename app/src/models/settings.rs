@@ -1066,6 +1066,23 @@ pub fn setup(
         }
     });
 
+    ui.set_settings_subtitles_second_options(slint::ModelRc::new(slint::VecModel::from(
+        std::iter::once("None".into()).chain(slint::Model::iter(&interface_language_options())).collect::<Vec<slint::SharedString>>(),
+    )));
+    ui.on_settings_change_subtitles_second({
+        let runtime = runtime.clone();
+        let ui_weak = ui.as_weak();
+        move |lang| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.set_settings_subtitles_second(lang.clone());
+            }
+            let code = language_code(lang.as_str());
+            update_profile_settings(&runtime, move |settings| {
+                settings.secondary_subtitles_language = Some(code).filter(|code| !code.eq_ignore_ascii_case("none"));
+            });
+        }
+    });
+
     // Torrent profile callback
     ui.on_settings_change_torrent_profile({
         let conn = connector.clone();
@@ -1118,12 +1135,9 @@ pub fn setup(
 
     // Hardware acceleration toggle callback
     ui.on_settings_change_hardware_acceleration({
-        let config_cloned = config.clone();
         let runtime = runtime.clone();
         move |enabled| {
-            let mut cfg = config_cloned.clone();
-            cfg.hardware_acceleration = enabled;
-            crate::config::save_config(&cfg);
+            crate::config::change_config(|config| config.hardware_acceleration = enabled);
             let rt = runtime.clone();
             tokio::spawn(async move {
                 let _ = crate::db::set_setting("hardware_acceleration", &enabled.to_string()).await;
@@ -1692,11 +1706,13 @@ pub fn sync(
             .unwrap_or_else(|| "English".to_string())
             .into(),
     );
+    ui.set_settings_subtitles_second(settings.secondary_subtitles_language.as_deref().map(language_display).unwrap_or_else(|| "None".to_owned()).into());
     ui.set_settings_hardware_acceleration(settings.hardware_decoding);
     ui.set_settings_binge_watching(settings.binge_watching);
     ui.set_settings_discord_rpc_enabled(settings.discord_rpc_enabled);
     ui.set_settings_hide_spoilers(settings.hide_spoilers);
     ui.set_settings_gamepad_support(settings.gamepad_support);
+    crate::gamepad::switch(ui, settings.gamepad_support);
     ui.set_settings_play_in_background(settings.play_in_background);
     ui.set_settings_subtitles_auto_select(settings.subtitles_auto_select);
     ui.set_settings_subtitles_font(match settings.subtitles_font.as_str() {

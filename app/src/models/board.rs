@@ -296,6 +296,11 @@ pub fn setup(
     });
 }
 
+/// Home again, after its rows were put in another order.
+pub fn again(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
+    resync(ui, &ui.as_weak(), runtime);
+}
+
 /// Draws the home page again from what Core holds now, even if it looks unchanged.
 fn resync(
     ui: &MainWindow,
@@ -316,7 +321,7 @@ fn resync(
 }
 
 /// Metahub, where Cinemeta itself keeps its pictures, has them by IMDb id.
-pub(super) fn metahub_picture(kind: &str, id: &str) -> Option<String> {
+pub(crate) fn metahub_picture(kind: &str, id: &str) -> Option<String> {
     let id = id.split(':').next().unwrap_or(id);
     let digits = id.strip_prefix("tt")?;
     (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()))
@@ -379,10 +384,11 @@ fn featured_items(
     board: &CatalogsWithExtra,
     library: &std::collections::HashMap<String, LibraryItem>,
 ) -> Vec<crate::FeaturedItem> {
+    let order = crate::home_rows::order(board);
     let first_of = |media_type: &str| {
-        board
-            .catalogs
+        order
             .iter()
+            .filter_map(|(index, _)| board.catalogs.get(*index))
             .filter_map(|catalog| catalog.first())
             .filter(|page| page.request.path.r#type == media_type)
             .find_map(|page| page.content.as_ref().and_then(Loadable::ready))
@@ -552,6 +558,7 @@ pub fn sync(
         }
     }
     fingerprint_catalog_projection(&mut fingerprint, board, HOME_ROW);
+    fingerprint.u64(crate::friends::turn());
     if !sync_fingerprint_changed(&LAST_SYNC_STATE, fingerprint.finish()) {
         return;
     }
@@ -601,6 +608,7 @@ pub fn sync(
                 can_play,
                 backdrop: image_cache::kept(Size::Wide, &backdrop_url),
                 backdrop_url: backdrop_url.into(),
+                ..Default::default()
             });
         }
         items
@@ -636,7 +644,17 @@ pub fn sync(
                 poster_shape: "poster".into(),
             });
         }
-        for (catalog_index, catalog) in board.catalogs.iter().enumerate() {
+        let friends = runtime.model().map(|model| crate::friends::cards(&model)).unwrap_or_default();
+        if !friends.is_empty() {
+            board_sections.push(BoardSection {
+                catalog_index: crate::friends::ROW,
+                items: slint::ModelRc::new(slint::VecModel::from(friends)),
+                poster_shape: "poster".into(),
+                ..Default::default()
+            });
+        }
+        for (catalog_index, own_title) in crate::home_rows::order(board) {
+            let catalog = &board.catalogs[catalog_index];
             let Some(page) = catalog.first() else {
                 continue;
             };
@@ -648,7 +666,10 @@ pub fn sync(
                 ))
                 .copied()
                 .unwrap_or(page.request.path.id.as_str());
-            if let Some(section) = project_catalog_section(catalog_index, catalog, catalog_name, HOME_ROW) {
+            if let Some(mut section) = project_catalog_section(catalog_index, catalog, catalog_name, HOME_ROW) {
+                if let Some(title) = own_title {
+                    section.title = title.into();
+                }
                 board_sections.push(section);
             }
         }

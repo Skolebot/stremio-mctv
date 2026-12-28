@@ -112,6 +112,14 @@ pub fn setup_ui_callbacks(
     models::calendar::setup(ui, runtime, &navigation);
     models::discover::setup(ui, runtime, &navigation);
     models::events::setup(ui, runtime);
+    crate::home_rows::setup(ui, runtime);
+    crate::subtitle_sync::setup(ui, runtime);
+    models::ideas::setup(ui, runtime, &navigation);
+    crate::people::setup(ui, runtime);
+    crate::friends::setup(ui, runtime);
+    crate::playlists::setup(ui, runtime, &navigation);
+    crate::offline::watch(ui);
+    models::live::setup(ui, runtime, &navigation);
     models::library::setup(ui, runtime, &navigation);
     models::search::setup(ui, runtime, &navigation);
     models::addons::setup(ui, runtime, &navigation);
@@ -175,6 +183,7 @@ pub fn setup_ui_callbacks(
         let navigation = navigation.clone();
         move |selection_id| {
             let by_itself = next_source.picked();
+            next_source.began(selection_id.clone());
             let switching_in_player = navigation.is_player_visible();
             tracing::info!(
                 selection_id = %selection_id,
@@ -187,7 +196,10 @@ pub fn setup_ui_callbacks(
                 }
                 return;
             }
-            let Some((selected, stream_name)) = playback_selections.resolve(selection_id.as_str())
+            let saved = selection_id.strip_prefix(crate::offline::SAVED).and_then(|video| crate::offline::selection(&runtime, video));
+            let Some((selected, stream_name)) = saved
+                .map(|selected| (selected, "This PC".to_owned()))
+                .or_else(|| playback_selections.resolve(selection_id.as_str()))
             else {
                 tracing::warn!(selection_id = %selection_id, "playback selection expired");
                 if let Some(ui) = ui_weak.upgrade() {
@@ -276,6 +288,8 @@ pub fn setup_ui_callbacks(
                             .unwrap_or_default();
                         ui.set_player_heading(detail_title.as_str().into());
                         ui.set_player_line(line.into());
+                        let channel = selected.stream_request.as_ref().filter(|request| request.path.r#type == "tv").map(|request| request.path.id.as_str());
+                        models::live::playing(&ui, channel);
                         ui.set_player_of_title(true);
                         ui.set_player_stream_name(stream_name.into());
                         ui.set_player_source_id(selection_id.clone());
@@ -543,7 +557,10 @@ pub fn setup_ui_callbacks(
                             )
                             .await
                         {
-                            Ok(_) => {
+                            Ok(job) => {
+                                if let Some(request) = &selected.stream_request {
+                                    crate::season_downloads::remember(job.id, request.path.id.clone()).await;
+                                }
                                 crate::downloads::project_active_profile(ui_weak.clone()).await;
                                 let _ = ui_weak.upgrade_in_event_loop(|ui| {
                                     good_news(&ui, "Downloading. It’s in Downloads.");
@@ -675,7 +692,7 @@ fn show_download_error(ui_weak: &slint::Weak<MainWindow>, message: String) {
     });
 }
 
-fn download_filename(title: &str, link: &str) -> String {
+pub fn download_filename(title: &str, link: &str) -> String {
     let extension = url::Url::parse(link)
         .ok()
         .and_then(|url| {

@@ -467,7 +467,7 @@ fn normalized_key(key: &winit::keyboard::Key) -> Option<String> {
     }
 }
 
-fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mut i32) {
+pub fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mut i32) {
     match action {
         HotkeyAction::ToggleFullscreen => {
             if ui.get_show_player() {
@@ -491,10 +491,14 @@ fn invoke_action(ui: &MainWindow, action: HotkeyAction, last_subtitle_index: &mu
             ui.invoke_player_seek_relative(ui.get_player_short_seek_step_seconds())
         }
         HotkeyAction::VolumeUp => {
-            let volume = (ui.get_player_volume() + 0.05).min(2.0);
+            // (Muted: first what it was before.)
+            let muted = ui.get_player_muted();
+            let volume = if muted { ui.get_player_volume().max(0.05) } else { (ui.get_player_volume() + 0.05).min(2.0) };
+            ui.set_player_muted(false);
             ui.set_player_volume(volume);
             ui.invoke_player_change_volume(volume);
         }
+        HotkeyAction::VolumeDown if ui.get_player_muted() => {}
         HotkeyAction::VolumeDown => {
             let volume = (ui.get_player_volume() - 0.05).max(0.0);
             ui.set_player_volume(volume);
@@ -879,6 +883,17 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                 // itself is asked too.)
                 let typing = dispatcher.ime_editing || ui.get_typing();
                 let chord = dispatcher.chord(&event.logical_key);
+                // Who's watching isn't said yet: the pages behind get no keys. A PIN's numbers used to open them.
+                if ui.get_show_stremio_picker() || ui.get_show_profile_picker() {
+                    if ui.get_show_stremio_picker()
+                        && event.state == winit::event::ElementState::Pressed
+                        && chord.as_ref().and_then(page_key) == Some(PageKey::Escape)
+                    {
+                        ui.invoke_escape();
+                        return EventResult::PreventDefault;
+                    }
+                    return EventResult::Propagate;
+                }
                 if typing && !ui.get_show_player() {
                     // (A sheet closes also while something is typed in it.)
                     if ui.get_sheet_open()

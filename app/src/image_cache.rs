@@ -707,6 +707,19 @@ pub async fn cover_art_file(url: String) -> Option<PathBuf> {
     Some(png_path)
 }
 
+/// A picture's points, from the disk or from where it is.
+pub async fn picture(url: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    let bytes = match read_file_bytes(cache_path(url)).await {
+        Some(bytes) => bytes,
+        None => {
+            let bytes = download_with_retry(url).await.ok()?;
+            let _ = write_cache_file(&cache_path(url), &bytes);
+            bytes
+        }
+    };
+    tokio::task::spawn_blocking(move || decode_image(&bytes).ok()).await.ok()?
+}
+
 async fn read_file_bytes(path: PathBuf) -> Option<Vec<u8>> {
     tokio::task::spawn_blocking(move || std::fs::read(&path).ok())
         .await

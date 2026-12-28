@@ -15,6 +15,7 @@ use crate::{MainWindow, Shown};
 /// How often it looks, and after how many looks at a window that's away it lets go, once.
 const LOOK: Duration = Duration::from_secs(30);
 const LOOKS: u32 = 3;
+const UPDATE: u32 = 20;
 
 thread_local! {
     static CLOCK: Timer = Timer::default();
@@ -48,6 +49,10 @@ pub(crate) fn setup(ui: &MainWindow) {
             looks.set(if look(&ui) && !busy { looks.get().saturating_add(1) } else { 0 });
             if looks.get() == LOOKS {
                 let_go(&ui);
+            }
+            // Beside the clock for ten minutes, and nothing is going on: a new version can go in unseen.
+            if looks.get() >= UPDATE && !ui.window().is_visible() && !ui.get_show_player() && !crate::downloads::going_on() {
+                crate::updater::while_away(&ui);
             }
         });
     });

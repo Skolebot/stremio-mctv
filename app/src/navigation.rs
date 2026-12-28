@@ -21,6 +21,8 @@ pub enum Tab {
     Shows,
     Anime,
     Kids,
+    Live,
+    Playlists,
 }
 
 impl Tab {
@@ -37,6 +39,8 @@ impl Tab {
             Self::Shows => 9,
             Self::Anime => 10,
             Self::Kids => 11,
+            Self::Live => 12,
+            Self::Playlists => 13,
         }
     }
 
@@ -64,6 +68,8 @@ impl TryFrom<i32> for Tab {
             9 => Ok(Self::Shows),
             10 => Ok(Self::Anime),
             11 => Ok(Self::Kids),
+            12 => Ok(Self::Live),
+            13 => Ok(Self::Playlists),
             invalid => Err(invalid),
         }
     }

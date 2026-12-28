@@ -1,0 +1,53 @@
+// What drops down under the search field, like the results of a Mac's Spotlight.
+import { Tv } from "cinema.slint";
+import { MenuPanel, MenuHead } from "menu.slint";
+
+export struct SearchIdea {
+    id: string,
+    media-type: string,
+    title: string,
+    note: string,
+    poster: image,
+    poster-url: string,
+    // It was searched for before.
+    before: bool,
+    // Not a title but somebody.
+    person: bool,
+}
+
+export component SearchIdeas inherits MenuPanel {
+    in property <[SearchIdea]> ideas;
+    in-out property <int> marked;
+    callback picked(int);
+    width: 320 * root.u;
+    from-x: 40 * root.u;
+    if (root.ideas.length > 0 && root.ideas[0].before) : HorizontalLayout { padding-left: 9 * root.u; MenuHead { u: root.u; text: @tr("Recent Searches"); } }
+    for idea[i] in root.ideas : Rectangle {
+        private property <bool> on: root.marked == i;
+        height: (idea.before ? 30 : 48) * root.u;
+        border-radius: 8 * root.u;
+        background: self.on ? Tv.accent : transparent;
+        accessible-role: button;
+        accessible-label: idea.title;
+        accessible-action-default => { root.picked(i); }
+        if (idea.before) : Image { x: 10 * root.u; width: 15 * root.u; height: 15 * root.u; source: @image-url("../assets/images/icons/tv/rotate-ccw.svg"); colorize: on ? white : Tv.second; }
+        if (!idea.before) : Rectangle {
+            x: (idea.person ? 5 : 7) * root.u; width: (idea.person ? 30 : 26) * root.u; height: (idea.person ? 30 : 38) * root.u; border-radius: (idea.person ? 15 : 4) * root.u; clip: true; background: #ffffff1f;
+            if (idea.person && idea.poster.width == 0) : Image { width: 17 * root.u; height: 17 * root.u; source: @image-url("../assets/images/icons/tv/user.svg"); colorize: Tv.second; }
+            if (idea.poster.width > 0) : Image { width: 100%; height: 100%; source: idea.poster; image-fit: cover; vertical-alignment: idea.person ? top : center; }
+        }
+        Text {
+            x: (idea.before ? 35 : 44) * root.u; y: idea.before ? 0px : 7 * root.u; width: parent.width - self.x - 10 * root.u; height: idea.before ? parent.height : 18 * root.u;
+            text: idea.title; color: white; font-family: Tv.text-font; font-size: 13.5 * root.u; font-weight: idea.before ? 400 : 600; vertical-alignment: center; overflow: elide;
+        }
+        if (!idea.before) : Text {
+            x: 44 * root.u; y: 25 * root.u; width: parent.width - self.x - 10 * root.u; height: 15 * root.u;
+            text: idea.note; color: on ? #ffffffcc : Tv.second; font-family: Tv.text-font; font-size: 11.5 * root.u; vertical-alignment: center; overflow: elide;
+        }
+        TouchArea {
+            moved => { root.marked = i; }
+            changed has-hover => { if (self.has-hover) { root.marked = i; } }
+            clicked => { root.picked(i); }
+        }
+    }
+}

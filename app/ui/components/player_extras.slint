@@ -1,0 +1,195 @@
+// What lies over the film now and then: its chapters, the screen of a long pause, and the
+// question whether anybody is still there.
+import { Tv, TvPill } from "cinema.slint";
+
+export struct ChapterItem {
+    title: string,
+    time: string,
+    seconds: float,
+    // Where it begins on the timeline, 0 to 1.
+    part: float,
+    picture: image,
+}
+
+component ChapterCard inherits Rectangle {
+    in property <ChapterItem> chapter;
+    in property <image> stand-in;
+    in property <bool> current;
+    callback clicked;
+    private property <length> u: Tv.p;
+    width: 176 * u;
+    height: 142 * u;
+    accessible-role: button;
+    accessible-label: root.chapter.title;
+    accessible-action-default => { root.clicked(); }
+    frame := Rectangle {
+        y: 4 * u;
+        height: 99 * u;
+        border-radius: 11 * u;
+        clip: true;
+        background: #ffffff14;
+        Image { width: 100%; height: 100%; source: root.stand-in; image-fit: cover; opacity: 0.35; }
+        Image {
+            width: 100%; height: 100%; source: root.chapter.picture; image-fit: cover;
+            opacity: root.chapter.picture.width > 0 ? 1 : 0;
+            animate opacity { duration: 260ms; }
+        }
+        Rectangle {
+            x: parent.width - self.width - 6 * u;
+            y: parent.height - self.height - 6 * u;
+            width: hour.preferred-width + 12 * u;
+            height: 18 * u;
+            border-radius: 9 * u;
+            background: #000000a6;
+            hour := Text { text: root.chapter.time; color: white; font-family: Tv.text-font; font-size: 11 * u; font-weight: 600; }
+        }
+    }
+    Rectangle {
+        y: 4 * u;
+        height: 99 * u;
+        border-radius: 11 * u;
+        border-width: root.current || hit.has-hover ? 2.5 * u : 1px;
+        border-color: root.current ? white : hit.has-hover ? #ffffff99 : #ffffff26;
+        animate border-color { duration: 140ms; }
+    }
+    Text {
+        y: 109 * u;
+        height: 20 * u;
+        text: root.chapter.title;
+        color: root.current ? white : Tv.second;
+        font-family: Tv.text-font; font-size: 12.5 * u; font-weight: root.current ? 600 : 500;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component ChapterStrip inherits Rectangle {
+    in property <[ChapterItem]> chapters;
+    in property <image> stand-in;
+    in property <float> now;
+    callback chosen(float);
+    callback busy;
+    private property <length> u: Tv.p;
+    private property <length> step: 188 * u;
+    private property <float> out: 0;
+    // The one that's on, kept so that not every second looks through all of them.
+    pure function is-on(index: int) -> bool {
+        return root.now >= root.chapters[index].seconds - 0.5
+            && (index + 1 >= root.chapters.length || root.now < root.chapters[index + 1].seconds - 0.5);
+    }
+    init => { root.out = 1; }
+    animate out { duration: 320ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    height: 166 * u;
+    border-radius: 20 * u;
+    background: Tv.glass-panel;
+    drop-shadow-blur: 34 * u;
+    drop-shadow-offset-y: 10 * u;
+    drop-shadow-color: #00000080;
+    transform-scale: 0.96 + 0.04 * root.out;
+    clip: true;
+    TouchArea {
+        // (An ordinary wheel goes sideways here.)
+        scroll-event(e) => {
+            let way = abs(e.delta-x) > abs(e.delta-y) ? e.delta-x : e.delta-y;
+            strip.viewport-x = clamp(strip.viewport-x + way * 1.4, min(0px, strip.width - strip.viewport-width), 0px);
+            root.busy();
+            return accept;
+        }
+        moved => { root.busy(); }
+    }
+    strip := Flickable {
+        x: 12 * u;
+        y: 12 * u;
+        width: parent.width - 24 * u;
+        height: 142 * u;
+        viewport-width: root.chapters.length * root.step - 12 * u;
+        animate viewport-x { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        for chapter[i] in root.chapters : ChapterCard {
+            x: i * root.step;
+            chapter: chapter;
+            stand-in: root.stand-in;
+            current: root.is-on(i);
+            init => {
+                if (self.current) { strip.viewport-x = clamp(-i * root.step + (strip.width - root.step) / 2, min(0px, strip.width - root.chapters.length * root.step + 12 * u), 0px); }
+            }
+            clicked => { root.chosen(chapter.seconds); }
+        }
+    }
+}
+
+// A long pause: the film steps back, and says what it is.
+export component PauseScreen inherits Rectangle {
+    in property <bool> on;
+    in property <image> logo;
+    in property <string> heading;
+    in property <string> line;
+    in property <string> facts;
+    in property <string> about;
+    private property <length> u: Tv.p;
+    private property <float> out: root.on ? 1 : 0;
+    animate out { duration: root.on ? 900ms : 260ms; easing: ease-in-out; }
+    visible: root.out > 0.004;
+    opacity: root.out;
+    background: @linear-gradient(90deg, #000000e0 0%, #000000a8 45%, #00000059 100%);
+    VerticalLayout {
+        x: 64 * u + (1 - root.out) * -18 * u;
+        width: min(560 * u, parent.width * 0.62);
+        height: parent.height;
+        padding-bottom: 72 * u;
+        alignment: end;
+        spacing: 9 * u;
+        Text { text: @tr("Paused"); color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
+        if (root.logo.width > 0) : HorizontalLayout {
+            alignment: start;
+            padding-top: 4 * u;
+            padding-bottom: 6 * u;
+            Image {
+                private property <float> wide: root.logo.width / max(1, root.logo.height);
+                width: min(340 * u, 104 * u * self.wide);
+                height: self.width / max(0.1, self.wide);
+                source: root.logo;
+                image-fit: contain;
+            }
+        }
+        if (root.logo.width == 0) : Text { text: root.heading; color: white; font-family: Tv.font; font-size: 38 * u; font-weight: 700; wrap: word-wrap; }
+        if (root.line != "") : Text { text: root.line; color: white; font-family: Tv.text-font; font-size: 16 * u; font-weight: 600; wrap: word-wrap; }
+        if (root.facts != "") : Text { text: root.facts; color: Tv.second; font-family: Tv.text-font; font-size: 13.5 * u; font-weight: 500; overflow: elide; }
+        if (root.about != "") : Text { text: root.about; color: #ffffffd9; font-family: Tv.text-font; font-size: 14.5 * u; wrap: word-wrap; overflow: elide; max-height: 112 * u; }
+    }
+}
+
+export component StillWatching inherits Rectangle {
+    in property <string> title;
+    callback stay;
+    callback leave;
+    private property <length> u: Tv.p;
+    private property <float> out: 0;
+    init => { root.out = 1; }
+    animate out { duration: 360ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    background: rgba(0, 0, 0, 0.45 * root.out);
+    TouchArea { }
+    Rectangle {
+        width: 380 * u;
+        height: words.preferred-height;
+        border-radius: 26 * u;
+        background: Tv.glass-panel;
+        drop-shadow-blur: 40 * u;
+        drop-shadow-offset-y: 14 * u;
+        drop-shadow-color: #00000080;
+        transform-scale: 0.92 + 0.08 * root.out;
+        words := VerticalLayout {
+            padding: 24 * u;
+            spacing: 8 * u;
+            Text { text: @tr("Are You Still Watching?"); color: white; font-family: Tv.font; font-size: 20 * u; font-weight: 700; horizontal-alignment: center; }
+            Text { text: root.title; color: Tv.second; font-family: Tv.text-font; font-size: 13.5 * u; horizontal-alignment: center; overflow: elide; }
+            HorizontalLayout {
+                padding-top: 12 * u;
+                spacing: 12 * u;
+                alignment: center;
+                TvPill { u: root.u; label: @tr("Keep Watching"); background: self.has-hover ? #ffffff : #ffffffe6; dark: true; clicked => { root.stay(); } }
+                TvPill { u: root.u; label: @tr("Stop"); clicked => { root.leave(); } }
+            }
+        }
+    }
+}

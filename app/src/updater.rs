@@ -1,126 +1,116 @@
+//! New versions. The app looks at its own releases on GitHub, fetches a newer one quietly, checks that it is
+//! what GitHub says it is, and puts it in when the app is closed, or at once when somebody presses the button.
+//! One switch in the settings turns all of that off; then nothing is asked for unless somebody asks.
+
 use std::{
-    path::PathBuf,
+    io::Write,
+    path::{Path, PathBuf},
     sync::{
-        Arc, RwLock,
+        Arc, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
-        mpsc,
     },
     time::Duration,
 };
 
-use anyhow::{Context, Result, bail};
-#[cfg(target_os = "windows")]
-use self_update::backends::github::Update;
-use self_update::{backends::github::ReleaseList, update::Release};
+use anyhow::{Context, Result, bail, ensure};
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use slint::{ComponentHandle, Weak};
-use tokio::task::JoinHandle;
+use tokio::{sync::Notify, task::JoinHandle};
 
 use crate::{MainWindow, tray};
 
-const REPOSITORY_OWNER: &str = "Skolebot";
-const REPOSITORY_NAME: &str = "stremio-mctv";
-#[cfg(target_os = "windows")]
-const WINDOWS_ASSET_IDENTIFIER: &str = "stremio-native";
-#[cfg(target_os = "windows")]
-const WINDOWS_INSTALLER_NAME: &str = "stremio-installer";
+const LATEST: &str = "https://api.github.com/repos/Skolebot/stremio-mctv/releases/latest";
+const PAGES: &str = "https://github.com/Skolebot/stremio-mctv/releases/";
+/// The installer's name in each release.
+const FILE: &str = "Stremio-TV-Windows.exe";
+/// No installer of ours is near this.
+const MOST: u64 = 600 * 1024 * 1024;
+const FIRST_LOOK: Duration = Duration::from_secs(20);
+const NEXT_LOOK: Duration = Duration::from_secs(6 * 60 * 60);
+
+/// A version as it is counted: 1.4.10 comes after 1.4.9.
+type Version = (u32, u32, u32);
+
+#[derive(Clone, Debug, Deserialize)]
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct Asset {
+    name: String,
+    size: u64,
+    browser_download_url: String,
+    /// "sha256:…", worked out by GitHub itself.
+    #[serde(default)]
+    digest: Option<String>,
+}
 
 #[derive(Clone)]
-struct AvailableUpdate {
-    release: Release,
-    can_install: bool,
+struct Update {
+    version: Version,
+    notes: String,
+    /// The link, how large the file is and its fingerprint. None: it can only be fetched by hand.
+    file: Option<(String, u64, String)>,
 }
 
-#[derive(Clone, Copy)]
-enum CheckKind {
-    Automatic,
-    Manual,
-}
-
-#[derive(Clone, Copy)]
+/// What the look is told. (`update-state` in the .slint files.)
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(i32)]
-enum SettingsUpdateState {
+enum Phase {
     Current,
     Checking,
     Available,
     UpToDate,
     Failed,
+    Fetching,
+    Ready,
 }
 
-#[derive(Clone, Copy)]
-#[repr(i32)]
-enum SettingsUpdateAction {
-    CheckNow,
-    Checking,
-    ViewUpdate,
-    CheckAgain,
-}
-
-#[derive(Clone, Copy)]
-#[repr(i32)]
-enum DialogStatus {
-    None,
-    Downloading,
-    OpenReleaseFailed,
-    InstallFailed,
+/// How the installer is to go on when it's done.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum After {
+    /// The app was closed: it stays closed.
+    Stay,
+    Open,
+    /// It was put away beside the clock, and goes back there.
+    OpenHidden,
 }
 
 struct Updater {
-    available: RwLock<Option<AvailableUpdate>>,
-    busy: Arc<AtomicBool>,
-    installer_request: InstallerRequest,
-}
-
-struct BusyGuard(Arc<AtomicBool>);
-
-pub(crate) struct InstallerRequest(mpsc::SyncSender<PathBuf>);
-
-pub(crate) struct InstallerLauncher(mpsc::Receiver<PathBuf>);
-
-impl Drop for BusyGuard {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
+    ui: Weak<MainWindow>,
+    tray: Option<tray::TrayView>,
+    update: Mutex<Option<Update>>,
+    /// The installer, checked and waiting.
+    ready: Mutex<Option<PathBuf>>,
+    wanted: Mutex<Option<After>>,
+    busy: AtomicBool,
+    /// Somebody pressed the button while it was still being fetched.
+    at_once: AtomicBool,
+    automatic: AtomicBool,
+    look_again: Notify,
 }
 
 pub struct UpdaterHandle {
-    scheduled_check: JoinHandle<()>,
+    looking: JoinHandle<()>,
 }
 
-#[derive(Clone)]
-struct UpdateViews {
-    ui: Weak<MainWindow>,
-    tray: Option<tray::TrayView>,
-}
-
-impl InstallerRequest {
-    fn queue(&self, installer: PathBuf) -> Result<()> {
-        self.0
-            .try_send(installer)
-            .context("failed to queue the staged installer for shutdown")
-    }
-}
-
-impl InstallerLauncher {
-    fn take_pending(self) -> Option<PathBuf> {
-        self.0.try_recv().ok()
-    }
-
-    pub(crate) fn launch_pending(self) -> Result<()> {
-        let Some(installer) = self.take_pending() else {
-            return Ok(());
-        };
-
-        tracing::info!(
-            path = %installer.display(),
-            "launching staged application installer after shutdown"
-        );
-        launch_installer(&installer)
-    }
-}
+/// Starts the installer once everything is closed.
+pub(crate) struct InstallerLauncher(Arc<Mutex<Option<Arc<Updater>>>>);
+pub(crate) struct InstallerRequest(Arc<Mutex<Option<Arc<Updater>>>>);
 
 impl UpdaterHandle {
     pub fn shutdown(&self) {
-        self.scheduled_check.abort();
+        self.looking.abort();
     }
 }
 
@@ -130,513 +120,550 @@ impl Drop for UpdaterHandle {
     }
 }
 
-pub(crate) fn installer_handoff() -> (InstallerRequest, InstallerLauncher) {
-    let (sender, receiver) = mpsc::sync_channel(1);
-    (InstallerRequest(sender), InstallerLauncher(receiver))
+fn lock<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(crate) fn setup(
-    ui: &MainWindow,
-    tray: Option<&tray::Tray>,
-    installer_request: InstallerRequest,
-) -> UpdaterHandle {
-    ui.set_settings_update_state(SettingsUpdateState::Current as i32);
-    ui.set_settings_update_version(env!("CARGO_PKG_VERSION").into());
-    ui.set_settings_update_action_kind(SettingsUpdateAction::CheckNow as i32);
-    ui.set_settings_update_action_enabled(true);
-    let tray_view = tray.map(tray::Tray::view);
-    if let Some(tray) = tray_view.as_ref() {
-        tray.set_update_state(SettingsUpdateState::Current as i32);
-        tray.set_update_version(env!("CARGO_PKG_VERSION").into());
-        tray.set_update_can_install(false);
-        tray.set_update_installing(false);
+pub(crate) fn installer_handoff() -> (InstallerRequest, InstallerLauncher) {
+    let shared = Arc::new(Mutex::new(None));
+    (InstallerRequest(shared.clone()), InstallerLauncher(shared))
+}
+
+impl InstallerLauncher {
+    pub(crate) fn launch_pending(self) -> Result<()> {
+        let Some(updater) = lock(&self.0).take() else { return Ok(()) };
+        let wanted = *lock(&updater.wanted);
+        let after = match wanted {
+            Some(after) => after,
+            None if updater.automatic.load(Ordering::Relaxed) => After::Stay,
+            None => return Ok(()),
+        };
+        let Some(installer) = lock(&updater.ready).take() else { return Ok(()) };
+        // (It lay on the disk for a while: the same check once more, right before it is started.)
+        let update = lock(&updater.update).clone();
+        let fingerprint = update.and_then(|update| update.file).map(|(_, _, fingerprint)| fingerprint);
+        ensure!(fingerprint.is_some() && fingerprint == fingerprint_of(&installer).ok(), "the installer on the disk isn't the one that was fetched");
+        if after == After::Stay && windows_is_ending() {
+            // It would be cut off halfway. Next time.
+            return Ok(());
+        }
+        if let Some(update) = lock(&updater.update).as_ref() {
+            let _ = std::fs::write(tried_file(), words(update.version));
+        }
+        tracing::info!(?after, "the new version is put in");
+        launch(&installer, after)
     }
+}
 
+pub(crate) fn setup(ui: &MainWindow, tray: Option<&tray::Tray>, request: InstallerRequest) -> UpdaterHandle {
+    let automatic = crate::config::load_config().auto_update;
+    ui.set_settings_auto_update(automatic);
     let updater = Arc::new(Updater {
-        available: RwLock::new(None),
-        busy: Arc::new(AtomicBool::new(false)),
-        installer_request,
-    });
-    let views = UpdateViews {
         ui: ui.as_weak(),
-        tray: tray_view,
-    };
+        tray: tray.map(tray::Tray::view),
+        update: Mutex::new(None),
+        ready: Mutex::new(None),
+        wanted: Mutex::new(None),
+        busy: AtomicBool::new(false),
+        at_once: AtomicBool::new(false),
+        automatic: AtomicBool::new(automatic),
+        look_again: Notify::new(),
+    });
+    *lock(&request.0) = Some(updater.clone());
+    updater.show(Phase::Current);
 
-    let action_updater = updater.clone();
-    let action_views = views.clone();
-    ui.on_settings_update_action(move || {
-        let updater = action_updater.clone();
-        let views = action_views.clone();
-        tokio::spawn(async move {
-            if let Some(update) = updater.available_update() {
-                project_available_update(views, update);
-            } else {
-                updater.check(views, CheckKind::Manual).await;
+    ui.on_settings_update_action({
+        let updater = updater.clone();
+        move || {
+            if lock(&updater.update).is_some() {
+                updater.open_window();
+                return;
             }
-        });
+            let updater = updater.clone();
+            tokio::spawn(async move { updater.look(true).await });
+        }
     });
-
-    let install_updater = updater.clone();
-    let install_views = views.clone();
-    ui.on_update_install(move || {
-        let updater = install_updater.clone();
-        let views = install_views.clone();
-        tokio::spawn(async move {
-            updater.install(views).await;
-        });
+    ui.on_update_install({
+        let updater = updater.clone();
+        move || {
+            let updater = updater.clone();
+            tokio::spawn(async move { updater.install().await });
+        }
     });
-
-    let dismiss_ui = ui.as_weak();
-    ui.on_update_dismiss(move || {
-        if let Some(ui) = dismiss_ui.upgrade() {
-            ui.set_update_dialog_open(false);
+    ui.on_update_dismiss({
+        let ui = ui.as_weak();
+        move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_update_dialog_open(false);
+            }
+        }
+    });
+    ui.on_settings_change_auto_update({
+        let updater = updater.clone();
+        move |on| {
+            updater.automatic.store(on, Ordering::Relaxed);
+            let mut config = crate::config::load_config();
+            config.auto_update = on;
+            crate::config::save_config(&config);
+            if let Some(ui) = updater.ui.upgrade() {
+                ui.set_settings_auto_update(on);
+            }
+            if on {
+                updater.look_again.notify_one();
+            }
         }
     });
 
-    let scheduled_updater = updater;
-    let scheduled_views = views;
-    let scheduled_check = tokio::spawn(async move {
-        // Avoid adding network work to first paint and stream-server startup.
-        tokio::time::sleep(Duration::from_secs(20)).await;
-        scheduled_updater
-            .check(scheduled_views, CheckKind::Automatic)
-            .await;
+    let looking = tokio::spawn(async move {
+        // (Not while the first pictures and the streaming server are on their way.)
+        tokio::time::sleep(FIRST_LOOK).await;
+        loop {
+            if updater.automatic.load(Ordering::Relaxed) {
+                updater.look(false).await;
+            }
+            tokio::select! {
+                () = tokio::time::sleep(NEXT_LOOK) => {}
+                () = updater.look_again.notified() => {}
+            }
+        }
     });
+    UpdaterHandle { looking }
+}
 
-    UpdaterHandle { scheduled_check }
+/// Put away beside the clock, with nothing playing and nothing being downloaded, for a good while: a new version
+/// can go in without anybody noticing. True: the app is about to close for it.
+pub(crate) fn while_away(ui: &MainWindow) -> bool {
+    let wanted = ui.get_settings_auto_update() && ui.get_settings_update_state() == Phase::Ready as i32;
+    if wanted {
+        ui.invoke_update_install_unseen();
+    }
+    wanted
 }
 
 impl Updater {
-    fn try_begin(&self) -> Option<BusyGuard> {
-        self.busy
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .ok()
-            .map(|_| BusyGuard(self.busy.clone()))
-    }
-
-    fn available_update(&self) -> Option<AvailableUpdate> {
-        self.available
-            .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-
-    fn set_available(&self, update: Option<AvailableUpdate>) {
-        *self
-            .available
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = update;
-    }
-
-    async fn check(&self, views: UpdateViews, kind: CheckKind) {
-        let Some(_busy) = self.try_begin() else {
+    async fn look(self: &Arc<Self>, asked: bool) {
+        if lock(&self.ready).is_some() || self.busy.swap(true, Ordering::AcqRel) {
             return;
-        };
-
-        project_settings(
-            views.clone(),
-            SettingsUpdateState::Checking,
-            "",
-            SettingsUpdateAction::Checking,
-            false,
-        );
-
-        let result = tokio::task::spawn_blocking(fetch_latest_stable)
-            .await
-            .context("update-check task failed")
-            .and_then(|result| result);
-
-        match result {
+        }
+        self.show(Phase::Checking);
+        match latest().await {
             Ok(Some(update)) => {
-                tracing::info!(
-                    version = %update.release.version,
-                    can_install = update.can_install,
-                    "GitHub application update is available"
-                );
-                self.set_available(Some(update.clone()));
-                project_settings(
-                    views.clone(),
-                    SettingsUpdateState::Available,
-                    display_version(&update.release.version),
-                    SettingsUpdateAction::ViewUpdate,
-                    true,
-                );
-                project_available_update(views, update);
+                tracing::info!(version = %words(update.version), "there is a new version");
+                // (One that went in before and still isn't there would go round and round: that's for the button.)
+                let tried = std::fs::read_to_string(tried_file()).is_ok_and(|tried| tried == words(update.version));
+                let fetch = update.file.is_some() && !tried && self.automatic.load(Ordering::Relaxed);
+                *lock(&self.update) = Some(update);
+                self.show(Phase::Available);
+                if asked {
+                    self.open_window();
+                }
+                if fetch {
+                    self.fetch().await;
+                }
             }
             Ok(None) => {
-                self.set_available(None);
-                project_settings(
-                    views,
-                    SettingsUpdateState::UpToDate,
-                    env!("CARGO_PKG_VERSION"),
-                    SettingsUpdateAction::CheckAgain,
-                    true,
-                );
+                *lock(&self.update) = None;
+                self.show(Phase::UpToDate);
             }
             Err(error) => {
-                tracing::warn!(%error, "GitHub application update check failed");
-                let state = match kind {
-                    CheckKind::Automatic => SettingsUpdateState::Current,
-                    CheckKind::Manual => SettingsUpdateState::Failed,
-                };
-                project_settings(
-                    views,
-                    state,
-                    env!("CARGO_PKG_VERSION"),
-                    SettingsUpdateAction::CheckAgain,
-                    true,
-                );
+                tracing::warn!(%error, "could not look for a new version");
+                self.show(if asked { Phase::Failed } else { Phase::Current });
+            }
+        }
+        self.busy.store(false, Ordering::Release);
+        if self.at_once.swap(false, Ordering::AcqRel) && lock(&self.ready).is_some() {
+            self.restart(After::Open);
+        }
+    }
+
+    async fn fetch(self: &Arc<Self>) {
+        let Some((version, (link, size, fingerprint))) =
+            lock(&self.update).clone().and_then(|update| Some((update.version, update.file?)))
+        else {
+            return;
+        };
+        self.show(Phase::Fetching);
+        let folder = crate::paths::get().updates().join(words(version));
+        match fetch(&link, size, &fingerprint, &folder, |part| self.show_part(part)).await {
+            Ok(installer) => {
+                tracing::info!("the new version is here, and is what GitHub says it is");
+                *lock(&self.ready) = Some(installer);
+                self.show(Phase::Ready);
+            }
+            Err(error) => {
+                tracing::warn!(%error, "the new version could not be fetched");
+                self.at_once.store(false, Ordering::Release);
+                self.show(Phase::Available);
+                self.say(3);
             }
         }
     }
 
-    async fn install(&self, views: UpdateViews) {
-        let Some(_busy) = self.try_begin() else {
+    /// The button: put it in now, and fetch it first if it isn't here yet.
+    async fn install(self: &Arc<Self>) {
+        if lock(&self.ready).is_some() {
+            self.restart(After::Open);
             return;
-        };
-        let Some(update) = self.available_update() else {
-            return;
-        };
-
-        if !update.can_install {
-            let version = update.release.version.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                open::that(release_page_url(&version))
-                    .context("failed to open the GitHub release page")
-            })
-            .await
-            .context("release-page task failed")
-            .and_then(|result| result);
-            if let Err(error) = result {
-                tracing::warn!(%error, "failed to open GitHub release page");
-                project_install_error(views, DialogStatus::OpenReleaseFailed);
-            } else {
-                close_update_dialog(views);
+        }
+        let Some(update) = lock(&self.update).clone() else { return };
+        if update.file.is_none() {
+            let page = format!("{PAGES}tag/v{}", words(update.version));
+            if open::that(page).is_err() {
+                self.say(2);
             }
             return;
         }
-
-        project_installing(views.clone(), &update.release.version);
-        let version = update.release.version.clone();
-        let result = tokio::task::spawn_blocking(move || stage_installer(&version))
-            .await
-            .context("updater task failed")
-            .and_then(|result| result)
-            .and_then(|installer| self.installer_request.queue(installer));
-
-        match result {
-            Ok(()) => {
-                tracing::info!(
-                    version = %update.release.version,
-                    "application installer staged; shutting down before launch"
-                );
-                let _ = slint::invoke_from_event_loop(|| {
-                    let _ = slint::quit_event_loop();
-                });
-            }
-            Err(error) => {
-                tracing::error!(%error, "application update failed");
-                project_install_error(views, DialogStatus::InstallFailed);
-            }
+        self.at_once.store(true, Ordering::Release);
+        self.say(1);
+        if self.busy.swap(true, Ordering::AcqRel) {
+            // It's on its way already, and goes in as soon as it's here.
+            return;
         }
+        self.fetch().await;
+        self.busy.store(false, Ordering::Release);
+        if self.at_once.swap(false, Ordering::AcqRel) && lock(&self.ready).is_some() {
+            self.restart(After::Open);
+        }
+    }
+
+    /// Closes the app; the installer starts when it's gone (`launch_pending`).
+    fn restart(&self, after: After) {
+        *lock(&self.wanted) = Some(after);
+        let _ = slint::invoke_from_event_loop(|| {
+            let _ = slint::quit_event_loop();
+        });
+    }
+
+    fn show(&self, phase: Phase) {
+        let version = lock(&self.update).as_ref().map_or_else(|| env!("CARGO_PKG_VERSION").to_owned(), |update| words(update.version));
+        let by_hand = lock(&self.update).as_ref().is_some_and(|update| update.file.is_none());
+        let tray = self.tray.clone();
+        let ui = self.ui.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.set_settings_update_state(phase as i32);
+                ui.set_settings_update_version(version.as_str().into());
+                ui.set_update_part(0.0);
+                ui.set_update_dialog_can_install(!by_hand);
+                if phase == Phase::Ready {
+                    ui.set_update_installing(false);
+                    ui.set_update_dialog_status_state(0);
+                }
+            }
+            if let Some(tray) = tray {
+                // (The menu beside the clock knows five of them.)
+                let there = matches!(phase, Phase::Available | Phase::Fetching | Phase::Ready);
+                tray.set_update_state(if there { Phase::Available as i32 } else { phase as i32 });
+                tray.set_update_version(version.as_str().into());
+                tray.set_update_can_install(there && !by_hand);
+                tray.set_update_installing(phase == Phase::Fetching);
+            }
+        });
+    }
+
+    fn show_part(&self, part: f32) {
+        let _ = self.ui.upgrade_in_event_loop(move |ui| ui.set_update_part(part));
+    }
+
+    /// A line in the window with what's new: 1 it's being fetched, 2 the page didn't open, 3 it couldn't be fetched.
+    fn say(&self, line: i32) {
+        let _ = self.ui.upgrade_in_event_loop(move |ui| {
+            ui.set_update_installing(line == 1);
+            ui.set_update_dialog_status_state(line);
+        });
+    }
+
+    fn open_window(&self) {
+        let Some(update) = lock(&self.update).clone() else { return };
+        let _ = self.ui.upgrade_in_event_loop(move |ui| {
+            ui.set_update_dialog_version(words(update.version).into());
+            ui.set_update_dialog_notes(
+                slint::StyledText::from_markdown(&update.notes).unwrap_or_else(|_| slint::StyledText::from_plain_text(&update.notes)),
+            );
+            ui.set_update_dialog_status_state(0);
+            ui.set_update_installing(false);
+            ui.set_update_dialog_open(true);
+        });
     }
 }
 
-fn fetch_latest_stable() -> Result<Option<AvailableUpdate>> {
-    let releases = ReleaseList::configure()
-        .repo_owner(REPOSITORY_OWNER)
-        .repo_name(REPOSITORY_NAME)
+/// The app is hidden: puts the new version in and goes back to where it was.
+pub(crate) fn setup_unseen(ui: &MainWindow, request: &InstallerRequest) {
+    let shared = request.0.clone();
+    ui.on_update_install_unseen(move || {
+        if let Some(updater) = lock(&shared).as_ref() {
+            updater.restart(After::OpenHidden);
+        }
+    });
+}
+
+fn client() -> Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(concat!("Stremio-TV/", env!("CARGO_PKG_VERSION")))
+        .https_only(true)
+        .connect_timeout(Duration::from_secs(20))
+        .read_timeout(Duration::from_secs(60))
         .build()
-        .context("invalid GitHub release configuration")?
-        .fetch()
-        .context("failed to fetch GitHub releases")?;
-
-    let release = latest_stable_release(releases, env!("CARGO_PKG_VERSION"));
-
-    Ok(release.map(|release| AvailableUpdate {
-        can_install: has_native_installer(&release),
-        release,
-    }))
+        .context("no way to GitHub")
 }
 
-fn latest_stable_release(
-    releases: impl IntoIterator<Item = Release>,
-    current_version: &str,
-) -> Option<Release> {
-    releases
-        .into_iter()
-        .filter(|release| {
-            is_stable(&release.version)
-                && self_update::version::bump_is_greater(current_version, &release.version)
-                    .unwrap_or(false)
-        })
-        .reduce(|latest, candidate| {
-            if self_update::version::bump_is_greater(&latest.version, &candidate.version)
-                .unwrap_or(false)
-            {
-                candidate
-            } else {
-                latest
+/// This version. (For trying updates out: an older one can be pretended. It can't lead anywhere else than to our
+/// own newest release.)
+fn this_version() -> Version {
+    std::env::var("STREMIO_TV_PRETEND_VERSION").ok().and_then(|text| version(&text)).or_else(|| version(env!("CARGO_PKG_VERSION"))).unwrap_or_default()
+}
+
+async fn latest() -> Result<Option<Update>> {
+    let text = client()?
+        .get(LATEST)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .context("GitHub can't be reached")?
+        .error_for_status()
+        .context("GitHub didn't answer")?
+        .text()
+        .await?;
+    let release: Release = serde_json::from_str(&text).context("GitHub said something else")?;
+    Ok(newer(&release, this_version(), can_install()))
+}
+
+fn newer(release: &Release, than: Version, can_install: bool) -> Option<Update> {
+    let version = version(&release.tag_name)?;
+    if release.draft || release.prerelease || version <= than {
+        return None;
+    }
+    let file = release.assets.iter().find(|asset| asset.name == FILE).and_then(|asset| {
+        let fingerprint = asset.digest.as_deref()?.strip_prefix("sha256:")?.to_ascii_lowercase();
+        let fits = fingerprint.len() == 64 && fingerprint.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let ours = asset.browser_download_url.strip_prefix(PAGES).is_some_and(|rest| rest.starts_with("download/"));
+        (can_install && fits && ours && asset.size <= MOST).then(|| (asset.browser_download_url.clone(), asset.size, fingerprint))
+    });
+    Some(Update { version, notes: tidy(release.body.as_deref().unwrap_or_default()), file })
+}
+
+fn version(text: &str) -> Option<Version> {
+    let mut parts = text.trim().trim_start_matches(['v', 'V']).split('.').map(|part| part.parse::<u32>().ok());
+    let version = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(version)
+}
+
+fn words((a, b, c): Version) -> String {
+    format!("{a}.{b}.{c}")
+}
+
+/// What's new, without what is only for people who read it on GitHub.
+fn tidy(notes: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let whole = !notes.lines().any(|line| line.starts_with("### New"));
+    let mut inside = whole;
+    for line in notes.lines() {
+        if let Some(title) = line.trim_start_matches('#').strip_prefix(' ').filter(|_| line.starts_with('#')) {
+            inside = whole || title.starts_with("New") || title.starts_with("Fixed");
+            // (The window's own title says that much. The empty line is one of a hard space: others are left out.)
+            if inside && !title.starts_with("New") {
+                lines.push(format!("\u{a0}\n\n**{title}**"));
             }
-        })
+        } else if inside {
+            lines.push(line.to_owned());
+        }
+    }
+    let text = lines.join("\n");
+    let text = text.trim();
+    if text.is_empty() { "Fixes and improvements.".to_owned() } else { text.chars().take(6_000).collect() }
 }
 
-fn is_stable(version: &str) -> bool {
-    !version.trim().trim_start_matches(['v', 'V']).contains('-')
+/// Only where our installer has put it: a copy from an unpacked folder is left as it is.
+fn can_install() -> bool {
+    cfg!(windows)
+        && std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("unins000.exe").is_file())).unwrap_or(false)
 }
 
-#[cfg(target_os = "windows")]
-fn has_native_installer(release: &Release) -> bool {
-    release
-        .asset_for(self_update::get_target(), Some(WINDOWS_ASSET_IDENTIFIER))
-        .is_some()
+fn fingerprint_of(file: &Path) -> Result<String> {
+    let mut hash = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(file)?, &mut hash)?;
+    Ok(hex(&hash.finalize()))
 }
 
-#[cfg(not(target_os = "windows"))]
-fn has_native_installer(_release: &Release) -> bool {
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+async fn fetch(link: &str, size: u64, fingerprint: &str, folder: &Path, part: impl Fn(f32)) -> Result<PathBuf> {
+    let place = folder.join(FILE);
+    // What older versions left behind isn't needed any more.
+    if let Some(all) = folder.parent()
+        && let Ok(others) = std::fs::read_dir(all)
+    {
+        for other in others.flatten().filter(|other| other.path() != folder) {
+            let _ = std::fs::remove_dir_all(other.path());
+        }
+    }
+    std::fs::create_dir_all(folder).context("no place for it")?;
+    if place.is_file() {
+        let there = place.clone();
+        if tokio::task::spawn_blocking(move || fingerprint_of(&there)).await?.is_ok_and(|there| there == fingerprint) {
+            return Ok(place);
+        }
+    }
+    let half = folder.join("fetching");
+    let mut out = std::fs::File::create(&half).context("no place for it")?;
+    let mut answer = client()?.get(link).send().await?.error_for_status()?;
+    let (mut hash, mut done, mut told) = (Sha256::new(), 0_u64, 0_u64);
+    while let Some(bytes) = answer.chunk().await? {
+        done += bytes.len() as u64;
+        ensure!(done <= size, "it's larger than it should be");
+        hash.update(&bytes);
+        out.write_all(&bytes)?;
+        if done * 100 / size.max(1) > told {
+            told = done * 100 / size.max(1);
+            part(told as f32 / 100.0);
+        }
+    }
+    out.sync_all()?;
+    drop(out);
+    if done != size || hex(&hash.finalize()) != fingerprint {
+        let _ = std::fs::remove_file(&half);
+        bail!("it isn't what GitHub says it is");
+    }
+    let _ = std::fs::remove_file(&place);
+    std::fs::rename(&half, &place)?;
+    Ok(place)
+}
+
+/// Which version was put in last.
+fn tried_file() -> PathBuf {
+    crate::paths::get().updates().join("tried")
+}
+
+fn windows_is_ending() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+        // SAFETY: only asks.
+        unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+    }
+    #[cfg(not(windows))]
     false
 }
 
-#[cfg(target_os = "windows")]
-fn stage_installer(version: &str) -> Result<PathBuf> {
-    let update_dir = crate::paths::get().updates().join(display_version(version));
-    std::fs::create_dir_all(&update_dir)
-        .with_context(|| format!("failed to create {}", update_dir.display()))?;
-    let installer = update_dir.join("stremio-installer.exe");
-    if installer.exists() {
-        std::fs::remove_file(&installer)
-            .with_context(|| format!("failed to remove stale {}", installer.display()))?;
-    }
-    let release_tag = canonical_release_tag(version);
-
-    let status = Update::configure()
-        .repo_owner(REPOSITORY_OWNER)
-        .repo_name(REPOSITORY_NAME)
-        .target(self_update::get_target())
-        .identifier(WINDOWS_ASSET_IDENTIFIER)
-        .target_version_tag(&release_tag)
-        .current_version(env!("CARGO_PKG_VERSION"))
-        .bin_name(WINDOWS_INSTALLER_NAME)
-        .bin_path_in_archive("stremio-installer.exe")
-        .bin_install_path(&installer)
-        .show_download_progress(false)
-        .show_output(false)
-        .no_confirm(true)
-        .build()
-        .context("invalid GitHub updater configuration")?
-        .update()
-        .context("self_update failed to stage the installer")?;
-
-    if !status.updated() && !installer.is_file() {
-        bail!("self_update did not stage the installer");
-    }
-
-    Ok(installer)
+/// The installer looks for this file when it's done: somebody opened the app while it was at work.
+fn reopen_file() -> PathBuf {
+    crate::paths::get().updates().join("reopen")
 }
 
-#[cfg(target_os = "windows")]
-fn launch_installer(installer: &std::path::Path) -> Result<()> {
-    std::process::Command::new(installer)
-        .args([
-            "/SP-",
-            "/SILENT",
-            "/SUPPRESSMSGBOXES",
-            "/CLOSEAPPLICATIONS",
-            "/RESTARTAPPLICATIONS",
-            "/LOG",
-        ])
-        .spawn()
-        .with_context(|| format!("failed to launch {}", installer.display()))?;
+#[cfg(windows)]
+fn launch(installer: &Path, after: After) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    let _ = std::fs::remove_file(reopen_file());
+    let mut command = std::process::Command::new(installer);
+    command.args([if after == After::Open { "/SILENT" } else { "/VERYSILENT" }, "/SP-", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"]);
+    match after {
+        After::Open => {}
+        // (In quotes of its own: Windows' own rules for them aren't the installer's.)
+        After::Stay => {
+            command.raw_arg(format!("/reopenfile=\"{}\"", reopen_file().display()));
+        }
+        After::OpenHidden => {
+            command.arg("/startargs=--start-hidden");
+        }
+    }
+    command.spawn().context("the installer didn't start")?;
     Ok(())
 }
 
-#[cfg(not(target_os = "windows"))]
-fn stage_installer(_version: &str) -> Result<PathBuf> {
-    bail!("automatic installation is not available on this platform")
+#[cfg(not(windows))]
+fn launch(_installer: &Path, _after: After) -> Result<()> {
+    bail!("only on Windows")
 }
 
-#[cfg(not(target_os = "windows"))]
-fn launch_installer(_installer: &std::path::Path) -> Result<()> {
-    bail!("automatic installation is not available on this platform")
-}
-
-fn display_version(version: &str) -> &str {
-    version.trim().trim_start_matches(['v', 'V'])
-}
-
-fn canonical_release_tag(version: &str) -> String {
-    format!("v{}", display_version(version))
-}
-
-fn release_page_url(version: &str) -> String {
-    let tag = canonical_release_tag(version);
-    format!(
-        "https://github.com/{REPOSITORY_OWNER}/{REPOSITORY_NAME}/releases/tag/{}",
-        percent_encoding::utf8_percent_encode(&tag, percent_encoding::NON_ALPHANUMERIC)
-    )
-}
-
-fn release_notes_text(release: &Release) -> String {
-    let notes = release
-        .body
-        .as_deref()
-        .map(str::trim)
-        .filter(|notes| !notes.is_empty())
-        .unwrap_or("This update includes fixes and improvements.");
-
-    let mut chars = notes.chars();
-    let shortened = chars.by_ref().take(6_000).collect::<String>();
-    if chars.next().is_some() {
-        format!("{shortened}\n\n…")
-    } else {
-        shortened
+/// The app was opened while a new version is still being put in: it comes by itself when that's done.
+/// True: this start is to end here.
+pub(crate) fn being_replaced() -> bool {
+    // (The installer itself starts the app while it is still there.)
+    if std::env::args().any(|argument| argument == "--after-setup") {
+        return false;
     }
-}
-
-fn release_notes(release: &Release) -> slint::StyledText {
-    let notes = release_notes_text(release);
-
-    slint::StyledText::from_markdown(&notes)
-        .unwrap_or_else(|_| slint::StyledText::from_plain_text(&notes))
-}
-
-fn project_settings(
-    views: UpdateViews,
-    state: SettingsUpdateState,
-    version: &str,
-    action: SettingsUpdateAction,
-    enabled: bool,
-) {
-    let version = version.to_owned();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = views.ui.upgrade() {
-            ui.set_settings_update_state(state as i32);
-            ui.set_settings_update_version(version.as_str().into());
-            ui.set_settings_update_action_kind(action as i32);
-            ui.set_settings_update_action_enabled(enabled);
-        }
-        if let Some(tray) = views.tray.as_ref() {
-            tray.set_update_state(state as i32);
-            tray.set_update_version(version.as_str().into());
-            if !matches!(state, SettingsUpdateState::Available) {
-                tray.set_update_can_install(false);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
+        };
+        let name: Vec<u16> = "StremioTVSetup\0".encode_utf16().collect();
+        // SAFETY: a name that ends in 0; what comes back is closed again.
+        let there = unsafe {
+            let handle = OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, 0, name.as_ptr());
+            if !handle.is_null() {
+                CloseHandle(handle);
+            }
+            !handle.is_null()
+        };
+        if there {
+            if crate::paths::initialize().is_ok() {
+                let _ = std::fs::write(reopen_file(), b"");
             }
         }
-    });
-}
-
-fn project_available_update(views: UpdateViews, update: AvailableUpdate) {
-    let version = display_version(&update.release.version).to_owned();
-    let notes = release_notes(&update.release);
-    let can_install = update.can_install;
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = views.ui.upgrade() {
-            ui.set_update_dialog_version(version.into());
-            ui.set_update_dialog_notes(notes);
-            ui.set_update_dialog_can_install(can_install);
-            ui.set_update_dialog_status_state(DialogStatus::None as i32);
-            ui.set_update_installing(false);
-            ui.set_update_dialog_open(true);
-        }
-        if let Some(tray) = views.tray.as_ref() {
-            tray.set_update_can_install(can_install);
-            tray.set_update_installing(false);
-        }
-    });
-}
-
-fn project_installing(views: UpdateViews, version: &str) {
-    let version = display_version(version).to_owned();
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = views.ui.upgrade() {
-            ui.set_update_dialog_version(version.into());
-            ui.set_update_installing(true);
-            ui.set_update_dialog_status_state(DialogStatus::Downloading as i32);
-        }
-        if let Some(tray) = views.tray.as_ref() {
-            tray.set_update_installing(true);
-        }
-    });
-}
-
-fn project_install_error(views: UpdateViews, status: DialogStatus) {
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = views.ui.upgrade() {
-            ui.set_update_installing(false);
-            ui.set_update_dialog_status_state(status as i32);
-        }
-        if let Some(tray) = views.tray.as_ref() {
-            tray.set_update_installing(false);
-        }
-    });
-}
-
-fn close_update_dialog(views: UpdateViews) {
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(ui) = views.ui.upgrade() {
-            ui.set_update_dialog_open(false);
-        }
-        if let Some(tray) = views.tray.as_ref() {
-            tray.set_update_installing(false);
-        }
-    });
+        there
+    }
+    #[cfg(not(windows))]
+    false
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn stable_release_filter_rejects_prereleases() {
-        assert!(is_stable("v1.2.3"));
-        assert!(!is_stable("v1.2.3-beta.1"));
+    fn release(tag: &str) -> Release {
+        serde_json::from_value(serde_json::json!({
+            "tag_name": tag, "body": "**Download it.**\n\n### New in 2\n\n- **One** thing\n\n### Good to know\n\n- Else",
+            "assets": [
+                {"name": "SHA256SUMS.txt", "size": 5, "browser_download_url": "https://github.com/x", "digest": null},
+                {"name": FILE, "size": 10, "browser_download_url": format!("{PAGES}download/{tag}/{FILE}"), "digest": format!("sha256:{}", "A1".repeat(32))},
+            ],
+        }))
+        .unwrap()
     }
 
     #[test]
-    fn latest_stable_release_is_selected_independently_of_api_order() {
-        let releases = ["1.1.0", "1.3.0-beta.1", "1.2.0"]
-            .into_iter()
-            .map(|version| Release {
-                version: version.to_owned(),
-                ..Release::default()
-            });
-
-        let release = latest_stable_release(releases, "1.0.0").expect("new release");
-        assert_eq!(release.version, "1.2.0");
+    fn versions_are_counted_not_read() {
+        assert!(version("v1.4.10") > version("1.4.9"));
+        assert!(version("2.0.0") > version("1.99.99"));
+        for wrong in ["1.4", "1.4.0-beta.1", "1.4.0.1", "", "x"] {
+            assert_eq!(version(wrong), None, "{wrong}");
+        }
     }
 
     #[test]
-    fn release_urls_and_api_lookups_use_the_versioned_tag() {
-        assert_eq!(canonical_release_tag("1.2.3"), "v1.2.3");
-        assert_eq!(canonical_release_tag("v1.2.3"), "v1.2.3");
-        assert!(release_page_url("1.2.3").ends_with("/v1%2E2%2E3"));
+    fn only_a_newer_one_counts() {
+        assert!(newer(&release("v1.4.0"), (1, 4, 0), true).is_none());
+        assert!(newer(&release("v1.3.9"), (1, 4, 0), true).is_none());
+        let update = newer(&release("v1.4.1"), (1, 4, 0), true).unwrap();
+        assert_eq!(update.file.unwrap().2, "a1".repeat(32));
+        let mut early = release("v1.5.0");
+        early.prerelease = true;
+        assert!(newer(&early, (1, 4, 0), true).is_none());
     }
 
     #[test]
-    fn updater_targets_the_published_repository() {
-        assert_eq!(REPOSITORY_OWNER, "Skolebot");
-        assert_eq!(REPOSITORY_NAME, "stremio-mctv");
-    }
-
-    #[test]
-    fn release_notes_are_bounded() {
-        let release = Release {
-            body: Some("x".repeat(7_000)),
-            ..Release::default()
+    fn only_our_own_file_with_a_fingerprint_is_put_in() {
+        let none = |change: fn(&mut Asset), can: bool| {
+            let mut release = release("v9.0.0");
+            change(&mut release.assets[1]);
+            newer(&release, (1, 0, 0), can).unwrap().file.is_none()
         };
-        assert!(release_notes_text(&release).chars().count() < 6_010);
+        assert!(!none(|_| {}, true));
+        assert!(none(|_| {}, false));
+        assert!(none(|asset| asset.digest = None, true));
+        assert!(none(|asset| asset.digest = Some("sha256:12".into()), true));
+        assert!(none(|asset| asset.browser_download_url = "https://github.com/other/one/releases/download/v9/x.exe".into(), true));
+        assert!(none(|asset| asset.size = MOST + 1, true));
     }
 
     #[test]
-    fn installer_handoff_preserves_the_staged_path() {
-        let (request, launcher) = installer_handoff();
-        request
-            .queue(PathBuf::from("stremio-installer.exe"))
-            .unwrap();
-
-        assert_eq!(
-            launcher.take_pending(),
-            Some(PathBuf::from("stremio-installer.exe"))
-        );
+    fn the_notes_say_what_is_new() {
+        assert_eq!(tidy(release("v1.0.0").body.as_deref().unwrap()), "- **One** thing");
+        assert_eq!(tidy("Just this."), "Just this.");
+        assert_eq!(tidy(""), "Fixes and improvements.");
     }
 }

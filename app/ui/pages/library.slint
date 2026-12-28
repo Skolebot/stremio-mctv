@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Motion, Page, Lift } from "../components/motion.slint";
+import { Motion, Page, Lift, Extras } from "../components/motion.slint";
 import { Tv, TvSegments, TvHeading, EdgeFade, RoundButton, TvPill } from "../components/cinema.slint";
 import { MenuPanel, MenuRow, MenuLine } from "../components/menu.slint";
 import { Menus } from "../components/menu_state.slint";
@@ -109,7 +109,7 @@ export component LibraryPage inherits Page {
             HorizontalLayout {
                 padding-left: 2.5 * root.unit;
                 // (Room for the window's buttons.)
-                padding-right: 104 * u;
+                padding-right: Tv.free-right * u;
                 padding-top: 14 * u;
                 padding-bottom: 28 * u;
                 spacing: 14 * u;
@@ -134,6 +134,16 @@ export component LibraryPage inherits Page {
                     icon: @image-url("../assets/images/icons/tv/ellipsis.svg");
                     accessible-name: @tr("Folders");
                     clicked => { root.folders-open = !root.folders-open; }
+                } }
+                if (!root.local-mode && root.visible-rows.length > 0) : VerticalLayout { alignment: center; RoundButton {
+                    width: 30 * u;
+                    height: 30 * u;
+                    u: u;
+                    icon-size: 15 * u;
+                    background: self.has-hover ? #ffffff2e : #ffffff17;
+                    icon: @image-url("../assets/images/icons/tv/shuffle.svg");
+                    accessible-name: @tr("Surprise Me");
+                    clicked => { Extras.surprise(root.active-type); }
                 } }
                 if (!root.local-mode) : VerticalLayout { alignment: center; SelectField {
                     unit: root.unit;

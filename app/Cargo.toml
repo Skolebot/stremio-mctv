@@ -1,6 +1,6 @@
 [package]
 name = "stremio-native"
-version = "1.2.17"
+version = "1.5.2"
 authors = ["perpetus <perpetus.github@gmail.com>"]
 edition = "2024"
 license = "GPL-3.0-only"
@@ -55,7 +55,7 @@ arboard = { version = "3.6.1", default-features = false }
 hex = "0.4.3"
 open = "5.4.1"
 percent-encoding.workspace = true
-self_update.workspace = true
+sha2 = "0.10"
 zip.workspace = true
 sys-locale.workspace = true
 uuid = { version = "1.24.0", features = ["v4"] }
@@ -73,6 +73,8 @@ hotpath = { version = "0.23.2", default-features = false }
 libloading = "0.8.9"
 
 [target.'cfg(windows)'.dependencies]
+# Xbox, PlayStation and other controllers, as Windows sees them.
+gilrs = "0.11.2"
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Shell", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Threading"] }
 # Ergonomic COM for the taskbar thumbnail toolbar (ITaskbarList3) and the
 # notification-area tray host, plus D3D11 for the background GPU-driver pre-warm.

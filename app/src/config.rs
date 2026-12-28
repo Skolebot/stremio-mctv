@@ -32,6 +32,26 @@ pub struct AppConfig {
     pub active_shader_preset: u8,
     /// Light beside the film where the screen is black: 0 off, 1 soft, 2 bright.
     pub ambient_light: u8,
+    /// Voices louder than the rest of the sound.
+    pub louder_voices: bool,
+    /// Loud and quiet scenes closer together.
+    pub night_sound: bool,
+    /// Asks after a few episodes whether anybody is still watching.
+    pub ask_still_watching: bool,
+    /// Trailers play by themselves behind a title's page and the banner.
+    pub trailers_behind: bool,
+    /// A mark on filler episodes of anime.
+    pub mark_fillers: bool,
+    /// Actors and directors in the search, from Wikipedia.
+    pub find_people: bool,
+    /// How loud films are; one is their own loudness.
+    pub volume: f32,
+    /// When a source is slow, the next one is opened beside it.
+    pub race_sources: bool,
+    /// New versions are looked for, fetched and put in without asking.
+    pub auto_update: bool,
+    /// The window's buttons are at the top left.
+    pub buttons_left: bool,
     #[serde(alias = "thumbfast_enabled")]
     pub thumbnail_previews_enabled: bool,
     pub hover_trailer_previews_enabled: bool,
@@ -167,6 +187,16 @@ impl Default for AppConfig {
             shaders_enabled: true,
             active_shader_preset: 0,
             ambient_light: 1,
+            louder_voices: false,
+            night_sound: false,
+            ask_still_watching: true,
+            trailers_behind: true,
+            mark_fillers: true,
+            find_people: true,
+            volume: 1.0,
+            race_sources: true,
+            auto_update: true,
+            buttons_left: false,
             thumbnail_previews_enabled: true,
             hover_trailer_previews_enabled: true,
             hover_trailer_preview_delay_ms: DEFAULT_HOVER_PREVIEW_DELAY_MS,
@@ -297,6 +327,16 @@ pub fn with_config<R>(read: impl FnOnce(&AppConfig) -> R) -> R {
         return read(&config);
     }
     read(&AppConfig::default())
+}
+
+/// Changes one thing, without undoing what somebody else changes just now.
+pub fn change_config(change: impl FnOnce(&mut AppConfig)) {
+    let changed = {
+        let Some(Ok(mut guard)) = APP_CONFIG.get().map(|lock| lock.write()) else { return };
+        change(&mut guard);
+        guard.clone()
+    };
+    save_config(&changed);
 }
 
 pub fn save_config(config: &AppConfig) {

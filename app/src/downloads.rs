@@ -186,6 +186,29 @@ pub struct DownloadManager {
     bandwidth_gate: Arc<Mutex<std::time::Instant>>,
 }
 
+/// How many are on their way or wait for their turn.
+static GOING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+pub(crate) fn going_on() -> bool {
+    GOING.load(Ordering::Relaxed) > 0
+}
+
+/// Counts for as long as it lives, however the task ends.
+struct Going;
+
+impl Going {
+    fn new() -> Self {
+        GOING.fetch_add(1, Ordering::Relaxed);
+        Self
+    }
+}
+
+impl Drop for Going {
+    fn drop(&mut self) {
+        GOING.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 pub async fn list_jobs(profile_id: &str) -> Result<Vec<DownloadJob>, DownloadError> {
     let conn = crate::db::get_conn()
         .await
@@ -194,7 +217,7 @@ pub async fn list_jobs(profile_id: &str) -> Result<Vec<DownloadJob>, DownloadErr
         .query(
             "SELECT id, profile_id, title, filename, destination, state, source_kind,
                     credential_ref, bytes_downloaded, bytes_total, error_code, created_at, updated_at
-             FROM download_jobs WHERE profile_id = ? ORDER BY created_at DESC",
+             FROM download_jobs WHERE profile_id = ? ORDER BY created_at DESC, rowid DESC",
             [profile_id],
         )
         .await
@@ -367,6 +390,12 @@ pub fn setup_ui_callbacks(
                     title,
                     DownloadSourceKind::DirectHttp,
                     None,
+                    weak.upgrade()
+                        .map(|ui| match ui.get_player_active_video_id() {
+                            id if id.is_empty() => ui.get_detail_id().to_string(),
+                            id => id.to_string(),
+                        })
+                        .filter(|id| !id.is_empty()),
                 );
             }
         });
@@ -390,6 +419,7 @@ pub fn setup_ui_callbacks(
                     title,
                     DownloadSourceKind::DirectHttp,
                     Some("srt"),
+                    None,
                 );
             }
         });
@@ -403,6 +433,7 @@ fn enqueue_player_source(
     title: String,
     kind: DownloadSourceKind,
     forced_extension: Option<&'static str>,
+    video: Option<String>,
 ) {
     tokio::spawn(async move {
         let result = async {
@@ -421,7 +452,7 @@ fn enqueue_player_source(
                     })
                 })
                 .unwrap_or_else(|| "mp4".to_owned());
-            manager
+            let job = manager
                 .enqueue(
                     profile_id.as_str(),
                     &title,
@@ -434,6 +465,9 @@ fn enqueue_player_source(
                     },
                 )
                 .await?;
+            if let Some(video) = video {
+                crate::season_downloads::remember(job.id, video).await;
+            }
             Ok::<(), DownloadError>(())
         }
         .await;
@@ -462,8 +496,17 @@ pub async fn project_active_profile(ui_weak: slint::Weak<crate::MainWindow>) {
         list_jobs(profile_id.as_str()).await
     }
     .await;
+    if let Ok(jobs) = &result {
+        let videos = crate::season_downloads::videos().await;
+        crate::offline::set_files(
+            jobs.iter()
+                .filter(|job| job.state == DownloadState::Completed && job.destination.is_file())
+                .filter_map(|job| Some((videos.get(&job.id)?.clone(), job.destination.clone())))
+                .collect(),
+        );
+    }
     let (items, error) = match result {
-        Ok(jobs) => (jobs.into_iter().map(shown).collect::<Vec<_>>(), None),
+        Ok(jobs) => (in_order(jobs).into_iter().map(shown).collect::<Vec<_>>(), None),
         Err(error) => (Vec::new(), Some(error.to_string())),
     };
     let _ = ui_weak.upgrade_in_event_loop(move |ui| {
@@ -483,7 +526,32 @@ pub async fn project_active_profile(ui_weak: slint::Weak<crate::MainWindow>) {
         }
         ui.set_downloads_error(error.unwrap_or_default().into());
         ui.set_downloads_loading(false);
+        crate::season_downloads::show(&ui);
+        crate::offline::show(&ui);
     });
+}
+
+/// "Name S1E3 - Episode": the season it's of, and which one.
+fn episode_of(title: &str) -> Option<(&str, u32)> {
+    let end = title.find(" - ").unwrap_or(title.len());
+    let (season, number) = title[..end].rsplit_once('E')?;
+    let digits = season.rsplit_once(" S")?.1;
+    (!digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit())).then_some((season, number.parse().ok()?))
+}
+
+/// The newest first, but a season's episodes one after the other.
+fn in_order(mut jobs: Vec<DownloadJob>) -> Vec<DownloadJob> {
+    jobs.chunk_by_mut(|one, next| matches!((episode_of(&one.title), episode_of(&next.title)), (Some((a, _)), Some((b, _))) if a == b))
+        .for_each(|season| season.sort_by_key(|job| episode_of(&job.title).map(|(_, number)| number)));
+    jobs
+}
+
+#[test]
+fn episodes_are_known_by_their_title() {
+    assert_eq!(episode_of("Harbor House S1E12 - Fog"), Some(("Harbor House S1", 12)));
+    assert_eq!(episode_of("Eleven S2E3"), Some(("Eleven S2", 3)));
+    assert_eq!(episode_of("The END - S1E2"), None);
+    assert_eq!(episode_of("Dune: Part Two"), None);
 }
 
 /// A download as its row shows it.
@@ -771,7 +839,9 @@ impl DownloadManager {
         let task_cancellation = cancellation.clone();
         let manager = self.clone();
         let job_id = job.id.clone();
+        let going = Going::new();
         let task = tokio::spawn(async move {
+            let _going = going;
             let result = manager.run_job(&job, task_cancellation.clone()).await;
             if task_cancellation.is_cancelled() {
                 return;

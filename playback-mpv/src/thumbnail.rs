@@ -5,14 +5,18 @@ use std::{
     ffi::{CStr, c_void},
     fmt, slice,
     sync::{
-        Arc, Condvar, Mutex, MutexGuard,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicU64, Ordering},
     },
     thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 
+use std::ffi::{c_char, c_int};
+
+use crate::keyframes::Keyframes;
 use crate::ffi::{
+    MpvStream,
     EVENT_END_FILE, EVENT_FILE_LOADED, EVENT_NONE, EVENT_PLAYBACK_RESTART, EVENT_SHUTDOWN,
     FORMAT_BYTE_ARRAY, FORMAT_INT64, FORMAT_NODE_MAP, FORMAT_STRING, MpvApi, MpvClient, MpvError,
     MpvEventEndFile, MpvNode, MpvNodeList,
@@ -21,6 +25,26 @@ use crate::own_headers::direct;
 
 const CACHE_BUCKET_SECONDS: f64 = 0.1;
 const FAST_SEEK_MINIMUM_DURATION: f64 = 30.0;
+
+/// How many pictures are fetched at once, so that a slow server keeps up with the pointer.
+const FETCHES: usize = 3;
+/// Pictures made before anybody asks, spread over the film.
+const AHEAD: usize = 16;
+/// How far off a picture may be that stands in for the right one while that is on its way.
+const NEAR_ENOUGH: f64 = 45.0;
+const PICTURE_TIMEOUT: Duration = Duration::from_secs(6);
+
+/// Reads part of a film on the internet: its link, headers (`Name: value`), from where and how
+/// much. It waits for the answer, and is called from several threads.
+#[derive(Clone)]
+pub struct Fetch(pub Arc<FetchFn>);
+type FetchFn = dyn Fn(&str, &[String], u64, u64) -> Result<Vec<u8>, String> + Send + Sync;
+
+impl fmt::Debug for Fetch {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Fetch")
+    }
+}
 
 /// Resource and scheduling limits for the thumbnail decoder.
 #[derive(Clone, Debug)]
@@ -36,6 +60,8 @@ pub struct ThumbnailConfig {
     pub max_source_attempts: u8,
     pub max_request_attempts: u8,
     pub retry_delay: Duration,
+    /// Without it, every film is opened by a second player.
+    pub fetch: Option<Fetch>,
 }
 
 impl Default for ThumbnailConfig {
@@ -43,7 +69,7 @@ impl Default for ThumbnailConfig {
         Self {
             max_width: 480,
             max_height: 300,
-            cache_capacity_bytes: 16 * 1024 * 1024,
+            cache_capacity_bytes: 48 * 1024 * 1024,
             fast_seek_interval: Duration::from_millis(50),
             exact_seek_delay: Duration::from_millis(100),
             load_timeout: Duration::from_secs(15),
@@ -52,6 +78,7 @@ impl Default for ThumbnailConfig {
             max_source_attempts: 2,
             max_request_attempts: 2,
             retry_delay: Duration::from_millis(250),
+            fetch: None,
         }
     }
 }
@@ -62,6 +89,9 @@ pub struct ThumbnailSource {
     pub generation: u64,
     pub url: String,
     pub initial_position: f64,
+    /// Another player on the same link would slow the film down now: wait for
+    /// [`ThumbnailController::settled`] before it, and before making pictures nobody asked for.
+    pub wait: bool,
 }
 
 /// A request for the frame nearest a playback timestamp.
@@ -133,6 +163,20 @@ pub enum ThumbnailEvent {
         reason: ThumbnailUnavailableReason,
     },
     Frame(ThumbnailFrame),
+    /// When the lines of each of the film's own subtitles show, if its index says so. Nothing
+    /// when it doesn't, or has none.
+    Subtitles {
+        generation: u64,
+        tracks: Vec<Vec<(f64, f64)>>,
+    },
+    /// A picture that [`ThumbnailController::pictures`] asked for, and its number there.
+    Picture {
+        generation: u64,
+        number: usize,
+        width: u32,
+        height: u32,
+        rgba: Arc<[u8]>,
+    },
     RequestFailed {
         generation: u64,
         request_id: u64,
@@ -176,6 +220,27 @@ impl ThumbnailController {
             received_at: Instant::now(),
             request,
         });
+        drop(mailbox);
+        self.shared.condvar.notify_one();
+        Ok(())
+    }
+
+    /// The film has filled its buffer: there's room for more than what is asked for.
+    pub fn settled(&self, generation: u64) -> Result<(), MpvError> {
+        let mut mailbox = lock_mailbox(&self.shared);
+        ensure_open(&mailbox)?;
+        mailbox.controls.push_back(Control::Settled(generation));
+        drop(mailbox);
+        self.shared.condvar.notify_one();
+        Ok(())
+    }
+
+    /// Pictures of these moments, one after the other, when nothing else is asked for. Only for
+    /// films whose keyframes are known.
+    pub fn pictures(&self, generation: u64, seconds: Vec<f64>) -> Result<(), MpvError> {
+        let mut mailbox = lock_mailbox(&self.shared);
+        ensure_open(&mailbox)?;
+        mailbox.controls.push_back(Control::Pictures(generation, seconds));
         drop(mailbox);
         self.shared.condvar.notify_one();
         Ok(())
@@ -251,6 +316,17 @@ impl ThumbnailRuntime {
             Some(wakeup_thumbnail),
             Arc::as_ptr(&shared).cast_mut().cast::<c_void>(),
         );
+        // SAFETY: The worker lets go of the client before `shared`.
+        let own = unsafe {
+            client.add_stream("picture", Arc::as_ptr(&shared).cast_mut().cast(), open_picture)
+        };
+        let config = match own {
+            Ok(()) => config,
+            Err(error) => {
+                tracing::warn!(%error, "timeline pictures only from a second player");
+                ThumbnailConfig { fetch: None, ..config }
+            }
+        };
         let controller = ThumbnailController {
             shared: shared.clone(),
         };
@@ -298,11 +374,77 @@ struct SharedMailbox {
     mailbox: Mutex<Mailbox>,
     condvar: Condvar,
     mpv_wakeup_revision: AtomicU64,
+    /// The tiny film that `picture://` stands for.
+    picture: Mutex<Arc<Vec<u8>>>,
+}
+
+/// A tiny film while MPV reads it, and how far it is.
+struct OpenPicture {
+    bytes: Arc<Vec<u8>>,
+    place: usize,
+}
+
+unsafe extern "C" fn open_picture(
+    context: *mut c_void,
+    _link: *mut c_char,
+    stream: *mut MpvStream,
+) -> c_int {
+    // SAFETY: `context` is the worker's `SharedMailbox`, which outlives the client.
+    let shared = unsafe { &*context.cast::<SharedMailbox>() };
+    let bytes = shared.picture.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let cookie = Box::into_raw(Box::new(OpenPicture { bytes, place: 0 })).cast();
+    // SAFETY: MPV passes a struct for us to fill.
+    unsafe {
+        stream.write(MpvStream {
+            cookie,
+            read: Some(read_picture),
+            seek: Some(seek_picture),
+            size: Some(size_of_picture),
+            close: Some(close_picture),
+            cancel: None,
+        });
+    }
+    0
+}
+
+unsafe extern "C" fn read_picture(cookie: *mut c_void, into: *mut c_char, most: u64) -> i64 {
+    // SAFETY: The cookie is ours, and used by one thread at a time until it's closed.
+    let open = unsafe { &mut *cookie.cast::<OpenPicture>() };
+    let left = &open.bytes[open.place..];
+    let count = left.len().min(usize::try_from(most).unwrap_or(usize::MAX));
+    // SAFETY: MPV gives room for `most` bytes.
+    unsafe { std::ptr::copy_nonoverlapping(left.as_ptr(), into.cast::<u8>(), count) };
+    open.place += count;
+    count as i64
+}
+
+unsafe extern "C" fn seek_picture(cookie: *mut c_void, to: i64) -> i64 {
+    // SAFETY: As in `read_picture`.
+    let open = unsafe { &mut *cookie.cast::<OpenPicture>() };
+    match usize::try_from(to) {
+        Ok(place) if place <= open.bytes.len() => {
+            open.place = place;
+            to
+        }
+        // MPV_ERROR_GENERIC
+        _ => -20,
+    }
+}
+
+unsafe extern "C" fn size_of_picture(cookie: *mut c_void) -> i64 {
+    // SAFETY: As in `read_picture`.
+    unsafe { &*cookie.cast::<OpenPicture>() }.bytes.len() as i64
+}
+
+unsafe extern "C" fn close_picture(cookie: *mut c_void) {
+    // SAFETY: Made by `Box::into_raw` in `open_picture`, and closed once.
+    drop(unsafe { Box::from_raw(cookie.cast::<OpenPicture>()) });
 }
 
 #[derive(Default)]
 struct Mailbox {
     controls: VecDeque<Control>,
+    arrived: VecDeque<Arrived>,
     latest_request: Option<VersionedRequest>,
     source_revision: u64,
     request_revision: u64,
@@ -310,7 +452,16 @@ struct Mailbox {
     closed: bool,
 }
 
+/// A picture that was fetched, for the film of this revision.
+struct Arrived {
+    source_revision: u64,
+    index: usize,
+    file: Result<Vec<u8>, String>,
+}
+
 enum Control {
+    Settled(u64),
+    Pictures(u64, Vec<f64>),
     Load(u64, ThumbnailSource),
     Clear,
     Unload(u64),
@@ -419,9 +570,36 @@ struct LoadedSource {
     generation: u64,
     duration: f64,
     rotation: u16,
+    film: Option<Film>,
+}
+
+/// A film whose keyframes are known, and what is on its way of it.
+struct Film {
+    link: String,
+    headers: Vec<String>,
+    keyframes: Arc<Keyframes>,
+    source_revision: u64,
+    guess: Arc<AtomicU64>,
+    running: Vec<usize>,
+    asked: Option<Asked>,
+    ahead: Vec<usize>,
+    /// Pictures somebody wants a copy of: their number, and which keyframe.
+    copies: Vec<(usize, usize)>,
+    /// The right size and colours were set, once a picture told what they are.
+    scaled: bool,
+}
+
+struct Asked {
+    request: VersionedRequest,
+    index: usize,
+    /// How far off what shows now is.
+    off: f64,
+    again: bool,
 }
 
 struct WorkerState {
+    /// A film to open with a second player once it has settled.
+    waiting: Option<(u64, ThumbnailSource)>,
     source: Option<LoadedSource>,
     cache: FrameCache,
     last_seek_started: Option<Instant>,
@@ -441,6 +619,7 @@ fn worker_main(
     );
     sink(ThumbnailEvent::WorkerReady);
     let mut state = WorkerState {
+        waiting: None,
         source: None,
         cache: FrameCache::new(config.cache_capacity_bytes),
         last_seek_started: None,
@@ -459,6 +638,11 @@ fn worker_main(
             continue;
         }
 
+        if let Some(arrived) = take_arrived(&shared, &state) {
+            handle_arrived(&client, &shared, &config, &sink, &mut state, arrived);
+            continue;
+        }
+
         drain_unhandled_events(&client);
         wait_for_activity(&shared);
     }
@@ -466,6 +650,9 @@ fn worker_main(
     client.set_wakeup_callback(None, std::ptr::null_mut());
     let _ = client.command(&["stop"]);
     sink(ThumbnailEvent::Shutdown);
+    // (`picture://` needs `shared` as long as the client is there.)
+    drop(client);
+    drop(shared);
 }
 
 fn take_control(shared: &SharedMailbox) -> Option<Control> {
@@ -484,17 +671,77 @@ fn take_latest_request(shared: &SharedMailbox) -> Option<VersionedRequest> {
 
 fn handle_control(
     client: &MpvClient,
-    shared: &SharedMailbox,
+    shared: &Arc<SharedMailbox>,
     config: &ThumbnailConfig,
     sink: &Arc<dyn Fn(ThumbnailEvent) + Send + Sync>,
     state: &mut WorkerState,
     control: Control,
 ) -> bool {
     match control {
+        Control::Settled(generation) => {
+            if let Some((revision, source)) = state.waiting.take_if(|(_, s)| s.generation == generation) {
+                let source = ThumbnailSource { wait: false, ..source };
+                return handle_control(client, shared, config, sink, state, Control::Load(revision, source));
+            }
+            if let Some(source) = state.source.as_mut().filter(|s| s.generation == generation)
+                && let Some(film) = source.film.as_mut()
+            {
+                film.ahead = spread(&film.keyframes);
+                fetch_next(shared, config, film);
+            }
+            true
+        }
+        Control::Pictures(generation, seconds) => {
+            if let Some(source) = state.source.as_mut().filter(|s| s.generation == generation)
+                && let Some(film) = source.film.as_mut()
+            {
+                film.copies.clear();
+                for (number, seconds) in seconds.into_iter().enumerate() {
+                    // (A chapter begins black as often as not.)
+                    let index = film.keyframes.at((seconds + 4.0).min(film.keyframes.duration));
+                    match state.cache.get(CacheKey { generation, bucket: index as i64 }) {
+                        Some(CachedFrame { width, height, rgba, .. }) => {
+                            sink(ThumbnailEvent::Picture { generation, number, width, height, rgba });
+                        }
+                        None => film.copies.push((number, index)),
+                    }
+                }
+                fetch_next(shared, config, film);
+            }
+            true
+        }
         Control::Load(source_revision, source) => {
+            if !is_source_current(shared, source_revision) {
+                return true;
+            }
+            state.waiting = None;
             state.source = None;
             state.cache.clear();
             let _ = client.command(&["stop"]);
+            let film = open_film(shared, config, source_revision, &source);
+            sink(ThumbnailEvent::Subtitles {
+                generation: source.generation,
+                tracks: film.as_ref().map(|film| film.keyframes.subtitles.clone()).unwrap_or_default(),
+            });
+            if let Some(film) = film {
+                let _ = client.set_string("vf", "");
+                // (Starting the graphics card's decoder takes longer than one picture.)
+                let _ = client.set_string("hwdec", "no");
+                let duration = film.keyframes.duration;
+                state.source = Some(LoadedSource {
+                    generation: source.generation,
+                    duration,
+                    rotation: 0,
+                    film: Some(film),
+                });
+                sink(ThumbnailEvent::SourceReady { generation: source.generation, duration });
+                return true;
+            }
+            if source.wait {
+                state.waiting = Some((source_revision, source));
+                return true;
+            }
+            let _ = client.set_string("hwdec", thumbnail_hwdec(config.hardware_decoding));
             match load_source_with_retry(client, shared, config, state, source_revision, &source) {
                 Ok(Some(loaded)) => {
                     let generation = loaded.generation;
@@ -519,8 +766,14 @@ fn handle_control(
             }
             true
         }
-        Control::Clear => true,
+        Control::Clear => {
+            if let Some(film) = state.source.as_mut().and_then(|source| source.film.as_mut()) {
+                film.asked = None;
+            }
+            true
+        }
         Control::Unload(source_revision) => {
+            state.waiting = None;
             state.source = None;
             state.cache.clear();
             if is_source_current(shared, source_revision) {
@@ -530,6 +783,265 @@ fn handle_control(
         }
         Control::Shutdown => false,
     }
+}
+
+/// The film's list of keyframes, if it has one and can be read in parts.
+fn open_film(
+    shared: &SharedMailbox,
+    config: &ThumbnailConfig,
+    source_revision: u64,
+    source: &ThumbnailSource,
+) -> Option<Film> {
+    let fetch = config.fetch.as_ref()?;
+    let (link, headers) = direct(&source.url).unwrap_or_else(|| (source.url.clone(), Vec::new()));
+    if !link.starts_with("http://") && !link.starts_with("https://") {
+        return None;
+    }
+    let began = Instant::now();
+    let opened = Keyframes::open(&|from, length| {
+        if !is_source_current(shared, source_revision) {
+            return Err("another film".to_owned());
+        }
+        (fetch.0)(&link, &headers, from, length)
+    });
+    match opened {
+        Ok(keyframes) => {
+            tracing::info!(
+                keyframes = keyframes.len(),
+                elapsed_ms = began.elapsed().as_millis(),
+                "the film's list of keyframes was read"
+            );
+            Some(Film {
+                link,
+                headers,
+                keyframes: Arc::new(keyframes),
+                source_revision,
+                guess: Arc::new(AtomicU64::new(384 * 1024)),
+                running: Vec::new(),
+                asked: None,
+                ahead: Vec::new(),
+                copies: Vec::new(),
+                scaled: false,
+            })
+        }
+        Err(reason) => {
+            tracing::info!(reason, "timeline pictures from a second player");
+            None
+        }
+    }
+}
+
+/// Keyframes all over the film, taken from the end: first a few far apart, then those between.
+fn spread(keyframes: &Keyframes) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..AHEAD).collect();
+    order.sort_by_key(|n| n.reverse_bits());
+    let mut all: Vec<usize> = Vec::new();
+    for n in order {
+        let index = keyframes.at(keyframes.duration * (n as f64 + 0.5) / AHEAD as f64);
+        if !all.contains(&index) {
+            all.push(index);
+        }
+    }
+    all.reverse();
+    all
+}
+
+/// Fetches what is asked for if there's a place free, else the next one ahead of time.
+fn fetch_next(shared: &Arc<SharedMailbox>, config: &ThumbnailConfig, film: &mut Film) {
+    let Some(fetch) = config.fetch.clone() else { return };
+    let index = match film.asked.as_ref() {
+        Some(asked) if film.running.contains(&asked.index) => return,
+        Some(asked) => asked.index,
+        None if film.running.is_empty() => match film.copies.first().map(|(_, index)| *index).or_else(|| film.ahead.pop()) {
+            Some(index) => index,
+            None => return,
+        },
+        None => return,
+    };
+    if film.running.len() >= FETCHES {
+        return;
+    }
+    let (link, headers) = (film.link.clone(), film.headers.clone());
+    let (keyframes, guess) = (film.keyframes.clone(), film.guess.clone());
+    let source_revision = film.source_revision;
+    let shared = shared.clone();
+    let started = thread::Builder::new().name("timeline-picture".to_owned()).spawn(move || {
+        let mut size = guess.load(Ordering::Relaxed);
+        let read = |from, length| {
+            if is_source_current(&shared, source_revision) {
+                (fetch.0)(&link, &headers, from, length)
+            } else {
+                Err("another film".to_owned())
+            }
+        };
+        let file = keyframes.picture(&read, index, &mut size);
+        guess.store(size, Ordering::Relaxed);
+        lock_mailbox(&shared).arrived.push_back(Arrived { source_revision, index, file });
+        shared.condvar.notify_one();
+    });
+    if started.is_ok() {
+        film.running.push(index);
+    }
+}
+
+/// What arrived, the picture that is asked for before others.
+fn take_arrived(shared: &SharedMailbox, state: &WorkerState) -> Option<Arrived> {
+    let asked = state
+        .source
+        .as_ref()
+        .and_then(|source| source.film.as_ref()?.asked.as_ref())
+        .map(|asked| asked.index);
+    let mut mailbox = lock_mailbox(shared);
+    let first = mailbox.arrived.iter().position(|arrived| Some(arrived.index) == asked);
+    mailbox.arrived.remove(first.unwrap_or(0))
+}
+
+fn handle_arrived(
+    client: &MpvClient,
+    shared: &Arc<SharedMailbox>,
+    config: &ThumbnailConfig,
+    sink: &Arc<dyn Fn(ThumbnailEvent) + Send + Sync>,
+    state: &mut WorkerState,
+    arrived: Arrived,
+) {
+    let Some(source) = state.source.as_mut() else { return };
+    let generation = source.generation;
+    let Some(film) = source.film.as_mut().filter(|f| f.source_revision == arrived.source_revision) else {
+        return;
+    };
+    let index = arrived.index;
+    film.running.retain(|running| *running != index);
+    let copies: Vec<usize> = film.copies.iter().filter(|(_, of)| *of == index).map(|(number, _)| *number).collect();
+    film.copies.retain(|(_, of)| *of != index);
+    // The next one can be on its way while this one is drawn.
+    let mine = film.asked.as_ref().is_some_and(|asked| asked.index == index);
+    if !mine {
+        fetch_next(shared, config, film);
+    }
+    let drawn = arrived
+        .file
+        .map_err(ThumbnailUnavailableReason::LoadFailed)
+        .and_then(|file| draw(client, shared, config, film, file, &mut state.hdr_filter_warning_emitted));
+    match drawn {
+        Ok(Some((width, height, rgba))) => {
+            let frame = CachedFrame { decoded_seconds: film.keyframes.seconds(index), width, height, rgba };
+            state.cache.insert(CacheKey { generation, bucket: index as i64 }, frame.clone());
+            for number in copies {
+                sink(ThumbnailEvent::Picture { generation, number, width: frame.width, height: frame.height, rgba: frame.rgba.clone() });
+            }
+            if let Some(asked) = film.asked.as_mut() {
+                let off = (asked.request.request.seconds - frame.decoded_seconds).abs();
+                if mine || off < asked.off.min(NEAR_ENOUGH) {
+                    asked.off = off;
+                    let quality = if mine { ThumbnailQuality::Exact } else { ThumbnailQuality::Fast };
+                    if is_request_current(shared, asked.request.revision) {
+                        sink(ThumbnailEvent::Frame(frame.into_frame(asked.request.request, quality)));
+                    }
+                }
+            }
+            if mine {
+                film.asked = None;
+            }
+        }
+        Ok(None) => return,
+        Err(reason) if mine => {
+            if let Some(asked) = film.asked.take() {
+                if asked.again {
+                    emit_request_failure(shared, sink, asked.request, reason);
+                } else {
+                    film.asked = Some(Asked { again: true, ..asked });
+                }
+            }
+        }
+        Err(reason) => tracing::debug!(?reason, "a timeline picture didn't work"),
+    }
+    fetch_next(shared, config, film);
+}
+
+type Drawn = (u32, u32, Arc<[u8]>);
+
+/// Opens a tiny film and takes its picture. (None: another film is on.)
+fn draw(
+    client: &MpvClient,
+    shared: &SharedMailbox,
+    config: &ThumbnailConfig,
+    film: &mut Film,
+    file: Vec<u8>,
+    warned: &mut bool,
+) -> Result<Option<Drawn>, ThumbnailUnavailableReason> {
+    *shared.picture.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(file);
+    let failed = |error: MpvError| ThumbnailUnavailableReason::LoadFailed(error.to_string());
+    let open = || -> Result<bool, ThumbnailUnavailableReason> {
+        drain_unhandled_events(client);
+        client.command(&["loadfile", "picture://1", "replace"]).map_err(failed)?;
+        for event in [EVENT_FILE_LOADED, EVENT_PLAYBACK_RESTART] {
+            let until = Instant::now() + PICTURE_TIMEOUT;
+            match wait_for_event(client, shared, event, until, Cancellation::Source(film.source_revision)) {
+                WaitOutcome::Reached => {}
+                WaitOutcome::Cancelled => return Ok(false),
+                WaitOutcome::TimedOut => {
+                    return Err(ThumbnailUnavailableReason::LoadFailed("a picture took too long".to_owned()));
+                }
+                WaitOutcome::Failed(message) => return Err(ThumbnailUnavailableReason::LoadFailed(message)),
+            }
+        }
+        Ok(true)
+    };
+    if !open()? {
+        return Ok(None);
+    }
+    if !film.scaled {
+        apply_scale_filter(client, config, 0, is_hdr(client), warned)?;
+        film.scaled = true;
+        if !open()? {
+            return Ok(None);
+        }
+    }
+    let raw = take_picture(client)?;
+    Ok(Some((raw.width, raw.height, Arc::from(raw.rgba))))
+}
+
+fn take_picture(client: &MpvClient) -> Result<RawRgba, ThumbnailUnavailableReason> {
+    let result = client
+        .command_result(&["screenshot-raw", "video", "rgba"])
+        .or_else(|_| client.command_result(&["screenshot-raw", "video"]))
+        .map_err(|error| ThumbnailUnavailableReason::ScreenshotFailed(error.to_string()))?;
+    parse_screenshot(result.as_node()).map_err(ThumbnailUnavailableReason::InvalidFrame)
+}
+
+fn is_hdr(client: &MpvClient) -> bool {
+    let primaries = client.get_string("video-params/primaries").unwrap_or_default();
+    let transfer = client.get_string("video-params/gamma").unwrap_or_default();
+    primaries.eq_ignore_ascii_case("bt.2020")
+        || transfer.eq_ignore_ascii_case("pq")
+        || transfer.eq_ignore_ascii_case("hlg")
+}
+
+fn ask_film(
+    shared: &Arc<SharedMailbox>,
+    config: &ThumbnailConfig,
+    sink: &Arc<dyn Fn(ThumbnailEvent) + Send + Sync>,
+    cache: &mut FrameCache,
+    generation: u64,
+    film: &mut Film,
+    request: VersionedRequest,
+) {
+    let seconds = request.request.seconds;
+    let index = film.keyframes.at(seconds);
+    if let Some(cached) = cache.get(CacheKey { generation, bucket: index as i64 }) {
+        film.asked = None;
+        if is_request_current(shared, request.revision) {
+            sink(ThumbnailEvent::Frame(cached.into_frame(request.request, ThumbnailQuality::Cached)));
+        }
+        return;
+    }
+    let mut off = f64::INFINITY;
+    if let Some(near) = cache.nearest(seconds, NEAR_ENOUGH) {
+        off = (near.decoded_seconds - seconds).abs();
+        sink(ThumbnailEvent::Frame(near.into_frame(request.request, ThumbnailQuality::Fast)));
+    }
+    film.asked = Some(Asked { request, index, off, again: false });
+    fetch_next(shared, config, film);
 }
 
 fn load_source_with_retry(
@@ -619,14 +1131,7 @@ fn load_source(
     }
 
     let rotation = normalize_rotation(client.get_i64("video-params/rotate").unwrap_or(0));
-    let primaries = client
-        .get_string("video-params/primaries")
-        .unwrap_or_default();
-    let transfer = client.get_string("video-params/gamma").unwrap_or_default();
-    let hdr = primaries.eq_ignore_ascii_case("bt.2020")
-        || transfer.eq_ignore_ascii_case("pq")
-        || transfer.eq_ignore_ascii_case("hlg");
-    apply_scale_filter(client, config, rotation, hdr, state)?;
+    apply_scale_filter(client, config, rotation, is_hdr(client), &mut state.hdr_filter_warning_emitted)?;
 
     let position = start.min((duration - 0.001).max(0.0));
     seek(client, position, "absolute+exact")
@@ -642,6 +1147,7 @@ fn load_source(
             generation: source.generation,
             duration,
             rotation,
+            film: None,
         })),
         WaitOutcome::Cancelled => Ok(None),
         WaitOutcome::TimedOut => Err(ThumbnailUnavailableReason::LoadFailed(
@@ -656,7 +1162,7 @@ fn apply_scale_filter(
     config: &ThumbnailConfig,
     rotation: u16,
     hdr: bool,
-    state: &mut WorkerState,
+    warned: &mut bool,
 ) -> Result<(), ThumbnailUnavailableReason> {
     let (width, height) = if matches!(rotation, 90 | 270) {
         (config.max_height, config.max_width)
@@ -665,15 +1171,19 @@ fn apply_scale_filter(
     };
     let scale = format!("scale=w={width}:h={height}:force_original_aspect_ratio=decrease");
     if hdr {
+        // Made small first: the rest then has little to do. One graph for all of it, so that
+        // nothing between two steps cuts off what is brighter than white.
         let hdr_filter = format!(
-            "zscale=transfer=linear,format=gbrpf32le,tonemap=hable,zscale=transfer=bt709,{scale}"
+            "lavfi=[{scale}:force_divisible_by=2,zscale=transfer=linear:npl=203,format=gbrpf32le,\
+             zscale=primaries=bt709,tonemap=hable,\
+             zscale=transfer=bt709:matrix=bt709:range=limited,format=yuv420p]"
         );
         if client.set_string("vf", &hdr_filter).is_ok() {
             return Ok(());
         }
-        if !state.hdr_filter_warning_emitted {
+        if !*warned {
             eprintln!("thumbnail_hdr_filter_unavailable fallback=ordinary_conversion");
-            state.hdr_filter_warning_emitted = true;
+            *warned = true;
         }
     }
     client
@@ -683,17 +1193,21 @@ fn apply_scale_filter(
 
 fn process_request(
     client: &MpvClient,
-    shared: &SharedMailbox,
+    shared: &Arc<SharedMailbox>,
     config: &ThumbnailConfig,
     sink: &Arc<dyn Fn(ThumbnailEvent) + Send + Sync>,
     state: &mut WorkerState,
     versioned: VersionedRequest,
 ) {
-    let Some(source) = state.source.as_ref() else {
+    let Some(source) = state.source.as_mut() else {
         return;
     };
     let request = versioned.request;
     if request.generation != source.generation || !request.seconds.is_finite() {
+        return;
+    }
+    if let Some(film) = source.film.as_mut() {
+        ask_film(shared, config, sink, &mut state.cache, source.generation, film, versioned);
         return;
     }
     let source_duration = source.duration;
@@ -930,12 +1444,7 @@ fn capture_frame(
     rotation: u16,
     quality: ThumbnailQuality,
 ) -> Result<ThumbnailFrame, ThumbnailUnavailableReason> {
-    let result = client
-        .command_result(&["screenshot-raw", "video", "rgba"])
-        .or_else(|_| client.command_result(&["screenshot-raw", "video"]))
-        .map_err(|error| ThumbnailUnavailableReason::ScreenshotFailed(error.to_string()))?;
-    let raw =
-        parse_screenshot(result.as_node()).map_err(ThumbnailUnavailableReason::InvalidFrame)?;
+    let raw = take_picture(client)?;
     let (width, height, rgba) = rotate_rgba(raw.width, raw.height, raw.rgba, rotation)
         .map_err(ThumbnailUnavailableReason::InvalidFrame)?;
     let decoded_seconds = client
@@ -1072,6 +1581,7 @@ fn wait_for_activity(shared: &SharedMailbox) {
     let wakeup_revision = shared.mpv_wakeup_revision.load(Ordering::Acquire);
     let mut mailbox = lock_mailbox(shared);
     while mailbox.controls.is_empty()
+        && mailbox.arrived.is_empty()
         && mailbox.latest_request.is_none()
         && shared.mpv_wakeup_revision.load(Ordering::Acquire) == wakeup_revision
     {
@@ -1393,6 +1903,16 @@ impl FrameCache {
         let result = entry.frame.clone();
         self.entries.push_back(entry);
         Some(result)
+    }
+
+    /// The one closest to `seconds`, no further off than `most`.
+    fn nearest(&self, seconds: f64, most: f64) -> Option<CachedFrame> {
+        let off = |entry: &&CacheEntry| (entry.frame.decoded_seconds - seconds).abs();
+        self.entries
+            .iter()
+            .filter(|entry| off(entry) <= most)
+            .min_by(|a, b| off(a).total_cmp(&off(b)))
+            .map(|entry| entry.frame.clone())
     }
 
     fn insert(&mut self, key: CacheKey, frame: CachedFrame) {
@@ -1772,6 +2292,7 @@ mod tests {
                 generation: 1,
                 url: "file:///first.mp4".to_owned(),
                 initial_position: 0.0,
+                wait: false,
             })
             .expect("first source");
         let revision = lock_mailbox(&shared).source_revision;
@@ -1780,6 +2301,7 @@ mod tests {
                 generation: 2,
                 url: "file:///second.mp4".to_owned(),
                 initial_position: 0.0,
+                wait: false,
             })
             .expect("replacement source");
 

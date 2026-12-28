@@ -105,6 +105,27 @@ impl ThumbnailPreview {
                 self.schedule_projection(projection);
             }
             ThumbnailEvent::Frame(frame) => self.handle_frame(frame),
+            ThumbnailEvent::Subtitles { generation, tracks } => {
+                if lock_coordinator(&self.coordinator).generation == generation {
+                    crate::subtitle_match::film_has(tracks);
+                }
+            }
+            ThumbnailEvent::Picture { generation, number, width, height, rgba } => {
+                if lock_coordinator(&self.coordinator).generation != generation {
+                    return;
+                }
+                let ui = self.ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    use slint::Model;
+                    let Some(ui) = ui.upgrade() else { return };
+                    let chapters = ui.get_player_chapters();
+                    if let Some(mut chapter) = chapters.row_data(number) {
+                        let pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(&rgba, width, height);
+                        chapter.picture = slint::Image::from_rgba8(pixels);
+                        chapters.set_row_data(number, chapter);
+                    }
+                });
+            }
             ThumbnailEvent::RequestFailed {
                 generation,
                 request_id,
@@ -160,6 +181,9 @@ impl ThumbnailPreview {
                 latency_ms,
                 "thumbnail frame decoded"
             );
+            if frame.quality != playback_mpv::ThumbnailQuality::Fast {
+                coordinator.took.push(latency_ms);
+            }
             coordinator.has_frame = true;
             coordinator.loading = false;
             coordinator.aspect_ratio = frame.width as f32 / frame.height.max(1) as f32;
@@ -183,6 +207,7 @@ impl ThumbnailPreview {
     pub fn begin_load(&self, generation: u64) {
         let projection = {
             let mut coordinator = lock_coordinator(&self.coordinator);
+            coordinator.tell_how_long();
             coordinator.generation = generation;
             coordinator.source_state = SourceState::Idle;
             coordinator.warming_started = None;
@@ -225,6 +250,21 @@ impl ThumbnailPreview {
         };
         if should_load && let Some(controller) = self.controller() {
             log_worker_command(controller.load_source(source));
+        }
+    }
+
+    /// Pictures for the film's chapters.
+    pub fn pictures(&self, generation: u64, seconds: Vec<f64>) {
+        if let Some(controller) = self.controller() {
+            log_worker_command(controller.pictures(generation, seconds));
+        }
+    }
+
+    pub fn settled(&self, generation: u64) {
+        if lock_coordinator(&self.coordinator).generation == generation
+            && let Some(controller) = self.controller()
+        {
+            log_worker_command(controller.settled(generation));
         }
     }
 
@@ -293,6 +333,7 @@ impl ThumbnailPreview {
     pub fn unload(&self, generation: u64) {
         let projection = {
             let mut coordinator = lock_coordinator(&self.coordinator);
+            coordinator.tell_how_long();
             coordinator.generation = generation;
             coordinator.source_state = SourceState::Idle;
             coordinator.warming_started = None;
@@ -434,6 +475,8 @@ struct ThumbnailCoordinator {
     last_quality: Option<ThumbnailQuality>,
     /// The film whose failures the log has heard of.
     told_of_failure: Option<u64>,
+    /// How long each picture of this film took, in milliseconds.
+    took: Vec<u128>,
 }
 
 impl ThumbnailCoordinator {
@@ -459,6 +502,7 @@ impl ThumbnailCoordinator {
             },
             last_quality: None,
             told_of_failure: None,
+            took: Vec::new(),
         }
     }
 
@@ -474,6 +518,16 @@ impl ThumbnailCoordinator {
             time_label: self.time_label.clone(),
             status: self.status.clone(),
             clear_image,
+        }
+    }
+
+    /// One line a film: how long the pointer waited for a picture.
+    fn tell_how_long(&mut self) {
+        let mut took = std::mem::take(&mut self.took);
+        took.sort_unstable();
+        if let Some(longest) = took.last() {
+            let usual_ms = took[took.len() / 2];
+            tracing::info!(pictures = took.len(), usual_ms, longest_ms = longest, "timeline pictures of the film");
         }
     }
 
@@ -556,7 +610,7 @@ fn log_worker_command(result: Result<(), playback_mpv::MpvError>) {
     }
 }
 
-fn format_timestamp(seconds: f64) -> String {
+pub(crate) fn format_timestamp(seconds: f64) -> String {
     let seconds = seconds.max(0.0).floor() as u64;
     let hours = seconds / 3_600;
     let minutes = (seconds / 60) % 60;

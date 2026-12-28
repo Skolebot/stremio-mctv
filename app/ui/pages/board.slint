@@ -3,7 +3,7 @@ import { Theme } from "../theme.slint";
 import { Motion } from "../components/motion.slint";
 import { MediaCardItem } from "../components/media_card.slint";
 import { MetaRowPlaceholder } from "../components/meta_row.slint";
-import { FeaturedItem, TvBanner, TvRow, Tv } from "../components/cinema.slint";
+import { FeaturedItem, TvBanner, TvRow, Tv, TvPill } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { PillButton } from "../components/button.slint";
 
@@ -97,6 +97,8 @@ export component BoardPage inherits Rectangle {
     callback remove-continue-watching(string);
     callback see-all-continue-watching;
     callback see-all-clicked(int);
+    // The rows are to be put in another order.
+    callback rows-wanted;
     callback catalog-visible(int);
     callback catalog-retry(int);
     callback poster-requested(string);
@@ -150,7 +152,19 @@ export component BoardPage inherits Rectangle {
             property <length> top: self.crowned ? self.banner-height + 14 * root.unit / 14 : (index == 0 ? 24 * root.unit / 14 : 0px);
             property <length> banner-height: max(26 * root.unit, root.height - 160 * root.unit / 14);
             width: parent.width;
-            height: self.top + row.tall;
+            property <bool> last: index == root.sections.length - 1;
+            height: self.top + row.tall + (self.last ? 74 * root.unit / 14 : 0px);
+            // (The same cell can show another row after they were moved.)
+            property <int> asks: section.loading && section.items.length == 0 ? section.catalog-index : -1;
+            changed asks => { if (self.asks >= 0) { root.catalog-visible(self.asks); } }
+            if (cell.last) : TvPill {
+                x: root.lead + (parent.width - root.lead - self.width) / 2;
+                y: parent.height - 62 * root.unit / 14;
+                height: 34 * root.unit / 14;
+                u: root.unit / 14;
+                label: @tr("Edit Home");
+                clicked => { root.rows-wanted(); }
+            }
 
             init => {
                 if (section.catalog-index >= 0) { root.catalog-visible(section.catalog-index); }
@@ -188,12 +202,15 @@ export component BoardPage inherits Rectangle {
                 unit: root.unit;
                 title: section.is-continue-watching
                     ? @tr("Continue Watching")
-                    : section.title;
+                    : section.catalog-index == -2 ? @tr("From Your Friends") : section.title;
                 note: section.error-message;
                 loading: section.loading;
                 wide: section.is-continue-watching;
+                more: section.catalog-index != -2;
                 shape: section.poster-shape != "" ? section.poster-shape : "poster";
                 items: section.items;
+                holds: true;
+                held => { root.rows-wanted(); }
                 see-all => {
                     if (section.is-continue-watching) { root.see-all-continue-watching(); }
                     else { root.see-all-clicked(section.catalog-index); }

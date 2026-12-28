@@ -302,6 +302,84 @@ pub fn install_hover_preview_callbacks(
 ) {
     let ui_weak = ui.as_weak();
 
+    let behind = ui.global::<crate::Behind>();
+    behind.set_on(crate::config::load_config().trailers_behind);
+    let choices = ui.global::<crate::Choices>();
+    choices.set_ask_still_watching(crate::config::load_config().ask_still_watching);
+    choices.set_mark_fillers(crate::config::load_config().mark_fillers);
+    choices.set_race_sources(crate::config::load_config().race_sources);
+    choices.on_change_race_sources({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_race_sources(on);
+            }
+            let mut config = crate::config::load_config();
+            config.race_sources = on;
+            crate::config::save_config(&config);
+        }
+    });
+    choices.on_change_mark_fillers({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_mark_fillers(on);
+            }
+            let mut config = crate::config::load_config();
+            config.mark_fillers = on;
+            crate::config::save_config(&config);
+        }
+    });
+    choices.on_change_ask_still_watching({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_ask_still_watching(on);
+            }
+            let mut config = crate::config::load_config();
+            config.ask_still_watching = on;
+            crate::config::save_config(&config);
+        }
+    });
+    behind.on_wanted({
+        let ui_weak = ui_weak.clone();
+        let runtime = runtime.clone();
+        let playback_selections = playback_selections.clone();
+        let preview = preview.clone();
+        move |meta_id| {
+            if let Some(ui) = ui_weak.upgrade()
+                && let Some(trailer) = resolve_trailer(&runtime, &playback_selections, meta_id.as_str())
+            {
+                preview.begin_behind(&ui, &trailer);
+            }
+        }
+    });
+    behind.on_over({
+        let preview = preview.clone();
+        move || preview.end_behind()
+    });
+    behind.on_mute({
+        let ui_weak = ui_weak.clone();
+        let preview = preview.clone();
+        move || {
+            let muted = preview.toggle_behind_muted();
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Behind>().set_muted(muted);
+            }
+        }
+    });
+    behind.on_switched({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Behind>().set_on(on);
+            }
+            let mut config = crate::config::load_config();
+            config.trailers_behind = on;
+            crate::config::save_config(&config);
+        }
+    });
+
     ui.on_hover_preview_requested({
         let ui_weak = ui_weak.clone();
         let runtime = runtime.clone();
@@ -328,10 +406,11 @@ pub fn install_hover_preview_callbacks(
         move |meta_id, media_type| {
             crate::models::details::warm_title(&runtime, &meta_id, &media_type);
             if preview.is_enabled()
-                && let Some(url) = resolve_trailer(&runtime, &playback_selections, &meta_id)
-                    .and_then(|trailer| trailer.stream_url)
+                && let Some(trailer) = resolve_trailer(&runtime, &playback_selections, &meta_id)
+                && let Some(url) = trailer.stream_url.clone()
             {
                 crate::trailer_links::warm(url);
+                preview.prepare(&trailer);
             }
         }
     });
@@ -450,7 +529,7 @@ pub fn start_event_loop(
                                 }
                             }
                             Ok(RuntimeEvent::CoreEvent(event)) => {
-                                handle_core_event(event, &ui_weak);
+                                handle_core_event(event, &ui_weak, &runtime);
                             }
                             Err(_) => break,
                         }
@@ -1198,14 +1277,16 @@ pub fn start_event_loop(
                         "core state projected and queued"
                     );
                 }
-                RuntimeEvent::CoreEvent(event) => handle_core_event(event, &ui_weak),
+                RuntimeEvent::CoreEvent(event) => {
+                    handle_core_event(event, &ui_weak, &runtime);
+                }
             }
         }
     });
 }
 
 /// What went wrong, for people; and whether it answers something they just did.
-fn in_words(error: &CtxError) -> (String, bool) {
+pub fn in_words(error: &CtxError) -> (String, bool) {
     match error {
         CtxError::API(error) => (
             match error.message.as_str() {
@@ -1235,7 +1316,12 @@ fn in_words(error: &CtxError) -> (String, bool) {
     }
 }
 
-fn handle_core_event(event: Event, ui_weak: &slint::Weak<MainWindow>) {
+fn handle_core_event(
+    event: Event,
+    ui_weak: &slint::Weak<MainWindow>,
+    runtime: &Arc<Runtime<DesktopEnv, AppModel>>,
+) {
+    crate::stremio_profiles::heard(&event, ui_weak, runtime);
     if let Event::Error { error, .. } = &event {
         tracing::warn!("core error event received");
         let ui_weak = ui_weak.clone();

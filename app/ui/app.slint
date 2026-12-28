@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { Motion, Shown } from "components/motion.slint";
+import { Motion, Shown, Behind, Choices, Extras, Pad } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
 import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
@@ -35,8 +35,14 @@ import { SettingsPage, OmniphonyAudioSettings } from "pages/settings.slint";
 import { PlayerPage, CastDevice } from "pages/player.slint";
 import { ProfilePicker, ProfileItem } from "components/profile_picker.slint";
 import { ProfileManager } from "components/profile_manager.slint";
+import { StremioProfiles, StremioProfile } from "components/stremio_profiles.slint";
 import { IntegrationsManager } from "components/integrations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "components/hotkey_editor.slint";
+import { SearchIdeas, SearchIdea } from "components/search_ideas.slint";
+import { HomeRows, HomeRow } from "components/home_rows.slint";
+import { LivePage, LiveCard, LiveShow, LiveChannel, Live, LiveReminder } from "pages/live.slint";
+import { Friends, FriendRating } from "components/friends.slint";
+import { PlaylistsPage, Lists, PlaylistCard, PlaylistEntry } from "pages/playlists.slint";
 import { CalendarPage, CalendarRow, CalendarCell, CalendarMediaItem } from "pages/calendar.slint";
 import { SearchPage } from "pages/search.slint";
 import { DownloadsPage, DownloadItem } from "pages/downloads.slint";
@@ -90,7 +96,8 @@ component GuideSectionTitle inherits Text {
 }
 
 export { ColorUtils, ParsedColor, CursorSample, SavedGradient }
-export { Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
+import { ChapterItem } from "components/player_extras.slint";
+export { Friends, FriendRating, Lists, PlaylistCard, PlaylistEntry, Live, Behind, Choices, Pad, Extras, ChapterItem, StremioProfile, Theme, IconData, MediaCardItem, FeaturedItem, Tv, StreamLink, EpisodeItem, CastDevice, BoardSection, DiscoverRow, LibraryRow, LocalFolder, AddonItem, CalendarRow, CalendarCell, CalendarMediaItem, LiveCard, LiveShow, LiveChannel, HomeRow, SearchIdea, DownloadItem, HotkeyItem, Menus, MenuEntry, Shown }
 
 // Windows drives the notification area itself and renders this panel instead of
 // the platform menu; see `tray/windows.rs`.
@@ -204,7 +211,6 @@ export component MainWindow inherits Window {
     callback hotkey-reset();
     in-out property <bool> shortcuts-modal-open: false;
     in-out property <bool> gamepad-modal-open: false;
-    in-out property <bool> updater-banner-dismissed: false;
     in-out property <bool> event-modal-open: false;
     in-out property <string> event-modal-id: "";
     in-out property <string> event-modal-title: "";
@@ -386,7 +392,7 @@ export component MainWindow inherits Window {
         ? (root.debug-preview-page >= 0 && root.debug-preview-page <= 6
             ? root.debug-preview-page : (root.debug-preview-page == 9 ? 7 : (root.debug-preview-page == 10 ? 10 : 0)))
         : root.active-tab;
-    private property <bool> effective-show-details: root.debug-preview-enabled
+    out property <bool> effective-show-details: root.debug-preview-enabled
         ? root.debug-preview-page == 7
         : root.show-details;
     private property <bool> effective-show-player: root.debug-preview-enabled
@@ -395,12 +401,12 @@ export component MainWindow inherits Window {
     private property <bool> show-auth-page: root.debug-preview-enabled
         ? root.debug-preview-page == -1
         : root.username == "";
-    private property <bool> show-main-shell: root.debug-preview-enabled
+    out property <bool> show-main-shell: root.debug-preview-enabled
         ? (root.debug-preview-page >= 0 && root.debug-preview-page <= 6) || root.debug-preview-page == 9 || root.debug-preview-page == 10
         : root.username != "";
 
     // Bindings / API exposed to Rust code
-    in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads
+    in-out property <int> active-tab: 0; // 0: Board, 1: Discover, 2: Library, 3: Addons, 4: Settings, 5: Calendar, 6: Search, 7: Downloads, 12: Live TV, 13: Playlists
     in-out property <string> username: "";
     in-out property <string> avatar-letter: "U";
     in-out property <image> avatar-image;
@@ -469,6 +475,61 @@ export component MainWindow inherits Window {
     in-out property <int> detail-stream-loading-count: 0;
     in-out property <string> detail-ranking-mode: "Smart";
     in-out property <bool> detail-show-filtered: false;
+    callback player-sync-subtitles(float);
+    callback player-stretch-subtitles(float);
+    callback player-choose-subtitles(string);
+    in-out property <bool> subtitle-sync: true;
+    callback subtitle-sync-changed(bool);
+    // The season on the page: -1 none, 0 not downloaded, 1 looking for its sources, 2 on its way, 3 all there.
+    in-out property <int> season-state: -1;
+    in-out property <float> season-part;
+    callback season-seen();
+    callback season-download(int);
+    callback season-stop();
+    in-out property <[SearchIdea]> search-ideas: [];
+    callback search-ideas-wanted(string);
+    callback search-idea-picked(int);
+    in property <[string]> pin-waits: [];
+    in-out property <string> pin-wait;
+    callback pin-wait-chosen(string);
+    // What the clock says, and when what is on is over; for live television its programme instead.
+    in property <string> player-clock;
+    in property <string> player-ends;
+    in-out property <bool> player-live;
+    in property <string> player-live-from;
+    in property <string> player-live-to;
+    in property <float> player-live-part;
+    in-out property <string> settings-subtitles-second: "None";
+    in property <[string]> settings-subtitles-second-options: [];
+    callback settings-change-subtitles-second(string);
+    in-out property <[HomeRow]> home-rows: [];
+    in-out property <bool> home-rows-open;
+    callback home-rows-wanted();
+    callback home-row-moved(int, int);
+    callback home-row-hidden(int, bool);
+    callback home-row-named(int, string);
+    callback home-rows-reset();
+    callback home-rows-done();
+    in property <[string]> live-sources: [];
+    in property <string> live-source;
+    in property <[string]> live-chips: [];
+    in property <string> live-chip;
+    in property <string> live-day;
+    in property <bool> live-today: true;
+    in property <bool> live-guide;
+    in-out property <[LiveCard]> live-on: [];
+    in-out property <[LiveCard]> live-next: [];
+    in-out property <[LiveChannel]> live-channels: [];
+    in property <[string]> live-hours: [];
+    in property <float> live-now;
+    in property <float> live-opens;
+    in property <bool> live-loading;
+    in property <bool> live-failed;
+    callback live-source-chosen(string);
+    callback live-chip-chosen(string);
+    callback live-day-moved(int);
+    callback live-watch(string, string);
+    callback live-again();
     in-out property <int> calendar-selected-year: 0;
     in-out property <string> calendar-selected-month: "";
     in-out property <string> calendar-previous-month: "";
@@ -544,7 +605,7 @@ export component MainWindow inherits Window {
 
     function hover-preview-open(id: string, media-type: string, anchor-x: length,
             anchor-y: length, anchor-width: length, anchor-height: length) {
-        if (!root.hover-preview-enabled || root.effective-show-player
+        if (!root.hover-preview-enabled || Pad.on || root.effective-show-player
             || root.effective-show-details) {
             return;
         }
@@ -664,6 +725,7 @@ export component MainWindow inherits Window {
     in-out property <bool> details-loading: false;
     // Which title the page is about, and: Play was pressed for it already, on Home.
     in-out property <string> detail-id: "";
+    in-out property <bool> detail-is-channel;
     in-out property <bool> detail-asked: false;
     // Only what its card knew is there so far; and: no add-on has more.
     in-out property <bool> details-partial: false;
@@ -778,6 +840,16 @@ export component MainWindow inherits Window {
     in-out property <int> player-video-scale-mode: 0;
     in-out property <int> player-active-shader-preset: 0;
     in-out property <int> player-ambient-light: 1;
+    in property <bool> player-louder-voices;
+    in property <bool> player-night-sound;
+    callback player-change-sound(bool, bool);
+    callback player-show-subtitles(bool);
+    in-out property <[ChapterItem]> player-chapters;
+    callback player-chapters-opened();
+    in-out property <bool> player-show-chapters;
+    in-out property <bool> player-still-watching;
+    in property <string> player-about;
+    in property <string> player-facts;
     in property <[bool]> player-shader-preset-available: [true, false, false, false, false, false, false, false];
     in property <string> player-shader-status: "Checking GPU support…";
     in property <image> player-thumbnail-preview;
@@ -909,8 +981,13 @@ export component MainWindow inherits Window {
     in-out property <string> settings-shell-version: "";
     in-out property <int> settings-update-state: 0;
     in-out property <string> settings-update-version: "";
-    in-out property <int> settings-update-action-kind: 0;
-    in-out property <bool> settings-update-action-enabled: true;
+    // How much of a new version is here, 0 to 1.
+    in-out property <float> update-part;
+    in-out property <bool> settings-auto-update: true;
+    callback settings-change-auto-update(bool);
+    callback update-install-unseen();
+    in-out property <bool> settings-buttons-left <=> Tv.lights-left;
+    callback settings-change-buttons-left(bool);
     in-out property <bool> update-dialog-open: false;
     in-out property <bool> onboarding-dialog-open: false;
     in-out property <styled-text> onboarding-changelog-text;
@@ -1002,6 +1079,35 @@ export component MainWindow inherits Window {
     in-out property <bool> show-profile-picker: false;
     in-out property <string> profile-picker-selected-id: "";
     in-out property <string> profile-picker-error: "";
+    // The Stremio account's own profiles (stremio_profiles.rs).
+    in property <[StremioProfile]> stremio-profiles: [];
+    in property <[image]> stremio-pictures: [];
+    in property <int> stremio-profile-own;
+    in property <string> stremio-profile-name;
+    in property <image> stremio-profile-picture;
+    in property <bool> stremio-addons-locked;
+    in property <bool> stremio-profiles-editable;
+    in property <bool> stremio-profiles-room;
+    in property <bool> stremio-profiles-switchable;
+    in-out property <bool> show-stremio-picker: false;
+    in-out property <bool> stremio-picker-gate: false;
+    in-out property <bool> stremio-picker-editing: false;
+    in-out property <bool> stremio-picker-busy: false;
+    in-out property <string> stremio-picker-error: "";
+    callback stremio-profile-chosen(string, string);
+    callback stremio-profiles-wanted;
+    // Number (none: a new one), name, picture, is the PIN another one, the PIN, copy addons, may change addons.
+    callback stremio-profile-save(string, string, int, bool, string, bool, bool);
+    callback stremio-profile-remove(string);
+    public function stremio-profile-saved() { who.saved(); }
+    function choose-stremio-profile(editing: bool) {
+        root.profile-menu-open = false;
+        root.stremio-picker-error = "";
+        root.stremio-picker-editing = editing;
+        root.stremio-picker-gate = false;
+        root.show-stremio-picker = true;
+        root.stremio-profiles-wanted();
+    }
     in-out property <bool> show-profile-manager: false;
     in-out property <string> profile-manager-error: "";
     in-out property <string> profile-manager-owner-pin: "";
@@ -1209,6 +1315,7 @@ export component MainWindow inherits Window {
         root.player-show-streams-menu = false;
         root.player-show-cast-menu = false;
         root.player-show-playlist-drawer = false;
+        root.player-show-chapters = false;
         root.player-show-context-menu = false;
     }
 
@@ -1247,11 +1354,13 @@ export component MainWindow inherits Window {
     }
 
     changed effective-show-player => {
+        Pad.ring = false;
         if (root.effective-show-player) {
             root.close-player-menus();
             app-shortcuts.focus();
         } else {
             root.close-player-menus();
+            root.player-still-watching = false;
             root.player-in = false;
         }
     }
@@ -1279,6 +1388,7 @@ export component MainWindow inherits Window {
     out property <bool> typing: TextInputInterface.text-input-focused;
     // A sheet is open: the page under it gets no keys.
     out property <bool> sheet-open: Menus.sheet;
+    out property <bool> menu-out: Menus.open || Menus.aside;
     // Counted up for the page that it is about, which can't be called from here.
     private property <int> escapes: 0;
     private property <int> finds: 0;
@@ -1303,22 +1413,33 @@ export component MainWindow inherits Window {
             if (!root.update-installing) { root.update-dialog-open = false; root.update-dismiss(); }
             return true;
         }
+        if (root.show-stremio-picker) { return who.back(); }
         if (root.onboarding-dialog-open || root.show-profile-picker || root.show-auth-page) { return false; }
         if (Menus.sheet) { Menus.sheet = false; Menus.sheet-dismissed += 1; return true; }
         if (root.effective-show-details) { root.escapes += 1; return true; }
         if (root.addon-details-open) { root.navigation-back(); return true; }
-        if (root.is-fullscreen && root.settings-esc-exit-fullscreen) { root.toggle-fullscreen(); return true; }
+        if (root.is-fullscreen && root.settings-esc-exit-fullscreen && !root.stays-full) { root.toggle-fullscreen(); return true; }
         return false;
     }
 
     // Back: like Escape on a title's page, which may have something open.
     public function go-back() {
-        if (root.show-auth-page || root.show-profile-picker || root.onboarding-dialog-open) { return; }
+        if (root.show-auth-page || root.show-profile-picker || root.show-stremio-picker || root.onboarding-dialog-open) { return; }
         if (root.effective-show-details) { root.escapes += 1; } else { root.navigation-back(); }
     }
 
+    // The controller's: the whole screen is left with its own button.
+    private property <bool> stays-full;
+    public function pad-back() {
+        if (root.is-fullscreen) {
+            root.stays-full = true;
+            if (!root.escape()) { root.go-back(); }
+            root.stays-full = false;
+        } else if (!root.escape()) { root.go-back(); }
+    }
+
     public function find() {
-        if (!root.show-main-shell || root.show-profile-picker || root.onboarding-dialog-open) { return; }
+        if (!root.show-main-shell || root.show-profile-picker || root.show-stremio-picker || root.onboarding-dialog-open) { return; }
         root.tab-changed(6);
         root.finds += 1;
     }
@@ -1377,48 +1498,9 @@ export component MainWindow inherits Window {
         if (root.show-main-shell) : VerticalLayout {
             width: 100%;
             height: 100%;
-            visible: !(root.effective-show-details && root.details-in);
+            visible: !(root.effective-show-details && root.details-in) && !who.covers;
             spacing: 0;
             padding: 0;
-
-            if (root.settings-update-state == 2 && !root.updater-banner-dismissed) : Rectangle {
-                height: 4 * root.ui-unit;
-                background: Theme.accent;
-                z: 90;
-
-                HorizontalLayout {
-                    padding-left: root.ui-unit;
-                    padding-right: root.ui-unit;
-                    spacing: root.ui-unit;
-                    alignment: center;
-
-                    Rectangle { horizontal-stretch: 1; background: transparent; }
-                    Text {
-                        text: @tr("UPDATER_TITLE" => "A New Version of Stremio TV Is Available");
-                        color: Theme.background;
-                        font-size: root.ui-unit;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
-                    PillButton {
-                        height: 2.5 * root.ui-unit;
-                        unit: root.ui-unit;
-                        label: @tr("UPDATER_INSTALL_BUTTON" => "Install");
-                        surface-color: Theme.text-primary;
-                        accent-color: Theme.background;
-                        clicked => { root.update-install(); }
-                    }
-                    Rectangle { horizontal-stretch: 1; background: transparent; }
-                    IconAction {
-                        width: 3 * root.ui-unit;
-                        height: 3 * root.ui-unit;
-                        unit: root.ui-unit;
-                        icon-source: @image-url("assets/images/icons/close.svg");
-                        accessible-name: @tr("BUTTON_CLOSE" => "Close");
-                        clicked => { root.updater-banner-dismissed = true; }
-                    }
-                }
-            }
 
             // Lower Content Area (Sidebar on left, main content page on right)
             HorizontalLayout {
@@ -1430,11 +1512,19 @@ export component MainWindow inherits Window {
                     z: 5;
                     unit: root.ui-unit;
                     active-tab: root.effective-active-tab;
-                    username: username == "Guest" ? "" : username;
+                    username: username == "Guest" ? "" : (root.stremio-profile-name != "" ? root.stremio-profile-name : username);
+                    addons-locked: root.stremio-addons-locked;
+                    avatar: root.stremio-profile-picture.width > 0 ? root.stremio-profile-picture : root.avatar-image;
                     initial: avatar-letter;
                     query <=> root.search-query;
                     find: root.finds;
+                    update-state: root.settings-update-state;
+                    update-version: root.settings-update-version;
+                    update-part: root.update-part;
+                    update-shown => { root.settings-update-action(); }
+                    update-now => { root.update-install(); }
                     change-tab(tab) => {
+                        if (tab == 13) { Lists.open(""); }
                         if (tab == 4) {
                             root.settings-active-category = 0;
                         } else if (tab == 2) {
@@ -1442,17 +1532,30 @@ export component MainWindow inherits Window {
                         }
                         // What was searched for doesn't belong to the other pages.
                         if (tab != 6) {
+                            Extras.person = "";
                             root.search-query = "";
                             root.search-asked = "";
                             app-shortcuts.focus();
                         }
                         root.tab-changed(tab);
                     }
+                    ideas: root.search-ideas.length;
+                    ideas-wanted(value) => { root.search-ideas-wanted(value); }
+                    idea-picked(line) => { root.search-idea-picked(line); }
                     search-edited(value) => { global-search-edited(value); }
                     search-accepted(value) => { global-search-submitted(value); }
                     profile-clicked => { root.profile-menu-open = !root.profile-menu-open; }
                     zoom-window => { root.window-zoom(); }
                     drag-window => { root.window-drag(); }
+
+                    if (side.ideas-out && root.search-ideas.length > 0 && root.effective-active-tab == 6) : SearchIdeas {
+                        x: side.field-x;
+                        y: side.field-y + 36 * self.u;
+                        u: root.ui-unit / 14;
+                        ideas: root.search-ideas;
+                        marked <=> side.marked;
+                        picked(line) => { root.search-idea-picked(line); side.leave-field(); app-shortcuts.focus(); }
+                    }
                 }
 
                 // Inner content area
@@ -1508,6 +1611,7 @@ export component MainWindow inherits Window {
                             root.library-continue-watching-mode = true;
                             board-see-all-continue-watching();
                         }
+                        rows-wanted => { root.home-rows-wanted(); }
                         see-all-clicked(index) => { board-see-all-clicked(index); }
                         catalog-visible(index) => { board-catalog-visible(index); }
                         catalog-retry(index) => { root.board-catalog-retry(index); }
@@ -1789,8 +1893,9 @@ export component MainWindow inherits Window {
                         subtitles-background-color <=> root.settings-subtitles-background-color;
                         subtitles-outline-color <=> root.settings-subtitles-outline-color;
                         user-email: root.username;
+                        user-name: root.stremio-profile-name;
                         user-id: settings-user-id;
-                        user-avatar: root.avatar-image;
+                        user-avatar: root.stremio-profile-picture.width > 0 ? root.stremio-profile-picture : root.avatar-image;
                         avatar-letter: root.username == "" ? "?" : root.avatar-letter;
                         request-login => { root.username = ""; }
                         authenticated: root.username != "" && root.username != "Guest";
@@ -1812,8 +1917,11 @@ export component MainWindow inherits Window {
                         shell-version: settings-shell-version;
                         update-state: settings-update-state;
                         update-version: settings-update-version;
-                        update-action-kind: settings-update-action-kind;
-                        update-action-enabled: settings-update-action-enabled;
+                        update-part: root.update-part;
+                        auto-update: root.settings-auto-update;
+                        change-auto-update(on) => { root.settings-change-auto-update(on); }
+                        buttons-left: root.settings-buttons-left;
+                        change-buttons-left(left) => { root.settings-change-buttons-left(left); }
 
                         streaming-seeding: settings-streaming-seeding;
                         streaming-dht: settings-streaming-dht;
@@ -1827,6 +1935,19 @@ export component MainWindow inherits Window {
                         refresh-icon: refresh-icon;
                         folder-icon: folder-icon;
 
+                        stremio-profiles: root.stremio-profiles;
+                        stremio-profiles-editable: root.stremio-profiles-editable;
+                        subtitle-sync: root.subtitle-sync;
+                        subtitle-sync-changed(on) => { root.subtitle-sync-changed(on); }
+                        pin-waits: root.pin-waits;
+                        pin-wait: root.pin-wait;
+                        pin-wait-chosen(value) => { root.pin-wait-chosen(value); }
+                        subtitles-second: root.settings-subtitles-second;
+                        subtitles-second-options: root.settings-subtitles-second-options;
+                        change-subtitles-second(value) => { root.settings-change-subtitles-second(value); }
+                        stremio-profiles-switchable: root.stremio-profiles-switchable;
+                        stremio-profiles-room: root.stremio-profiles-room;
+                        choose-stremio-profile(editing) => { root.choose-stremio-profile(editing); }
                         local-profiles: root.local-profiles;
                         active-profile-id: root.profile-picker-selected-id;
                         profile-error-message: root.profile-manager-error != "" ? root.profile-manager-error : root.profile-picker-error;
@@ -1902,6 +2023,41 @@ export component MainWindow inherits Window {
                         change-esc-exit-fullscreen(val) => { settings-change-esc-exit-fullscreen(val); }
                         change-quit-on-close(val) => { settings-change-quit-on-close(val); }
                         open-external-url(url) => { root.open-external-url(url); }
+                    }
+
+                    if (root.effective-active-tab == 13) : PlaylistsPage {
+                        width: parent.width;
+                        height: parent.height;
+                        unit: root.ui-unit;
+                        title-opened(id, kind) => { root.board-item-selected(id, kind, ""); }
+                    }
+
+                    if (root.effective-active-tab == 12) : LivePage {
+                        width: parent.width;
+                        height: parent.height;
+                        unit: root.ui-unit;
+                        sources: root.live-sources;
+                        source: root.live-source;
+                        chips: root.live-chips;
+                        chip: root.live-chip;
+                        day: root.live-day;
+                        today: root.live-today;
+                        guide: root.live-guide;
+                        on: root.live-on;
+                        next: root.live-next;
+                        channels: root.live-channels;
+                        hours: root.live-hours;
+                        now: root.live-now;
+                        opens: root.live-opens;
+                        loading: root.live-loading;
+                        failed: root.live-failed;
+                        addons-locked: root.stremio-addons-locked;
+                        source-chosen(name) => { root.live-source-chosen(name); }
+                        chip-chosen(name) => { root.live-chip-chosen(name); }
+                        day-moved(by) => { root.live-day-moved(by); }
+                        watch(id, kind) => { root.live-watch(id, kind); }
+                        again => { root.live-again(); }
+                        browse-addons => { root.tab-changed(3); }
                     }
 
                     if (root.effective-active-tab == 5) : CalendarPage {
@@ -2027,6 +2183,7 @@ export component MainWindow inherits Window {
         // (While it comes in, a second click isn't for what's under it.)
         if (root.effective-show-details && !root.details-in) : TouchArea { z: 499; scroll-event => { return accept; } }
         if (root.effective-show-details) : DetailsPage {
+            covered: root.effective-show-player;
             x: 0px;
             y: 0px;
             width: 100%;
@@ -2130,6 +2287,13 @@ export component MainWindow inherits Window {
                 && root.debug-preview-state == "series-season-menu";
             episode-names: detail-episode-names;
             active-episode-idx <=> root.detail-active-episode-idx;
+            is-channel: root.detail-is-channel;
+            season-state: root.season-state;
+            season-part: root.season-part;
+            season-seen => { root.season-seen(); }
+            season-download(most) => { root.season-download(most); }
+            season-stop => { root.season-stop(); }
+            show-downloads => { root.tab-changed(7); }
             episodes: detail-episodes;
             in-stream-view: root.debug-preview-enabled && root.debug-preview-page == 7
                 ? (root.debug-preview-state == "series-streams"
@@ -2211,6 +2375,13 @@ export component MainWindow inherits Window {
         }
         }
 
+        if (Live.due) : LiveReminder {
+            u: root.ui-unit / 14;
+            x: parent.width - self.width - 22 * self.u;
+            y: 62 * self.u;
+            z: 1100;
+        }
+
         if (root.effective-show-player) : PlayerPage {
             width: 100%;
             height: 100%;
@@ -2223,6 +2394,12 @@ export component MainWindow inherits Window {
             
             item-title: player-title;
             heading: root.player-heading;
+            clock-now: root.player-clock;
+            ends: root.player-ends;
+            live: root.player-live;
+            live-from: root.player-live-from;
+            live-to: root.player-live-to;
+            live-part: root.player-live-part;
             line: root.player-line;
             source-id: root.player-source-of == root.player-active-video-id ? root.player-source-id : "";
             has-sources: root.player-of-title;
@@ -2245,7 +2422,7 @@ export component MainWindow inherits Window {
                 ? (root.debug-preview-state == "paused" || root.debug-preview-state == "player-error")
                 : player-paused;
             volume <=> player-volume;
-            muted: player-muted;
+            muted <=> player-muted;
             progress: player-progress;
             duration-seconds: player-duration-seconds;
             elapsed-time-str: player-elapsed-time-str;
@@ -2335,6 +2512,16 @@ export component MainWindow inherits Window {
             show-playlist-drawer <=> root.player-show-playlist-drawer;
             active-shader-preset <=> root.player-active-shader-preset;
             ambient-light: root.player-ambient-light;
+            louder-voices: root.player-louder-voices;
+            night-sound: root.player-night-sound;
+            change-sound(voices, night) => { root.player-change-sound(voices, night); }
+            show-subtitles(shown) => { root.player-show-subtitles(shown); }
+            chapters: root.player-chapters;
+            show-chapters <=> root.player-show-chapters;
+            chapters-opened => { root.player-chapters-opened(); }
+            still-watching <=> root.player-still-watching;
+            about: root.player-about;
+            facts: root.player-facts;
             shader-preset-available: root.player-shader-preset-available;
             shader-status: root.player-shader-status;
             thumbnail-preview: root.player-thumbnail-preview;
@@ -2450,22 +2637,25 @@ export component MainWindow inherits Window {
 
                     Rectangle {
                         height: 54 * account.u;
-                        Portrait { x: 9 * account.u; width: 36 * account.u; picture: root.avatar-image; letter: root.username == "" ? "?" : root.avatar-letter; }
+                        Portrait { x: 9 * account.u; width: 36 * account.u; picture: root.stremio-profile-picture.width > 0 ? root.stremio-profile-picture : root.avatar-image; letter: root.username == "" ? "?" : root.avatar-letter; }
                         Text {
                             x: 55 * account.u;
                             y: 9 * account.u;
                             width: parent.width - 64 * account.u;
-                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous User") : root.username;
+                            text: account.guest ? @tr("ANONYMOUS_USER" => "Anonymous User") : (root.stremio-profile-name != "" ? root.stremio-profile-name : root.username);
                             color: white; font-family: Tv.text-font; font-size: 13 * account.u; font-weight: 600; overflow: elide;
                         }
                         Text {
                             x: 55 * account.u;
                             y: 27 * account.u;
-                            text: account.guest ? @tr("Not signed in") : @tr("Stremio account");
+                            width: parent.width - 64 * account.u;
+                            overflow: elide;
+                            text: account.guest ? @tr("Not signed in") : (root.stremio-profile-name != "" ? root.username : @tr("Stremio account"));
                             color: Tv.second; font-family: Tv.text-font; font-size: 11 * account.u;
                         }
                     }
                     MenuLine { u: account.u; }
+                    if (root.stremio-profiles-switchable) : MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/users.svg"); label: @tr("Switch Profile…"); clicked => { root.choose-stremio-profile(false); } }
                     MenuRow {
                         u: account.u;
                         icon: root.is-fullscreen ? @image-url("assets/images/icons/tv/minimize-2.svg") : @image-url("assets/images/icons/tv/maximize-2.svg");
@@ -2473,7 +2663,7 @@ export component MainWindow inherits Window {
                         clicked => { root.profile-menu-open = false; root.toggle-fullscreen(); }
                     }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/settings.svg"); label: @tr("SETTINGS" => "Settings"); value: "Ctrl ,"; clicked => { root.profile-menu-open = false; root.tab-changed(4); } }
-                    MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/puzzle.svg"); label: @tr("ADDONS" => "Addons"); clicked => { root.profile-menu-open = false; root.tab-changed(3); } }
+                    if (!root.stremio-addons-locked) : MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/puzzle.svg"); label: @tr("ADDONS" => "Addons"); clicked => { root.profile-menu-open = false; root.tab-changed(3); } }
                     MenuLine { u: account.u; }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/link.svg"); label: @tr("PLAY_URL_MAGNET_LINK" => "Play URL/Magnet Link"); clicked => { root.profile-menu-open = false; root.play-url-magnet-from-clipboard(); } }
                     MenuRow { u: account.u; icon: @image-url("assets/images/icons/tv/circle-question-mark.svg"); label: @tr("HELP_FEEDBACK" => "Help & Feedback"); clicked => { root.profile-menu-open = false; root.open-external-url("https://stremio.zendesk.com/"); } }
@@ -2515,10 +2705,10 @@ export component MainWindow inherits Window {
             double-clicked => { root.window-zoom(); }
         }
 
-        // Pages with the sidebar have the window's buttons on their own, at the top right.
+        // Pages with the sidebar have the window's buttons on their own, at the top.
         if (root.title-strip == 0px && !root.is-fullscreen && !root.player-pip-active
             && !root.effective-show-player) : Lights {
-            x: parent.width - self.width - 22 * self.u;
+            x: Tv.lights-left ? 22 * self.u : parent.width - self.width - 22 * self.u;
             y: 24 * self.u;
             z: 2000;
             u: root.ui-unit / 14;
@@ -2548,8 +2738,9 @@ export component MainWindow inherits Window {
         }
 
         // The way in, once each time the app starts.
+        // (Before anything else, also before somebody says who is watching.)
         if (root.opening) : Opening {
-            z: 1900;
+            z: 1960;
             film: root.opening-film;
             frame: root.opening-frame;
             over: root.opening-over;
@@ -2579,12 +2770,28 @@ export component MainWindow inherits Window {
             }
         }
 
+        // What the controller is on.
+        if (Pad.on) : Rectangle {
+            private property <length> out: 3 * root.ui-unit / 14;
+            z: 6000;
+            x: Pad.ring-x - self.out;
+            y: Pad.ring-y - self.out;
+            width: Pad.ring-width + 2 * self.out;
+            height: Pad.ring-height + 2 * self.out;
+            border-radius: Pad.round + self.out;
+            border-width: 2.5 * root.ui-unit / 14;
+            border-color: white;
+            opacity: Pad.ring ? 1 : 0;
+            animate opacity { duration: 160ms; }
+        }
+
         event-dialog := EventModal {
             width: 100%;
             height: 100%;
             z: 2050;
             unit: root.ui-unit;
-            open: root.event-modal-open;
+            // (After who is watching, not on top of it.)
+            open: root.event-modal-open && !root.show-stremio-picker;
             event-id: root.event-modal-id;
             title: root.event-modal-title;
             message: root.event-modal-message;
@@ -2605,6 +2812,46 @@ export component MainWindow inherits Window {
             selected-id <=> root.profile-picker-selected-id;
             error-message: root.profile-picker-error;
             selected(id, pin) => { root.profile-picker-selected(id, pin); }
+        }
+
+        HomeRows {
+            width: 100%;
+            height: 100%;
+            z: 1700;
+            unit: root.ui-unit;
+            open: root.home-rows-open;
+            rows: root.home-rows;
+            moved(row, to) => { root.home-row-moved(row, to); }
+            hide(row, hidden) => { root.home-row-hidden(row, hidden); }
+            rename(row, title) => { root.home-row-named(row, title); }
+            reset => { root.home-rows-reset(); }
+            done => { root.home-rows-done(); app-shortcuts.focus(); }
+        }
+
+        who := StremioProfiles {
+            width: 100%;
+            height: 100%;
+            visible: self.there;
+            shown: root.show-stremio-picker;
+            skip => { root.opening = false; root.opening-done(); }
+            waits: root.opening && !(root.opening-film && root.opening-over);
+            lands: !root.opening && root.effective-active-tab != 10;
+            z: 1950;
+            unit: root.ui-unit;
+            profiles: self.there ? root.stremio-profiles : [];
+            own: root.stremio-profile-own;
+            pictures: root.show-stremio-picker ? root.stremio-pictures : [];
+            error-message <=> root.stremio-picker-error;
+            busy: root.stremio-picker-busy;
+            gate: root.stremio-picker-gate;
+            editable: root.stremio-profiles-editable;
+            room: root.stremio-profiles-room;
+            editing <=> root.stremio-picker-editing;
+            chosen(id, pin) => { root.stremio-profile-chosen(id, pin); }
+            save(id, name, avatar, change-pin, pin, copies, manages) => { root.stremio-profile-save(id, name, avatar, change-pin, pin, copies, manages); }
+            remove(id) => { root.stremio-profile-remove(id); }
+            sign-out => { root.logout(); }
+            close => { root.show-stremio-picker = false; root.stremio-picker-editing = false; }
         }
 
         if (root.show-profile-manager) : ProfileManager {
@@ -2790,11 +3037,13 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             spacing: 0px;
                             GuideSectionTitle { unit: root.ui-unit; text: @tr("GAMEPAD_SECTION_NAVIGATION" => "Navigation"); }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NAVIGATE" => "Navigate"); keys: "L stick"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NAVIGATE" => "Navigate"); keys: "L stick, ✚"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SELECT" => "Select"); keys: "A / ✕"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_BACK" => "Back"); keys: "B / ○"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_FULLSCREEN" => "Full Screen"); keys: "Y / △"; }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Guide"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("More"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("Scroll"); keys: "R stick"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_GUIDE" => "Guide"); keys: "☰"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PREV_TAB" => "Previous Tab"); keys: "LB / L1"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_NEXT_TAB" => "Next Tab"); keys: "RB / R1"; }
                         }
@@ -2803,7 +3052,8 @@ export component MainWindow inherits Window {
                             horizontal-stretch: 1;
                             spacing: 0px;
                             GuideSectionTitle { unit: root.ui-unit; text: @tr("GAMEPAD_SECTION_PLAYER" => "Player"); }
-                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PLAY_PAUSE" => "Play, Pause"); keys: "X / □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_PLAY_PAUSE" => "Play, Pause"); keys: "A, X / ✕, □"; }
+                            GuideRow { unit: root.ui-unit; label: @tr("The player’s buttons"); keys: "L stick ↑ ↓"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_BACK" => "Seek Backward"); keys: "R stick ←"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_SEEK_FWD" => "Seek Forward"); keys: "R stick →"; }
                             GuideRow { unit: root.ui-unit; label: @tr("GAMEPAD_ACTION_VOL_UP" => "Volume Up"); keys: "R stick ↑"; }
@@ -2820,9 +3070,9 @@ export component MainWindow inherits Window {
             z: 2000;
             unit: root.ui-unit;
             open: root.update-dialog-open;
-            title: @tr("UPDATER_TITLE" => "A New Version of Stremio TV Is Available");
+            title: @tr("What's new in Stremio TV {}", root.update-dialog-version);
             dialog-width: 42 * root.ui-unit;
-            dialog-height: 34 * root.ui-unit;
+            dialog-height: 26 * root.ui-unit;
             actions: [
                 {
                     id: "later",
@@ -2837,7 +3087,7 @@ export component MainWindow inherits Window {
                     label: root.update-installing
                         ? @tr("Updating…")
                         : (root.update-dialog-can-install
-                            ? @tr("UPDATER_INSTALL_BUTTON" => "Install Now")
+                            ? (root.settings-update-state == 6 ? @tr("Restart to Update") : @tr("Update Now"))
                             : @tr("View on GitHub")),
                     icon: @image-url("assets/images/icons/download.svg"),
                     has-icon: true,
@@ -2863,39 +3113,29 @@ export component MainWindow inherits Window {
             VerticalLayout {
                 spacing: root.ui-unit;
 
-                Text {
-                    text: @tr("Stremio TV {} is ready to install", root.update-dialog-version);
-                    color: Theme.text-primary;
-                    font-size: 1.15 * root.ui-unit;
-                    font-weight: 700;
-                    wrap: word-wrap;
-                }
-
-                Rectangle {
-                    height: 1px;
-                    background: Theme.overlay;
-                }
-
                 ScrollView {
                     vertical-stretch: 1;
                     viewport-width: self.width;
+                    viewport-height: max(news.preferred-height, self.visible-height);
                     horizontal-scrollbar-policy: always-off;
                     mouse-drag-pan-enabled: true;
 
-                    StyledText {
+                    news := StyledText {
+                        y: 0;
                         width: parent.width;
+                        height: self.preferred-height;
                         text: root.update-dialog-notes;
                         default-color: Theme.text-primary;
-                        default-font-size: 0.9 * root.ui-unit;
+                        default-font-size: 0.95 * root.ui-unit;
                     }
                 }
 
                 if (root.update-dialog-status-state != 0) : Text {
                     text: root.update-dialog-status-state == 1
-                        ? @tr("Downloading Stremio TV {}…", root.update-dialog-version)
+                        ? @tr("Downloading… {} %. It restarts by itself when it's done.", floor(root.update-part * 100))
                         : (root.update-dialog-status-state == 2
                             ? @tr("Could not open the GitHub release page.")
-                            : @tr("The update could not be downloaded or launched."));
+                            : @tr("The update couldn't be downloaded. Try again in a while."));
                     color: root.update-installing ? Theme.accent : Theme.danger;
                     font-size: 0.85 * root.ui-unit;
                     font-weight: 600;

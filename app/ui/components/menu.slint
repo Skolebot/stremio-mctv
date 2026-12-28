@@ -100,6 +100,8 @@ export component CardMenu inherits Rectangle {
             : id == "unwatched" ? @tr("Mark as Unwatched")
             : id == "season" ? @tr("Mark the Season as Watched")
             : id == "season-not" ? @tr("Mark the Season as Unwatched")
+            : id == "list" ? @tr("Add to Playlist…")
+            : id == "list-new" ? @tr("New Playlist")
             : id == "dismiss" ? @tr("Remove from Continue Watching")
             : id;
     }
@@ -109,6 +111,8 @@ export component CardMenu inherits Rectangle {
             : id == "drop" ? @image-url("../assets/images/icons/tv/trash-2.svg")
             : id == "watched" || id == "season" ? @image-url("../assets/images/icons/tv/eye.svg")
             : id == "unwatched" || id == "season-not" ? @image-url("../assets/images/icons/tv/eye-off.svg")
+            : id == "list" ? @image-url("../assets/images/icons/tv/list-plus.svg")
+            : id == "list-new" ? @image-url("../assets/images/icons/tv/plus.svg")
             : id == "dismiss" ? @image-url("../assets/images/icons/tv/circle-x.svg")
             : @image-url("../assets/images/icons/tv/info.svg");
     }
@@ -128,8 +132,8 @@ export component CardMenu inherits Rectangle {
             if (entry.line) : MenuLine { u: root.u; }
             MenuRow {
                 u: root.u;
-                icon: root.sign(entry.id);
-                label: root.words(entry.id);
+                icon: entry.label != "" ? @image-url("../assets/images/icons/tv/list-video.svg") : root.sign(entry.id);
+                label: entry.label != "" ? entry.label : root.words(entry.id);
                 clicked => { Menus.open = false; Menus.picked(entry.id); }
             }
         }

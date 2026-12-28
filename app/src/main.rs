@@ -48,6 +48,7 @@ pub mod diagnostics;
 pub mod downloads;
 mod file_dialog;
 mod gpu_prewarm;
+mod home_rows;
 pub mod image_cache;
 pub mod integrations;
 pub mod local_library;
@@ -65,6 +66,7 @@ mod paths;
 mod performance;
 mod playback;
 mod player_features;
+mod pin_timer;
 mod position;
 #[cfg(feature = "plugins")]
 mod plugins;
@@ -74,12 +76,16 @@ pub mod profiles;
 pub mod ratings;
 pub mod runtime_host;
 pub mod secure_settings;
+mod season_downloads;
 mod shaders;
 mod shortcuts;
 mod shrink;
 mod single_instance;
+mod subtitle_sync;
 mod taskbar_media;
 mod thumbnail_preview;
+mod profile_card;
+mod stremio_profiles;
 mod stream_badges;
 mod trailer_links;
 mod tray;
@@ -99,6 +105,18 @@ mod logger;
 mod navigation;
 mod next_source;
 mod film_link;
+mod film_parts;
+mod friend_ratings;
+mod friends;
+mod gamepad;
+mod offline;
+mod live_kept;
+mod subtitle_match;
+mod people;
+mod playlists;
+mod filler;
+mod player_habits;
+mod youtube;
 mod theintrodb;
 mod updater;
 
@@ -129,6 +147,9 @@ async fn run_application() -> anyhow::Result<()> {
 
     let profile = performance::ProfileConfig::from_args(std::env::args());
 
+    if updater::being_replaced() {
+        return Ok(());
+    }
     let primary_instance = match single_instance::acquire(std::env::args_os()).await? {
         single_instance::InstanceStartup::Primary(instance) => instance,
         single_instance::InstanceStartup::Forwarded => return Ok(()),
@@ -222,6 +243,7 @@ async fn run_app(
     ui.set_loading(true);
     let os_media_session = Arc::new(media_session::MediaSession::for_window(&ui));
     shortcuts::install_platform_shortcuts(&ui, os_media_session.clone());
+    gamepad::setup(&ui);
 
     // Request the native window before scheduling any optional shell service or
     // application-engine work. The event loop below owns first-paint priority.
@@ -252,6 +274,7 @@ async fn run_app(
                 None
             }
         };
+        updater::setup_unseen(&startup_ui, &installer_request);
         let updater = updater::setup(&startup_ui, tray.as_ref(), installer_request);
         let failure_ui = startup_ui.as_weak();
         let result = finish_startup(
@@ -411,6 +434,7 @@ async fn finish_startup(
     core_env::install_credential_store(credential_store.clone());
     secure_settings::install(credential_store.clone());
     integrations::install(credential_store.clone());
+    stremio_profiles::install(credential_store.clone());
     let download_manager = Arc::new(downloads::DownloadManager::new(credential_store, 2));
     let active_profile_id = profiles::active_profile_id()
         .await
@@ -549,6 +573,8 @@ async fn finish_startup(
         image_cache::set_refresh_callback(move |completed_urls| {
             if let Some(ui) = ui_weak_refresh.upgrade() {
                 models::refresh_cached_media_images(&ui, &completed_urls);
+                playlists::pictures_came(&ui);
+                friends::pictures_came(&ui, &completed_urls);
             }
         });
     }
@@ -718,6 +744,7 @@ async fn finish_startup(
         navigation.clone(),
         download_manager.clone(),
     );
+    season_downloads::setup(&ui, &runtime, &download_manager, &playback_selections);
     downloads::setup_ui_callbacks(
         &ui,
         download_manager.clone(),
@@ -734,6 +761,10 @@ async fn finish_startup(
         download_manager.clone(),
     );
     setup_profile_management(&ui);
+    stremio_profiles::setup(&ui, &runtime, &navigation, {
+        let (playback, selections) = (native_playback_bridge.clone(), playback_selections.clone());
+        Arc::new(move |ui| leave_profile(ui, playback.as_ref(), &selections))
+    });
     setup_integration_management(&ui);
     setup_operations(&ui);
     let mut download_progress = download_manager.subscribe();
@@ -775,6 +806,7 @@ async fn finish_startup(
             ui.set_calendar_loading(true);
         }
     }
+    stremio_profiles::start(&ui, &runtime).await;
     ui.set_loading(false);
     callbacks::trigger_initial_load(&runtime);
     let command_task = deep_link::start_command_receiver(
@@ -795,6 +827,36 @@ async fn finish_startup(
         updater,
         download_ui_task,
     })
+}
+
+/// Nothing of who was watching stays on the screen.
+fn leave_profile(
+    ui: &MainWindow,
+    playback: Option<&mpv_integration::NativePlaybackBridge>,
+    playback_selections: &playback::PlaybackSelections,
+) {
+    if let Some(playback) = playback {
+        playback.stop_for_profile_switch();
+    }
+    playback_selections.clear();
+    metadata_enrichment::clear();
+    ui.set_stream_links(Default::default());
+    ui.set_stream_menu(Default::default());
+    ui.set_stream_menu_all(Default::default());
+    ui.set_detail_stream_providers(slint::ModelRc::new(slint::VecModel::from(vec![
+        "All".into(),
+    ])));
+    ui.set_show_profile_picker(false);
+    ui.set_profile_picker_error("".into());
+    ui.set_show_details(false);
+    ui.set_show_player(false);
+    ui.set_search_query("".into());
+    ui.set_search_asked("".into());
+    ui.set_detail_enrichment_id("".into());
+    ui.set_detail_enrichment_summary("".into());
+    ui.set_detail_enrichment_attribution_url("".into());
+    ui.set_addons_community_adult_unlocked(false);
+    ui.set_addons_community_owner_pin("".into());
 }
 
 fn setup_live_profile_switch(
@@ -890,28 +952,7 @@ fn setup_live_profile_switch(
                     let target_id_for_ui = target_id.clone();
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = weak.upgrade() {
-                            if let Some(playback) = playback.as_ref() {
-                                playback.stop_for_profile_switch();
-                            }
-                            playback_selections.clear();
-                            metadata_enrichment::clear();
-                            ui.set_stream_links(Default::default());
-                            ui.set_stream_menu(Default::default());
-                            ui.set_stream_menu_all(Default::default());
-                            ui.set_detail_stream_providers(slint::ModelRc::new(
-                                slint::VecModel::from(vec!["All".into()]),
-                            ));
-                            ui.set_show_profile_picker(false);
-                            ui.set_profile_picker_error("".into());
-                            ui.set_show_details(false);
-                            ui.set_show_player(false);
-                            ui.set_search_query("".into());
-                            ui.set_search_asked("".into());
-                            ui.set_detail_enrichment_id("".into());
-                            ui.set_detail_enrichment_summary("".into());
-                            ui.set_detail_enrichment_attribution_url("".into());
-                            ui.set_addons_community_adult_unlocked(false);
-                            ui.set_addons_community_owner_pin("".into());
+                            leave_profile(&ui, playback.as_ref(), &playback_selections);
                             navigation
                                 .dispatch_and_project(&ui, NavigationIntent::SelectTab(Tab::Board));
                             runtime_for_ui.dispatch(stremio_core::runtime::RuntimeAction {
@@ -1754,5 +1795,7 @@ fn sync_tab_from_model(
             }
         }
         Tab::Downloads => {}
+        Tab::Live => models::live::opened(ui, runtime),
+        Tab::Playlists => playlists::show(ui),
     }
 }

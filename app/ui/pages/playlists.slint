@@ -1,0 +1,250 @@
+// Playlists: all of them as pictures, and one of them with what's in it.
+import { Theme } from "../theme.slint";
+import { Motion, Page, Pad } from "../components/motion.slint";
+import { Tv, TvHeading, TvPlay, TvPill, EdgeFade, RoundButton } from "../components/cinema.slint";
+import { EmptyState } from "../components/feedback.slint";
+import { NativeTextField } from "../components/text_input.slint";
+import { ButtonSurface } from "../components/button.slint";
+
+export struct PlaylistCard {
+    id: string,
+    name: string,
+    note: string,
+    // Up to four posters.
+    pictures: [image],
+}
+
+export struct PlaylistEntry {
+    id: string,
+    kind: string,
+    title: string,
+    note: string,
+    picture: image,
+}
+
+export global Lists {
+    in-out property <[PlaylistCard]> all;
+    // The one that's open, or nothing.
+    in-out property <string> open-id;
+    in-out property <string> name;
+    in-out property <string> note;
+    in-out property <[image]> pictures;
+    in-out property <[PlaylistEntry]> items;
+    callback open(string);
+    callback create();
+    callback rename(string);
+    callback delete();
+    callback remove(int);
+    callback move(int, int);
+    // From this one on, or in no order.
+    callback play(int, bool);
+    callback go-on();
+}
+
+// A list's picture: its first posters, side by side.
+component Tiles inherits Rectangle {
+    in property <[image]> pictures;
+    in property <length> u;
+    border-radius: 12 * u;
+    clip: true;
+    background: #2c2c2e;
+    if (root.pictures.length == 0) : Image { width: 34 * u; height: 34 * u; source: @image-url("../assets/images/icons/tv/list-video.svg"); colorize: #ffffff59; }
+    for picture[i] in root.pictures : Rectangle {
+        x: i * parent.width / root.pictures.length;
+        width: parent.width / root.pictures.length + 1px;
+        height: parent.height;
+        clip: true;
+        Image { width: parent.width; height: parent.height; source: picture; image-fit: cover; }
+    }
+}
+
+component ListTile inherits Rectangle {
+    in property <PlaylistCard> card;
+    in property <length> u;
+    callback clicked;
+    private property <float> up: area.pressed ? 0.98 : area.has-hover && !Pad.on ? 1.03 : 1;
+    animate up { duration: 260ms; easing: cubic-bezier(0.25, 1, 0.4, 1); }
+    accessible-role: button;
+    accessible-label: root.card.name + ". " + root.card.note;
+    accessible-action-default => { root.clicked(); }
+    Tiles {
+        x: (parent.width - self.width) / 2;
+        y: (parent.width * 9 / 16 - self.height) / 2;
+        width: parent.width * root.up;
+        height: parent.width * 9 / 16 * root.up;
+        u: root.u;
+        pictures: root.card.pictures;
+        border-width: 1px;
+        border-color: #ffffff1f;
+    }
+    Text { x: 2 * u; y: parent.width * 9 / 16 + 9 * u; width: parent.width - 4 * u; text: root.card.name; color: Tv.label; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; overflow: elide; }
+    Text { x: 2 * u; y: parent.width * 9 / 16 + 27 * u; width: parent.width - 4 * u; text: root.card.note; color: Tv.second; font-family: Tv.text-font; font-size: 12 * u; overflow: elide; }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component EntryRow inherits Rectangle {
+    in property <PlaylistEntry> entry;
+    in property <int> at;
+    in property <int> count;
+    in property <length> u;
+    callback play;
+    callback see;
+    height: 70 * u;
+    border-radius: 14 * u;
+    private property <bool> on: area.has-hover || up.has-hover || down.has-hover || out.has-hover || info.has-hover;
+    background: root.on ? #ffffff17 : transparent;
+    animate background { duration: 140ms; }
+    accessible-role: button;
+    accessible-label: root.entry.title + ". " + root.entry.note;
+    accessible-action-default => { root.play(); }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.play(); } }
+    Text { x: 6 * u; width: 28 * u; text: root.at + 1; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; horizontal-alignment: center; vertical-alignment: center; visible: !area.has-hover; }
+    Image { x: 12 * u; width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/play.svg"); colorize: white; visible: area.has-hover; }
+    Rectangle {
+        x: 44 * u; width: 37 * u; height: 54 * u; border-radius: 6 * u; clip: true; background: #2c2c2e;
+        Image { width: parent.width; height: parent.height; source: root.entry.picture; image-fit: cover; }
+    }
+    Text { x: 96 * u; y: 17 * u; width: max(0px, root.width - self.x - buttons.width - 26 * u); text: root.entry.title; color: Tv.label; font-family: Tv.text-font; font-size: 14.5 * u; font-weight: 600; overflow: elide; }
+    Text { x: 96 * u; y: 38 * u; width: max(0px, root.width - self.x - buttons.width - 26 * u); text: root.entry.note; color: Tv.second; font-family: Tv.text-font; font-size: 12.5 * u; overflow: elide; }
+    buttons := HorizontalLayout {
+        x: parent.width - self.width - 12 * u;
+        width: self.preferred-width;
+        height: 30 * u;
+        spacing: 6 * u;
+        // (Always there for the touch of a controller, seen when the row is pointed at.)
+        opacity: root.on ? 1 : 0;
+        up := RoundButton { width: 30 * u; u: root.u; icon-size: 16 * u; background: self.has-hover ? #ffffff2e : #ffffff17; icon: @image-url("../assets/images/icons/tv/chevron-up.svg"); accessible-name: @tr("Move Up"); enabled: root.at > 0; clicked => { Lists.move(root.at, -1); } }
+        down := RoundButton { width: 30 * u; u: root.u; icon-size: 16 * u; background: self.has-hover ? #ffffff2e : #ffffff17; icon: @image-url("../assets/images/icons/tv/chevron-down.svg"); accessible-name: @tr("Move Down"); enabled: root.at < root.count - 1; clicked => { Lists.move(root.at, 1); } }
+        info := RoundButton { width: 30 * u; u: root.u; icon-size: 16 * u; background: self.has-hover ? #ffffff2e : #ffffff17; icon: @image-url("../assets/images/icons/tv/info.svg"); accessible-name: @tr("Details"); clicked => { root.see(); } }
+        out := RoundButton { width: 30 * u; u: root.u; icon-size: 15 * u; background: self.has-hover ? #ffffff2e : #ffffff17; icon: @image-url("../assets/images/icons/tv/x.svg"); accessible-name: @tr("Remove from Playlist"); clicked => { Lists.remove(root.at); } }
+    }
+}
+
+export component PlaylistsPage inherits Page {
+    in property <length> unit: Theme.root-font-size;
+    callback title-opened(string, string);
+    private property <length> u: root.unit / 14;
+    private property <length> edge: 38 * u;
+    private property <bool> inside: Lists.open-id != "";
+    private property <bool> naming;
+    private property <bool> sure;
+    private property <string> open-id: Lists.open-id;
+    changed open-id => { root.naming = false; root.sure = false; }
+    background: transparent;
+
+    if (!root.inside && Lists.all.length > 0) : Flickable {
+        private property <int> columns: max(2, floor((root.width - 2 * root.edge + 22 * u) / (250 * u)));
+        private property <length> across: (root.width - 2 * root.edge - (self.columns - 1) * 22 * u) / self.columns;
+        private property <length> tall: self.across * 9 / 16 + 66 * u;
+        y: 76 * u;
+        height: root.height - 76 * u;
+        interactive: false;
+        viewport-width: self.width;
+        viewport-height: max(self.height, ceil(Lists.all.length / self.columns) * self.tall + 40 * u);
+        for card[i] in Lists.all : ListTile {
+            x: root.edge + mod(i, parent.columns) * (parent.across + 22 * u);
+            y: 8 * u + floor(i / parent.columns) * parent.tall;
+            width: parent.across;
+            height: parent.tall - 20 * u;
+            u: root.u;
+            card: card;
+            clicked => { Lists.open(card.id); }
+        }
+    }
+    if (!root.inside) : HorizontalLayout {
+        y: 0;
+        height: 76 * u;
+        padding-left: root.edge;
+        padding-right: Tv.free-right * u;
+        padding-top: 14 * u;
+        padding-bottom: 28 * u;
+        spacing: 14 * u;
+        TvHeading { u: root.u; text: @tr("Playlists"); }
+        Rectangle { horizontal-stretch: 1; }
+        VerticalLayout { alignment: center; RoundButton {
+            width: 30 * u; height: 30 * u; u: root.u; icon-size: 16 * u;
+            background: self.has-hover ? #ffffff2e : #ffffff17;
+            icon: @image-url("../assets/images/icons/tv/plus.svg");
+            accessible-name: @tr("New Playlist");
+            clicked => { Lists.create(); root.naming = true; }
+        } }
+    }
+    if (!root.inside && Lists.all.length == 0) : EmptyState {
+        y: 76 * u;
+        height: root.height - 142 * u;
+        unit: root.unit;
+        icon-source: @image-url("../assets/images/icons/tv/list-video.svg");
+        title: @tr("No Playlists");
+        message: @tr("Right-click a film, a show or an episode and choose Add to Playlist.");
+    }
+
+    // ---- one of them
+    if (root.inside) : page := Flickable {
+        interactive: false;
+        viewport-width: self.width;
+        viewport-height: max(self.height, 254 * u + Lists.items.length * 74 * u + 40 * u);
+        changed viewport-y => { Motion.moved(); }
+        Tiles {
+            x: root.edge; y: 76 * u; width: 256 * u; height: 144 * u; u: root.u;
+            pictures: Lists.pictures;
+        }
+        VerticalLayout {
+            x: root.edge + 280 * u; y: 76 * u;
+            width: max(0px, root.width - self.x - root.edge);
+            height: 144 * u;
+            alignment: center;
+            spacing: 5 * u;
+            if (!root.naming) : Text { text: Lists.name; color: Tv.label; font-family: Tv.font; font-size: 30 * u; font-weight: 700; overflow: elide; }
+            if (root.naming) : HorizontalLayout {
+                alignment: start;
+                field := NativeTextField {
+                    width: min(340 * u, root.width - 360 * u);
+                    unit: root.unit;
+                    text: Lists.name;
+                    init => { self.focus-input(); }
+                    accepted => { Lists.rename(self.text); root.naming = false; }
+                    changed has-focus => { if (!self.has-focus && root.naming) { Lists.rename(self.text); root.naming = false; } }
+                }
+            }
+            Text { text: Lists.note; color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
+            HorizontalLayout {
+                padding-top: 8 * u;
+                alignment: start;
+                spacing: 10 * u;
+                if (Lists.items.length > 0) : TvPlay { u: root.u; clicked => { Lists.play(0, false); } }
+                if (Lists.items.length > 1) : TvPill { u: root.u; label: @tr("Shuffle"); clicked => { Lists.play(0, true); } }
+                RoundButton { u: root.u; width: 40 * u; height: 40 * u; icon-size: 16 * u; icon: @image-url("../assets/images/icons/tv/pencil.svg"); accessible-name: @tr("Rename"); clicked => { root.naming = !root.naming; } }
+                if (!root.sure) : RoundButton { u: root.u; width: 40 * u; height: 40 * u; icon-size: 16 * u; icon: @image-url("../assets/images/icons/tv/trash-2.svg"); accessible-name: @tr("Delete Playlist"); clicked => { if (Lists.items.length == 0) { Lists.delete(); } else { root.sure = true; } } }
+                if (root.sure) : ButtonSurface {
+                    width: 128 * u; height: 40 * u; border-radius: 20 * u;
+                    background: self.has-hover ? #ff453a : #ff453ad9;
+                    accessible-name: @tr("Delete Playlist");
+                    clicked => { root.sure = false; Lists.delete(); }
+                    Text { text: @tr("Delete Playlist"); color: white; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
+                }
+            }
+        }
+        for entry[i] in Lists.items : EntryRow {
+            x: root.edge - 8 * u;
+            y: 244 * u + i * 74 * u;
+            width: root.width - 2 * root.edge + 16 * u;
+            u: root.u;
+            entry: entry;
+            at: i;
+            count: Lists.items.length;
+            play => { Lists.play(i, false); }
+            see => { root.title-opened(entry.id, entry.kind); }
+        }
+        if (Lists.items.length == 0) : Text {
+            y: 280 * u; width: root.width; horizontal-alignment: center;
+            text: @tr("Right-click a film, a show or an episode and choose Add to Playlist.");
+            color: Tv.second; font-family: Tv.text-font; font-size: 14 * u;
+        }
+    }
+    if (root.inside) : RoundButton {
+        x: root.edge - 4 * u; y: 20 * u; width: 36 * u; height: 36 * u; u: root.u;
+        icon: @image-url("../assets/images/icons/tv/chevron-left.svg");
+        accessible-name: @tr("Back");
+        clicked => { Lists.open(""); }
+    }
+}

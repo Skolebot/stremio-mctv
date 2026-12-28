@@ -1,0 +1,221 @@
+// The rows on Home in a list: drag one to its place, hide it, or give it another name.
+import { Tv, RoundButton } from "cinema.slint";
+import { ModalDialog } from "overlays.slint";
+import { Motion } from "motion.slint";
+import { Theme } from "../theme.slint";
+
+export struct HomeRow {
+    key: string,
+    title: string,
+    // What it's called without a name of its own.
+    name: string,
+    addon: string,
+    hidden: bool,
+    // Where it is in the list.
+    place: int,
+    pictures: [image],
+}
+
+component Strip inherits Rectangle {
+    in property <length> u;
+    in property <HomeRow> one;
+    in property <bool> lifted;
+    in-out property <bool> naming;
+    callback hide;
+    callback rename(string);
+    border-radius: 14 * u;
+    background: self.lifted ? #56565a : #38383b;
+    animate background { duration: 160ms; }
+    transform-scale: self.lifted ? 1.025 : 1;
+    animate transform-scale { duration: 260ms; easing: Motion.spring; }
+    drop-shadow-blur: self.lifted ? 24 * u : 0px;
+    drop-shadow-offset-y: self.lifted ? 8 * u : 0px;
+    drop-shadow-color: self.lifted ? #00000080 : transparent;
+
+    Rectangle {
+        opacity: root.one.hidden ? 0.38 : 1;
+        animate opacity { duration: 200ms; }
+        // (The first lies on top, so it comes last.)
+        for _p[p] in root.one.pictures : Rectangle {
+            private property <int> n: root.one.pictures.length - 1 - p;
+            x: 10 * u + self.n * 15 * u;
+            width: 27 * u;
+            height: 40 * u;
+            border-radius: 5 * u;
+            clip: true;
+            background: #3a3a3c;
+            Image { width: 100%; height: 100%; source: root.one.pictures[parent.n]; image-fit: cover; }
+            Rectangle { border-radius: 5 * u; border-width: 1px; border-color: #00000059; }
+        }
+        if (root.one.pictures.length == 0) : Rectangle { x: 10 * u; width: 27 * u; height: 40 * u; border-radius: 5 * u; background: #ffffff1a; }
+        if (!root.naming) : Text {
+            x: 82 * u; y: 10 * u; width: parent.width - 210 * u; height: 18 * u;
+            text: root.one.title; color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; vertical-alignment: center; overflow: elide;
+        }
+        Text {
+            x: 82 * u; y: 29 * u; width: parent.width - 210 * u; height: 16 * u;
+            text: root.one.title != root.one.name ? root.one.name + "  ·  " + root.one.addon : root.one.addon; color: Tv.second; font-family: Tv.text-font; font-size: 11.5 * u; vertical-alignment: center; overflow: elide;
+        }
+    }
+    if (root.naming) : Rectangle {
+        x: 74 * u; y: 7 * u; width: parent.width - 200 * u; height: 23 * u;
+        border-radius: 7 * u;
+        background: #00000066;
+        border-width: 2 * u;
+        border-color: Tv.accent;
+        TouchArea { mouse-cursor: text; clicked => { name.focus(); } }
+        name := TextInput {
+            x: 8 * u; width: parent.width - 16 * u; height: parent.height;
+            text: root.one.title;
+            color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600;
+            single-line: true;
+            vertical-alignment: center;
+            selection-background-color: Tv.accent.with-alpha(0.6);
+            init => { self.focus(); self.select-all(); }
+            edited => { root.rename(self.text); }
+            accepted => { root.naming = false; }
+            key-pressed(e) => {
+                if (e.text != Key.Escape) { return reject; }
+                root.naming = false;
+                return accept;
+            }
+        }
+    }
+    RoundButton {
+        x: parent.width - 116 * u; width: 28 * u; height: 28 * u; u: root.u; icon-size: 14 * u;
+        background: root.naming ? Tv.accent : self.has-hover ? #ffffff2e : #ffffff14;
+        icon: root.naming ? @image-url("../assets/images/icons/tv/check.svg") : @image-url("../assets/images/icons/tv/pencil.svg");
+        accessible-name: @tr("Rename") + " " + root.one.title;
+        clicked => { root.naming = !root.naming; }
+    }
+    RoundButton {
+        x: parent.width - 80 * u; width: 28 * u; height: 28 * u; u: root.u; icon-size: 15 * u;
+        background: self.has-hover ? #ffffff2e : #ffffff14;
+        icon: root.one.hidden ? @image-url("../assets/images/icons/tv/eye-off.svg") : @image-url("../assets/images/icons/tv/eye.svg");
+        accessible-name: (root.one.hidden ? @tr("Show") : @tr("Hide")) + " " + root.one.title;
+        clicked => { root.hide(); }
+    }
+    Image { x: parent.width - 36 * u; width: 18 * u; height: 18 * u; source: @image-url("../assets/images/icons/tv/lines.svg"); colorize: Tv.third; }
+}
+
+export component HomeRows inherits Rectangle {
+    in property <length> unit: Theme.root-font-size;
+    in property <bool> open;
+    in property <[HomeRow]> rows;
+    callback moved(int, int);
+    callback hide(int, bool);
+    callback rename(int, string);
+    callback reset;
+    callback done;
+
+    private property <length> u: root.unit / 14;
+    private property <length> line: 60 * u;
+    // The one that's lifted, and where it is.
+    private property <int> held: -1;
+    private property <length> held-y;
+    private property <length> grip;
+    // The one whose name is being typed.
+    private property <int> naming: -1;
+    changed open => { root.held = -1; root.naming = -1; }
+    visible: root.open;
+
+    sheet := ModalDialog {
+        open: root.open;
+        unit: root.unit;
+        title: @tr("Edit Home");
+        dialog-width: 560 * u;
+        dialog-height: min(root.height * 0.86, root.rows.length * root.line + 156 * u);
+        actions: [{ id: "reset", label: @tr("Reset"), enabled: true }, { id: "done", label: @tr("Done"), primary: true, enabled: true }];
+        close-requested => { root.done(); }
+        action-triggered(id) => {
+            root.naming = -1;
+            if (id == "reset") { root.reset(); } else { root.done(); }
+        }
+
+        page := Flickable {
+            width: sheet.across;
+            height: sheet.room;
+            interactive: false;
+            viewport-width: self.width;
+            viewport-height: max(self.height, root.rows.length * root.line);
+
+            // Near an edge the list moves on by itself.
+            Timer {
+                interval: 16ms;
+                running: root.held >= 0;
+                triggered => {
+                    let up = root.held-y + page.viewport-y;
+                    let down = up + root.line - page.height;
+                    let by = up < 6 * u ? max(-9 * u, (up - 6 * u) / 3) : down > -6 * u ? min(9 * u, (down + 6 * u) / 3) : 0px;
+                    let to = clamp(page.viewport-y - by, page.height - page.viewport-height, 0px);
+                    if (to != page.viewport-y) {
+                        root.held-y += page.viewport-y - to;
+                        page.viewport-y = to;
+                        hand.settle();
+                    }
+                }
+            }
+
+            hand := TouchArea {
+                height: root.rows.length * root.line;
+                mouse-cursor: root.held >= 0 ? grabbing : grab;
+                function settle() {
+                    let to = clamp(round(root.held-y / root.line), 0, root.rows.length - 1);
+                    if (root.held >= 0 && root.rows[root.held].place != to) { root.moved(root.held, to); }
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                        root.naming = -1;
+                        self.focus-none();
+                        root.pick(floor(self.mouse-y / root.line));
+                        root.grip = mod(self.mouse-y / 1px, root.line / 1px) * 1px;
+                        root.held-y = self.mouse-y - root.grip;
+                    }
+                    if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.held = -1; }
+                }
+                function focus-none() { nobody.focus(); }
+                moved => {
+                    if (root.held >= 0) {
+                        root.held-y = clamp(self.mouse-y - root.grip, -8 * u, self.height - root.line + 8 * u);
+                        self.settle();
+                    }
+                }
+            }
+            nobody := FocusScope { width: 0px; height: 0px; }
+
+            for row[i] in root.rows : Strip {
+                private property <int> asked: root.asked;
+                // (The place that was pressed says who is there.)
+                changed asked => { if (row.place == root.asked-place) { root.held = i; } }
+                x: 0;
+                y: root.held == i ? root.held-y : row.place * root.line;
+                width: page.width;
+                height: root.line - 6 * u;
+                animate y { duration: root.held == i ? 0ms : 380ms; easing: cubic-bezier(0.3, 1.2, 0.4, 1); }
+                // The one that's lifted lies over all others, below.
+                visible: root.held != i;
+                u: root.u;
+                one: row;
+                private property <bool> named: root.naming == i;
+                changed named => { self.naming = self.named; }
+                changed naming => { if (self.naming) { root.naming = i; } else { if (root.naming == i) { root.naming = -1; } if (row.title == "") { root.rename(i, row.name); } } }
+                hide => { root.hide(i, !row.hidden); }
+                rename(title) => { root.rename(i, title); }
+            }
+            if (root.held >= 0) : Strip {
+                x: 0;
+                y: root.held-y;
+                width: page.width;
+                height: root.line - 6 * u;
+                u: root.u;
+                one: root.rows[root.held];
+                private property <bool> up;
+                lifted: self.up;
+                init => { self.up = true; }
+            }
+        }
+    }
+    private property <int> asked;
+    private property <int> asked-place;
+    function pick(place: int) { root.asked-place = place; root.asked += 1; }
+}

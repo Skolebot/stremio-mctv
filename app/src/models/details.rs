@@ -126,6 +126,7 @@ fn show_page(
     id: &str,
 ) {
     ui.set_detail_id(id.into());
+    crate::friends::title(ui, id);
     ui.set_detail_asked(false);
     ui.set_details_failed(false);
     ui.set_details_partial(false);
@@ -173,6 +174,8 @@ pub fn load_meta_details_for_video(
     };
 
     kinds().insert(id.clone(), r_type.clone());
+    // (A channel is what plays itself: its programmes have no sources of their own.)
+    let video_id = video_id.or_else(|| (r_type == "tv").then(|| id.clone()));
 
     let meta_path = ResourcePath {
         resource: "meta".to_string(),
@@ -982,6 +985,11 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
         };
         (facts, item.r#type.as_str())
     } else {
+        // (Nor is anything of the title before it left.)
+        Facts::default().show(ui);
+        ui.set_detail_is_series(false);
+        ui.set_detail_episodes(Default::default());
+        ui.set_detail_seasons(Default::default());
         return false;
     };
     // Cards seldom say where the wide picture and the title's lettering are.
@@ -997,6 +1005,8 @@ fn show_known(ui: &MainWindow, model: &AppModel, id: &str, is_in_library: bool) 
     }
     facts.show(ui);
     ui.set_detail_is_series(kind == "series");
+    crate::offline::show(ui);
+    ui.set_detail_is_channel(kind == "tv");
     ui.set_detail_is_in_library(is_in_library);
     ui.set_detail_is_watched(item.is_some_and(|item| item.watched()));
     // Nothing of the title that was open before.
@@ -1287,6 +1297,14 @@ pub fn sync(
                     .released
                     .map(|d| d.format("%Y").to_string())
             });
+            if is_anime && is_series {
+                let episodes = meta_item
+                    .videos
+                    .iter()
+                    .map(|video| crate::filler::Episode { id: video.id.clone(), title: video.title.clone(), released: video.released })
+                    .collect();
+                crate::filler::look_up(ui_weak.clone(), selected_id.to_owned(), meta_item.preview.name.clone(), episodes);
+            }
             crate::ratings::fetch_and_project(
                 ui_weak.clone(),
                 selected_id.to_owned(),
@@ -1305,6 +1323,7 @@ pub fn sync(
                 .and_then(|video_id| meta_item.videos.iter().find(|video| video.id == video_id))
                 .and_then(|video| video.series_info.as_ref())
                 .map(|info| info.season as i32);
+            let resumed_season = crate::playlists::wanted(selected_id).map(|(season, _)| season).or(resumed_season);
             let preferred_season = is_series
                 .then(|| {
                     preferred_series_season(&ordered_series_seasons(meta_item), resumed_season)
@@ -1431,6 +1450,8 @@ pub fn sync(
                     is_scheduled,
                     progress,
                     can_play: false,
+                    mark: crate::filler::mark(selected_id, &video.id).into(),
+                    saved: crate::offline::is_saved(&video.id),
                 });
             }
         }
@@ -1448,7 +1469,10 @@ pub fn sync(
             .library_item
             .as_ref()
             .and_then(|item| item.state.video_id.as_deref());
-        let next_up = next_up(&slint_episodes, resumed);
+        // (A playlist says which one it wants.)
+        let next_up = crate::playlists::wanted(selected_id)
+            .and_then(|(_, video)| slint_episodes.iter().position(|episode| episode.id == video.as_str()))
+            .unwrap_or_else(|| next_up(&slint_episodes, resumed));
         ui.set_detail_resumed(is_resumed(
             meta_details.library_item.as_ref(),
             slint_episodes.get(next_up).map(|episode| episode.id.as_str()),

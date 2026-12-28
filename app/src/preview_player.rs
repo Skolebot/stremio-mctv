@@ -6,12 +6,17 @@
 //! trailer the pointer already left are dropped instead of flashing into the
 //! popup of the next card.
 
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::{
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
 
 use playback_mpv::{
     PreviewController, PreviewEvent, PreviewFrame, PreviewSource, PreviewUnavailableReason,
 };
 
+
+use slint::ComponentHandle;
 
 use crate::{
     MainWindow,
@@ -23,6 +28,10 @@ use crate::{
 /// Trailers open a few seconds in: the first frames are usually a distributor
 /// bumper or black, which reads as a broken preview in a card this small.
 const TRAILER_START_SECONDS: f64 = 3.0;
+/// How long the pointer rests on a card before its trailer is opened, and how long that
+/// waits for the preview to open.
+const RESTS: Duration = Duration::from_millis(200);
+const UNUSED: Duration = Duration::from_millis(3500);
 
 #[derive(Clone)]
 pub struct PreviewPlayer {
@@ -70,10 +79,29 @@ impl PreviewPlayer {
     /// Runs on the UI thread, so the popup's text is populated in the same
     /// frame the popup becomes visible even when no trailer can be decoded.
     pub fn begin(&self, ui: &MainWindow, trailer: &TrailerPreview) {
+        ui.global::<crate::Behind>().set_showing(false);
         let (source, projection) = {
             let mut state = lock_state(&self.state);
+            state.behind = false;
+            if state.prepared.take().is_some_and(|id| id == trailer.meta_id) {
+                state.active_id = Some(trailer.meta_id.clone());
+            state.opened = Some(Instant::now());
+                state.has_frame = false;
+                state.loading = true;
+                state.status = String::new();
+                let (muted, projection) = (state.muted, state.projection());
+                drop(state);
+                apply_metadata(ui, trailer);
+                apply_projection(ui, &projection);
+                ui.set_hover_preview_frame(slint::Image::default());
+                if let Some(controller) = self.controller().filter(|_| !muted) {
+                    log_worker_command(controller.set_muted(false));
+                }
+                return;
+            }
             state.generation = state.generation.wrapping_add(1);
             state.active_id = Some(trailer.meta_id.clone());
+            state.opened = Some(Instant::now());
             state.has_frame = false;
             let playable = state.enabled && state.worker_ready && trailer.stream_url.is_some();
             state.loading = playable;
@@ -93,6 +121,7 @@ impl PreviewPlayer {
                 audio_url: None,
                 start_seconds: TRAILER_START_SECONDS,
                 muted: state.muted,
+                large: false,
             });
             (source, state.projection())
         };
@@ -102,28 +131,80 @@ impl PreviewPlayer {
         ui.set_hover_preview_frame(slint::Image::default());
 
         if let Some(controller) = self.controller() {
-            let Some(source) = source else {
-                log_worker_command(controller.stop());
-                return;
-            };
-            if let Some(direct) = trailer_links::known(&source.url) {
-                self.play_direct(&controller, source, direct);
-                return;
+            match source {
+                Some(source) => self.look_up(controller, source),
+                None => log_worker_command(controller.stop()),
             }
-            // The last trailer mustn't go on while this one is looked up.
-            log_worker_command(controller.stop());
-            let player = self.clone();
-            tokio::spawn(async move {
-                let direct = trailer_links::find(&source.url).await;
-                if lock_state(&player.state).generation != source.generation {
+        }
+    }
+
+    /// Opens the trailer of a card the pointer rests on, before its preview is there. By then
+    /// the first pictures are, too.
+    pub fn prepare(&self, trailer: &TrailerPreview) {
+        let Some(url) = trailer.stream_url.clone() else { return };
+        let ticket = {
+            let mut state = lock_state(&self.state);
+            state.soon = state.soon.wrapping_add(1);
+            state.soon
+        };
+        let (player, meta_id) = (self.clone(), trailer.meta_id.clone());
+        tokio::spawn(async move {
+            // (A pointer on its way over many cards mustn't open them all.)
+            tokio::time::sleep(RESTS).await;
+            let source = {
+                let mut state = lock_state(&player.state);
+                let free = state.active_id.is_none() && state.enabled && state.worker_ready;
+                if state.soon != ticket || !free {
                     return;
                 }
-                match direct {
-                    Some(direct) => player.play_direct(&controller, source, direct),
-                    None => log_worker_command(controller.play(source)),
+                state.generation = state.generation.wrapping_add(1);
+                state.second_try = None;
+                state.prepared = Some(meta_id);
+                PreviewSource {
+                    generation: state.generation,
+                    url,
+                    audio_url: None,
+                    start_seconds: TRAILER_START_SECONDS,
+                    muted: true,
+                    large: false,
                 }
-            });
+            };
+            let Some(controller) = player.controller() else { return };
+            let generation = source.generation;
+            player.look_up(controller.clone(), source);
+            tokio::time::sleep(UNUSED).await;
+            let mut state = lock_state(&player.state);
+            if state.generation == generation && state.active_id.is_none() {
+                state.prepared = None;
+                state.generation = state.generation.wrapping_add(1);
+                log_worker_command(controller.stop());
+            }
+        });
+    }
+
+    fn look_up(&self, controller: PreviewController, source: PreviewSource) {
+        if let Some(direct) = trailer_links::known(&source.url, source.large) {
+            self.play_direct(&controller, source, direct);
+            return;
         }
+        // The last trailer mustn't go on while this one is looked up.
+        log_worker_command(controller.stop());
+        let player = self.clone();
+        tokio::spawn(async move {
+            let direct = trailer_links::find(&source.url, source.large).await;
+            let source = {
+                let state = lock_state(&player.state);
+                if state.generation != source.generation {
+                    return;
+                }
+                // (The preview may have opened meanwhile.)
+                PreviewSource { muted: if source.large { state.behind_muted } else { state.muted || state.active_id.is_none() }, ..source }
+            };
+            match direct {
+                Some(direct) => player.play_direct(&controller, source, direct),
+                None => log_worker_command(controller.play(source)),
+            }
+        });
     }
 
     fn play_direct(
@@ -140,16 +221,68 @@ impl PreviewPlayer {
         }));
     }
 
+    /// The trailer behind a title's page or the banner, once somebody stays there.
+    pub fn begin_behind(&self, ui: &MainWindow, trailer: &TrailerPreview) {
+        let Some(url) = trailer.stream_url.clone() else { return };
+        let Some(controller) = self.controller() else { return };
+        let source = {
+            let mut state = lock_state(&self.state);
+            if !state.worker_ready {
+                return;
+            }
+            state.generation = state.generation.wrapping_add(1);
+            state.active_id = Some(trailer.meta_id.clone());
+            state.prepared = None;
+            state.behind = true;
+            state.opened = Some(Instant::now());
+            state.has_frame = false;
+            state.loading = false;
+            state.second_try = None;
+            PreviewSource {
+                generation: state.generation,
+                url,
+                audio_url: None,
+                start_seconds: TRAILER_START_SECONDS,
+                muted: state.behind_muted,
+                large: true,
+            }
+        };
+        ui.global::<crate::Behind>().set_showing(false);
+        self.look_up(controller, source);
+    }
+
+    /// (Nothing when a card's preview has taken over.)
+    pub fn end_behind(&self) {
+        if lock_state(&self.state).behind {
+            self.dismiss();
+        }
+    }
+
+    pub fn toggle_behind_muted(&self) -> bool {
+        let muted = {
+            let mut state = lock_state(&self.state);
+            state.behind_muted = !state.behind_muted;
+            state.behind_muted
+        };
+        if let Some(controller) = self.controller() {
+            log_worker_command(controller.set_muted(muted));
+        }
+        muted
+    }
+
     /// Ends the session and releases the decoder.
     pub fn dismiss(&self) {
         let projection = {
             let mut state = lock_state(&self.state);
             state.generation = state.generation.wrapping_add(1);
             state.active_id = None;
+            state.prepared = None;
             state.loading = false;
             state.has_frame = false;
             state.status = String::new();
-            state.projection()
+            let projection = state.projection();
+            state.behind = false;
+            projection
         };
         if let Some(controller) = self.controller() {
             log_worker_command(controller.stop());
@@ -196,6 +329,10 @@ impl PreviewPlayer {
                 // A looked-up link can have gone stale: let mpv ask YouTube itself.
                 let again = {
                     let mut state = lock_state(&self.state);
+                    if state.generation == generation && state.active_id.is_none() && state.second_try.is_none() {
+                        // Prepared for nothing: the preview shall start anew and say why.
+                        state.prepared = None;
+                    }
                     (state.generation == generation)
                         .then(|| state.second_try.take())
                         .flatten()
@@ -233,6 +370,9 @@ impl PreviewPlayer {
         let Some(projection) = self.update_if_current(frame.generation, |state| {
             state.loading = false;
             state.has_frame = true;
+            if let Some(opened) = state.opened.take() {
+                tracing::info!(after_ms = opened.elapsed().as_millis(), "the trailer shows in the preview");
+            }
         }) else {
             return;
         };
@@ -250,6 +390,11 @@ impl PreviewPlayer {
                 frame.width,
                 frame.height,
             );
+            if projection.behind {
+                ui.global::<crate::Behind>().set_frame(slint::Image::from_rgba8(buffer));
+                ui.global::<crate::Behind>().set_showing(true);
+                return;
+            }
             ui.set_hover_preview_frame(slint::Image::from_rgba8(buffer));
             apply_projection(&ui, &projection);
         });
@@ -291,6 +436,13 @@ impl PreviewPlayer {
             let Some(ui) = ui.upgrade() else {
                 return;
             };
+            if projection.behind {
+                // (The last picture stays while it fades.)
+                if clear_image {
+                    ui.global::<crate::Behind>().set_showing(false);
+                }
+                return;
+            }
             if clear_image {
                 ui.set_hover_preview_frame(slint::Image::default());
             }
@@ -304,7 +456,16 @@ struct PreviewState {
     worker_ready: bool,
     generation: u64,
     active_id: Option<String>,
+    /// The title whose trailer is opening before its preview is there.
+    prepared: Option<String>,
+    /// When the preview opened, until its first picture is there.
+    opened: Option<Instant>,
+    /// Counts the cards the pointer came to.
+    soon: u64,
     muted: bool,
+    /// It plays behind a page, not in a card's preview; and whether without sound there.
+    behind: bool,
+    behind_muted: bool,
     loading: bool,
     has_frame: bool,
     status: String,
@@ -319,7 +480,12 @@ impl PreviewState {
             worker_ready: false,
             generation: 0,
             active_id: None,
+            prepared: None,
+            soon: 0,
+            opened: None,
             muted: true,
+            behind: false,
+            behind_muted: true,
             loading: false,
             has_frame: false,
             status: String::new(),
@@ -333,6 +499,7 @@ impl PreviewState {
             loading: self.loading,
             has_frame: self.has_frame,
             muted: self.muted,
+            behind: self.behind,
             status: self.status.clone(),
         }
     }
@@ -340,6 +507,7 @@ impl PreviewState {
 
 struct UiProjection {
     generation: u64,
+    behind: bool,
     loading: bool,
     has_frame: bool,
     muted: bool,

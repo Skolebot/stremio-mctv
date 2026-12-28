@@ -251,6 +251,8 @@ pub struct PlaybackState {
     pub active_subtitle_track: Option<String>,
     pub active_secondary_subtitle_track: Option<String>,
     pub chapters: Arc<[Chapter]>,
+    /// Louder voices; night.
+    pub sound: (bool, bool),
     pub ab_loop_a: Option<f64>,
     pub ab_loop_b: Option<f64>,
     pub hdr_mode: HdrMode,
@@ -292,6 +294,7 @@ impl Default for PlaybackState {
             active_subtitle_track: None,
             active_secondary_subtitle_track: None,
             chapters: Arc::from([]),
+            sound: (false, false),
             ab_loop_a: None,
             ab_loop_b: None,
             hdr_mode: HdrMode::Auto,
@@ -390,8 +393,12 @@ pub enum PlaybackCommand {
         language: Option<String>,
     },
     SetSubtitleDelay(i64),
+    /// Subtitles for a film that ran faster or slower than this one.
+    SetSubtitleSpeed(f64),
     SetSubtitleScale(f64),
     SetSubtitlePosition(f64),
+    /// Off while the pause screen's words stand where they'd be.
+    ShowSubtitles(bool),
     SetSubtitleStyle(SubtitleStyle),
     SetSecondarySubtitleScale(f64),
     SetSecondarySubtitlePosition(f64),
@@ -406,6 +413,11 @@ pub enum PlaybackCommand {
         include_subtitles: bool,
     },
     SetHdrMode(HdrMode),
+    /// Louder voices, and loud and quiet scenes closer together.
+    SetSound {
+        voices: bool,
+        night: bool,
+    },
     SetSpatialAudioMode(SpatialAudioMode),
     ConfigureOmniphonyAudio(OmniphonyAudioSettings),
     RecenterOmniphonyHead,
@@ -421,6 +433,8 @@ pub enum PlaybackCommand {
 pub struct PlayerConfig {
     pub config_dir: Option<PathBuf>,
     pub hardware_decoding: bool,
+    /// How loud it begins; one is the film's own loudness.
+    pub volume: f64,
     pub spatial_audio_sofa_path: Option<PathBuf>,
     pub omniphony_config_path: Option<PathBuf>,
     /// Explicit `yt-dlp` location for MPV's `ytdl_hook`. [`None`] leaves the
@@ -629,6 +643,7 @@ impl PlaybackRuntime {
         let PlayerConfig {
             config_dir,
             hardware_decoding,
+            volume,
             spatial_audio_sofa_path,
             omniphony_config_path,
             ytdl_path,
@@ -655,6 +670,9 @@ impl PlaybackRuntime {
         client.set_option("input-default-bindings", "no")?;
         client.set_option("input-vo-keyboard", "no")?;
         client.set_option("osc", "no")?;
+        // (Without this MPV refuses more than 130.)
+        client.set_option("volume-max", "200")?;
+        client.set_option("volume", &format!("{:.0}", volume.clamp(0.0, 2.0) * 100.0))?;
         client.set_option("vo", "libmpv")?;
         client.set_option("idle", "yes")?;
         client.set_option("keep-open", "no")?;
@@ -1134,6 +1152,26 @@ fn prepend_decoder(base: &str, decoder: &str) -> String {
     }
 }
 
+/// The middle speaker, where surround sound has the voices, comes up and the others step back a
+/// little. Stereo has them everywhere, so there it's what a voice sounds of.
+const VOICES: &str = r"@voices:lavfi=[aeval=exprs=val(ch)*if(gte(nb_in_channels\,5)\,if(eq(ch\,2)\,1.7\,0.8)\,0.85):c=same,equalizer=f=2200:t=q:w=0.7:g=3.5,equalizer=f=90:t=q:w=0.7:g=-3,alimiter=limit=0.95:level=false]";
+const NIGHT: &str = "@night:lavfi=[acompressor=threshold=0.05:ratio=6:attack=12:release=350:makeup=3.2,alimiter=limit=0.8:level=false]";
+
+/// Puts them behind whatever filters there are. Setting `af` anew, as spatial sound does, drops them.
+fn apply_sound(client: &MpvClient, (voices, night): (bool, bool)) -> Result<(), MpvError> {
+    let there = client.get_string("af").unwrap_or_default();
+    let mut done = Ok(());
+    for (name, on, filter) in [("@voices", voices, VOICES), ("@night", night, NIGHT)] {
+        if there.contains(name) {
+            let _ = client.command(&["af", "remove", name]);
+        }
+        if on {
+            done = done.and(client.command(&["af", "add", filter]));
+        }
+    }
+    done
+}
+
 fn append_filter(base: &str, filter: &str) -> String {
     if base.trim().is_empty() {
         filter.to_owned()
@@ -1424,6 +1462,10 @@ fn handle_command(
                 hdr_passthrough_available,
                 spatial_audio_requested,
                 spatial_audio_applied,
+                sound: state.sound,
+                // (MPV keeps these from film to film, and only tells of changes.)
+                volume: state.volume,
+                muted: state.muted,
                 ..PlaybackState::default()
             };
             sink(PlaybackEvent::State(Arc::new(state.clone())));
@@ -1505,11 +1547,16 @@ fn handle_command(
         PlaybackCommand::SetSubtitleDelay(milliseconds) => {
             client.set_double("sub-delay", milliseconds as f64 / 1_000.0)
         }
+        PlaybackCommand::SetSubtitleSpeed(speed) => client.set_double("sub-speed", speed.clamp(0.5, 2.0)),
         PlaybackCommand::SetSubtitleScale(scale) => {
             client.set_double("sub-scale", scale.clamp(0.25, 4.0))
         }
         PlaybackCommand::SetSubtitlePosition(position) => {
             client.set_double("sub-pos", position.clamp(0.0, 100.0))
+        }
+        PlaybackCommand::ShowSubtitles(shown) => {
+            let shown = if shown { "yes" } else { "no" };
+            client.set_string("sub-visibility", shown).and_then(|()| client.set_string("secondary-sub-visibility", shown))
         }
         PlaybackCommand::SetSubtitleStyle(style) => {
             style.apply(client);
@@ -1582,6 +1629,7 @@ fn handle_command(
                 Ok(resolution) => {
                     state.spatial_audio_requested = requested;
                     state.spatial_audio_applied = resolution.applied;
+                    let _ = apply_sound(client, state.sound);
                     sink(PlaybackEvent::SpatialAudioChanged {
                         requested,
                         applied: resolution.applied,
@@ -1605,6 +1653,7 @@ fn handle_command(
                     ) {
                         Ok(resolution) => {
                             state.spatial_audio_applied = resolution.applied;
+                            let _ = apply_sound(client, state.sound);
                             sink(PlaybackEvent::SpatialAudioChanged {
                                 requested: SpatialAudioMode::OmniphonySpatial,
                                 applied: resolution.applied,
@@ -1618,6 +1667,10 @@ fn handle_command(
                 }
                 Ok(()) => Ok(()),
             }
+        }
+        PlaybackCommand::SetSound { voices, night } => {
+            state.sound = (voices, night);
+            apply_sound(client, state.sound)
         }
         PlaybackCommand::RecenterOmniphonyHead => spatial_audio.recenter_head(),
         PlaybackCommand::ConfigureVideoShaders { request_id, paths } => {
@@ -2002,6 +2055,7 @@ mod tests {
             PlayerConfig {
                 config_dir: None,
                 hardware_decoding: false,
+                volume: 1.0,
                 spatial_audio_sofa_path: None,
                 omniphony_config_path: None,
                 ytdl_path: None,
@@ -2132,7 +2186,8 @@ fn parse_chapters(node: &MpvNode) -> Vec<Chapter> {
                 _ => {}
             }
         }
-        let Some(start) = start.filter(|value| value.is_finite() && *value >= 0.0) else {
+        // (A film's clock may begin a hair before nought.)
+        let Some(start) = start.filter(|value| value.is_finite() && *value > -1.0).map(|value| value.max(0.0)) else {
             continue;
         };
         let index = chapters.len();

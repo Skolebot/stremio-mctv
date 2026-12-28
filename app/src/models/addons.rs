@@ -243,6 +243,9 @@ pub fn setup(
         let runtime = runtime.clone();
         let ui_weak = ui_weak.clone();
         move |manifest_url| {
+            if !crate::stremio_profiles::may_change_addons(&ui_weak) {
+                return;
+            }
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_loading(true);
             }
@@ -303,6 +306,9 @@ pub fn setup(
         let runtime = runtime.clone();
         let ui_weak = ui_weak.clone();
         move |transport_url| {
+            if !crate::stremio_profiles::may_change_addons(&ui_weak) {
+                return;
+            }
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_loading(true);
             }
@@ -333,6 +339,9 @@ pub fn setup(
         let runtime = runtime.clone();
         let ui_weak = ui_weak.clone();
         move |from, to| {
+            if !crate::stremio_profiles::may_change_addons(&ui_weak) {
+                return;
+            }
             let Some((mut profile, remote_addons)) = runtime
                 .model()
                 .ok()

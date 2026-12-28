@@ -1,6 +1,7 @@
+import { FriendsSettings } from "../components/friends.slint";
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, IconData } from "../theme.slint";
-import { Page, Motion } from "../components/motion.slint";
+import { Page, Motion, Behind, Choices, Extras } from "../components/motion.slint";
 import { Tv, TvHeading, Portrait } from "../components/cinema.slint";
 import { IconAction, MenuButton, PillButton } from "../components/button.slint";
 import { SettingsOption } from "../components/settings_option.slint";
@@ -13,6 +14,7 @@ import { ColorInput, ColorPicker } from "../components/color_input.slint";
 import { ModalDialog } from "../components/overlays.slint";
 import { ProfileItem } from "../components/profile_picker.slint";
 import { ProfileManager } from "../components/profile_manager.slint";
+import { StremioProfile } from "../components/stremio_profiles.slint";
 import { IntegrationsManager } from "../components/integrations_manager.slint";
 import { OperationsManager } from "../components/operations_manager.slint";
 import { HotkeyEditor, HotkeyItem } from "../components/hotkey_editor.slint";
@@ -222,8 +224,12 @@ export component SettingsPage inherits Page {
     in property <string> shell-version: "";
     in property <int> update-state: 0;
     in property <string> update-version: "";
-    in property <int> update-action-kind: 0;
-    in property <bool> update-action-enabled: true;
+    in property <float> update-part;
+    in property <bool> auto-update: true;
+    callback change-auto-update(bool);
+    in property <bool> buttons-left;
+    callback change-buttons-left(bool);
+    private property <bool> buttons-open;
     in-out property <bool> streaming-seeding: false;
     in-out property <bool> streaming-dht: true;
     in-out property <bool> streaming-pex: true;
@@ -234,6 +240,8 @@ export component SettingsPage inherits Page {
     in property <IconData> folder-icon;
     in-out property <bool> esc-exit-fullscreen: true;
     in property <string> user-email: "";
+    // The Stremio profile that is open.
+    in property <string> user-name: "";
     in property <string> user-id: "";
     in property <image> user-avatar;
     in property <string> avatar-letter: "?";
@@ -333,6 +341,21 @@ export component SettingsPage inherits Page {
     callback change-streaming-transcode-profile(string);
 
     // Profiles
+    in property <[StremioProfile]> stremio-profiles: [];
+    in property <bool> stremio-profiles-editable;
+    in property <bool> stremio-profiles-switchable;
+    in property <bool> subtitle-sync;
+    callback subtitle-sync-changed(bool);
+    in property <[string]> pin-waits;
+    in property <string> pin-wait;
+    callback pin-wait-chosen(string);
+    private property <bool> pin-wait-open;
+    in property <string> subtitles-second;
+    in property <[string]> subtitles-second-options;
+    callback change-subtitles-second(string);
+    private property <bool> subtitles-second-open;
+    in property <bool> stremio-profiles-room;
+    callback choose-stremio-profile(bool);
     in-out property <[ProfileItem]> local-profiles: [];
     in-out property <string> active-profile-id: "";
     in-out property <string> profile-error-message: "";
@@ -367,6 +390,7 @@ export component SettingsPage inherits Page {
     background: transparent;
 
     private property <length> profiles-pos: profiles-sec.y;
+    private property <length> friends-pos: friends-sec.y;
     private property <length> integrations-pos: integrations-sec.y;
     private property <length> interface-pos: interface-sec.y;
     private property <length> player-pos: player-sec.y;
@@ -387,12 +411,13 @@ export component SettingsPage inherits Page {
             return;
         }
         root.active-category = (offset < root.profiles-pos - 10px) ? 0 :
-            ((offset < root.integrations-pos - 10px) ? 1 :
+            ((offset < root.friends-pos - 10px) ? 1 :
+            ((offset < root.integrations-pos - 10px) ? 8 :
             ((offset < root.interface-pos - 10px) ? 2 :
             ((offset < root.player-pos - 10px) ? 3 :
             ((offset < root.streaming-pos - 10px) ? 4 :
             ((offset < root.operations-pos - 10px) ? 5 :
-            ((offset < root.shortcuts-pos - 10px) ? 6 : 7))))));
+            ((offset < root.shortcuts-pos - 10px) ? 6 : 7)))))));
     }
 
     // A narrow window: a narrower list, and less around the rows.
@@ -426,6 +451,7 @@ export component SettingsPage inherits Page {
 
             SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_GENERAL" => "General"); selected: root.active-category == 0; clicked => { root.go-to(0, 0px); } }
             SettingsTab { unit: root.unit; label: @tr("PROFILES_TITLE" => "Account & Profiles"); selected: root.active-category == 1; clicked => { root.go-to(1, profiles-sec.y); } }
+            SettingsTab { unit: root.unit; label: @tr("Friends"); selected: root.active-category == 8; clicked => { root.go-to(8, friends-sec.y); } }
             SettingsTab { unit: root.unit; label: @tr("INTEGRATIONS_TITLE" => "Integrations & Addons"); selected: root.active-category == 2; clicked => { root.go-to(2, integrations-sec.y); } }
             SettingsTab { unit: root.unit; label: @tr("INTERFACE" => "Interface"); selected: root.active-category == 3; clicked => { root.go-to(3, interface-sec.y); } }
             SettingsTab { unit: root.unit; label: @tr("SETTINGS_NAV_PLAYER" => "Player"); selected: root.active-category == 4; clicked => { root.go-to(4, player-sec.y); } }
@@ -509,7 +535,7 @@ export component SettingsPage inherits Page {
 
                                 Text {
                                     text: root.authenticated
-                                        ? root.user-email
+                                        ? (root.user-name != "" ? root.user-name + "  ·  " + root.user-email : root.user-email)
                                         : @tr("ANONYMOUS_USER" => "Anonymous User");
                                     color: Theme.text-primary;
                                     font-size: 1.05 * root.unit;
@@ -565,27 +591,30 @@ export component SettingsPage inherits Page {
                     SettingsOption {
                         unit: root.unit;
                         label: @tr("Application updates") + " · v" + root.application-version;
-                        description: root.update-state == 1
-                            ? @tr("Looking for updates…")
-                            : (root.update-state == 2
-                                ? @tr("Version {} is available.", root.update-version)
-                                : (root.update-state == 3
-                                    ? @tr("You are up to date (v{}).", root.update-version)
-                                    : (root.update-state == 4
-                                        ? @tr("Update check failed. Try again.")
-                                        : @tr("Current version: v{}", root.update-version))));
+                        description: root.update-state == 1 ? @tr("Looking for updates…")
+                            : root.update-state == 2 ? @tr("Version {} is available.", root.update-version)
+                            : root.update-state == 3 ? @tr("You have the newest version.")
+                            : root.update-state == 4 ? @tr("GitHub couldn't be reached. Try again.")
+                            : root.update-state == 5 ? @tr("Downloading version {}: {} %", root.update-version, floor(root.update-part * 100))
+                            : root.update-state == 6 ? @tr("Version {} is ready. It goes in when you close the app.", root.update-version)
+                            : "";
                         PillButton {
                             width: 16 * root.unit;
                             unit: root.unit;
-                            label: root.update-action-kind == 1
-                                ? @tr("Checking…")
-                                : (root.update-action-kind == 2
-                                    ? @tr("View Update")
-                                    : (root.update-action-kind == 3 ? @tr("Check Again") : @tr("Check Now")));
+                            label: root.update-state == 1 ? @tr("Checking…")
+                                : root.update-state == 2 || root.update-state >= 5 ? @tr("What's New")
+                                : @tr("Check Now");
                             outlined: true;
-                            enabled: root.update-action-enabled;
+                            enabled: root.update-state != 1;
                             clicked => { root.update-action(); }
                         }
+                    }
+
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Update automatically");
+                        description: @tr("Asks GitHub for a new version when the app starts and every six hours.");
+                        ToggleSwitch { unit: root.unit; checked: root.auto-update; toggled => { root.change-auto-update(self.on); } }
                     }
 
                     SettingsOption {
@@ -674,7 +703,39 @@ export component SettingsPage inherits Page {
                     unit: root.unit;
                     room: root.room;
                     title: @tr("PROFILES_TITLE" => "Account & Profiles");
-                    ProfileManager {
+                    for person in root.stremio-profiles : SettingsOption {
+                        unit: root.unit;
+                        label: person.name;
+                        description: (person.main ? @tr("Main profile") : @tr("Stremio profile")) + (person.current ? " · " + @tr("Active Profile") : "") + (person.has-pin ? " · " + @tr("PIN") : "");
+                        VerticalLayout { alignment: center; Portrait { width: 2.6 * root.unit; picture: person.picture; letter: person.letter; } }
+                    }
+                    if (root.stremio-profiles-switchable || root.stremio-profiles-editable) : SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Stremio Profiles");
+                        description: root.stremio-profiles-editable ? @tr("The same as in Stremio’s own apps.") : @tr("Open the main profile to change them.");
+                        HorizontalLayout {
+                            spacing: 0.6 * root.unit;
+                            if (root.stremio-profiles-switchable) : PillButton { width: 8 * root.unit; unit: root.unit; label: @tr("Switch"); outlined: true; clicked => { root.choose-stremio-profile(false); } }
+                            if (root.stremio-profiles-editable) : PillButton { width: 8 * root.unit; unit: root.unit; label: root.stremio-profiles.length == 0 ? @tr("Add") : @tr("Edit"); outlined: true; clicked => { root.choose-stremio-profile(true); } }
+                        }
+                    }
+                    if (root.stremio-profiles-switchable) : SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Ask for the PIN");
+                        description: @tr("How long this PC stays open without anybody there.");
+                        SelectField {
+                            width: 16 * root.unit;
+                            unit: root.unit;
+                            field-width: 16 * root.unit;
+                            value: root.pin-wait;
+                            options: root.pin-waits;
+                            open: root.pin-wait-open;
+                            toggle => { root.pin-wait-open = !root.pin-wait-open; }
+                            selected(value) => { root.pin-wait-open = false; root.pin-wait-chosen(value); }
+                        }
+                    }
+                    // Without profiles at Stremio there are those of this PC.
+                    if (root.stremio-profiles.length < 2 || root.local-profiles.length > 1) : ProfileManager {
                         width: 100%;
                         unit: root.unit;
                         profiles: root.local-profiles;
@@ -684,6 +745,13 @@ export component SettingsPage inherits Page {
                         create(name, role, pin, owner-pin) => { root.profile-manager-create(name, role, pin, owner-pin); }
                         delete(id, owner-pin) => { root.profile-manager-delete(id, owner-pin); }
                     }
+                }
+
+                friends-sec := SettingsSection {
+                    unit: root.unit;
+                    room: root.room;
+                    title: @tr("Friends");
+                    FriendsSettings { width: 100%; unit: root.unit; }
                 }
 
                 integrations-sec := SettingsSection {
@@ -721,6 +789,41 @@ export component SettingsPage inherits Page {
                                 root.interface-language-open = false;
                                 root.interface-language = value;
                                 root.change-interface-language(value);
+                            }
+                        }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Find people in the search");
+                        description: @tr("Asks Wikipedia who somebody is, with what you type.");
+                        ToggleSwitch { unit: root.unit; checked: Extras.find-people; toggled => { Extras.change-find-people(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Mark filler episodes");
+                        description: @tr("For anime. Asks animefillerlist.com when you open a show.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.mark-fillers; toggled => { Choices.change-mark-fillers(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Trailers play by themselves");
+                        description: @tr("Behind a title's page, and in Home's banner while the pointer rests on it.");
+                        ToggleSwitch { unit: root.unit; checked: Behind.on; toggled => { Behind.switched(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Window buttons");
+                        SelectField {
+                            width: 16 * root.unit;
+                            unit: root.unit;
+                            field-width: 16 * root.unit;
+                            value: root.buttons-left ? @tr("Left") : @tr("Right");
+                            options: [@tr("Left"), @tr("Right")];
+                            open: root.buttons-open;
+                            toggle => { root.buttons-open = !root.buttons-open; }
+                            selected(value) => {
+                                root.buttons-open = false;
+                                root.change-buttons-left(value == @tr("Left"));
                             }
                         }
                     }
@@ -767,8 +870,29 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
+                        label: @tr("Second subtitle language");
+                        description: @tr("For when there are none in the first.");
+                        SelectField {
+                            width: 16 * root.unit;
+                            unit: root.unit;
+                            field-width: 16 * root.unit;
+                            value: root.subtitles-second;
+                            options: root.subtitles-second-options;
+                            open: root.subtitles-second-open;
+                            toggle => { root.subtitles-second-open = !root.subtitles-second-open; }
+                            selected(value) => { root.subtitles-second-open = false; root.change-subtitles-second(value); }
+                        }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
                         label: @tr("SETTINGS_SUBTITLES_AUTO_SELECT" => "Choose subtitles automatically");
                         ToggleSwitch { unit: root.unit; checked: root.subtitles-auto-select; toggled => { root.change-subtitles-auto-select(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Sync subtitles by themselves");
+                        description: @tr("When they come too early or too late. They are compared with those inside the film, or by Stremio if you support it.");
+                        ToggleSwitch { unit: root.unit; checked: root.subtitle-sync; toggled => { root.subtitle-sync-changed(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;
@@ -1307,6 +1431,24 @@ export component SettingsPage inherits Page {
                         unit: root.unit;
                         label: @tr("AUTO_PLAY" => "Play the next episode automatically");
                         ToggleSwitch { unit: root.unit; checked: root.binge-watching; toggled => { root.change-binge-watching(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Try a second source when the first is slow");
+                        description: @tr("After seven seconds the next one like it is opened too, and whichever is ready first plays.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.race-sources; toggled => { Choices.change-race-sources(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Ask if you're still watching");
+                        description: @tr("After three episodes in a row without a touch.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.ask-still-watching; toggled => { Choices.change-ask-still-watching(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Controller");
+                        description: @tr("Xbox, PlayStation and others. Its menu button shows what the rest do.");
+                        ToggleSwitch { unit: root.unit; checked: root.gamepad-support; toggled => { root.change-gamepad-support(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;

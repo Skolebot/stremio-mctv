@@ -1,0 +1,156 @@
+// A line with Apple's knob on it, as in iOS 26: white at rest; held, it swells into clear glass that
+// bends the line at its rim. It runs ahead of nobody: it glides to where it's sent, gets longer the
+// faster it goes, swings back when it stops, and past the ends the whole line gives way a little.
+// (Only how it looks. What it does is said by whoever has it: `at`, `held` and `pull`.)
+import { Tv } from "cinema.slint";
+
+// A soft light, painted point by point (glass.rs, SHADOW).
+component Glow inherits Rectangle {
+    in property <length> blur;
+    in property <color> tone;
+    private property <float> wide: 255 * clamp(root.blur / max(1px, root.width), 0, 1);
+    background: @linear-gradient(1234deg, root.tone 0%, rgb(8, floor(root.wide), 255 * mod(root.wide, 1)) 100%);
+}
+
+export component GlassTrack inherits Rectangle {
+    in property <length> p: 1px;
+    // Where it is, from nought to one, and how far it's loaded and pointed at.
+    in property <float> at;
+    in property <float> loaded;
+    in property <float> pointed;
+    in property <bool> held;
+    // How far past an end the hand is. (Below nought: to the left.)
+    in property <length> pull;
+    // And how far the line gives way at most.
+    in property <length> gives: 22 * p;
+    in property <color> fill: Tv.accent;
+    in property <length> thick: 6 * p;
+    in property <length> knob-width: 32 * p;
+    in property <length> knob-height: 21 * p;
+    // At the ends the knob ends with the line.
+    out property <length> inset: root.knob-width / 2;
+    // The line has given way this far, for what stands beside it.
+    out property <length> given: root.over * 1px;
+
+    public pure function place(part: float) -> length {
+        return root.inset + clamp(part, 0, 1) * max(1px, root.width - 2 * root.inset);
+    }
+    public pure function part-at(x: length) -> float {
+        return clamp((x - root.inset) / max(1px, root.width - 2 * root.inset), 0, 1);
+    }
+
+    private property <length> goal: root.place(root.at);
+    // Everything that swings: how far behind it is, how large, how stretched, how far given way.
+    private property <float> behind;
+    private property <float> size;
+    private property <float> size-speed;
+    // How far it has gone from white to glass, evenly, whatever the size does.
+    private property <float> melted;
+    private property <float> stretch;
+    private property <float> stretch-speed;
+    private property <float> over;
+    private property <float> over-speed;
+    private property <length> was: root.goal;
+    private property <float> drawn-was;
+    private property <duration> then;
+    private property <bool> alive: false;
+
+    init => { root.was = root.goal; }
+
+    function wake() {
+        if (!root.alive) {
+            root.then = animation-tick();
+            root.drawn-was = (root.goal / 1px) + root.behind;
+            root.alive = true;
+        }
+    }
+    changed held => { root.wake(); }
+    changed pull => { root.wake(); }
+    changed width => { root.was = root.goal; root.behind = 0; }
+    changed goal => {
+        // (A film that plays moves it by hairs: that needs no gliding.)
+        if (root.held || abs((root.goal - root.was) / 1px) > 3) {
+            root.wake();
+            root.behind += (root.was - root.goal) / 1px;
+        }
+        root.was = root.goal;
+    }
+
+    function swing(dt: float) {
+        root.behind *= pow(0.5, dt / 0.022);
+        let drawn = root.goal / 1px + root.behind;
+        let speed = abs(drawn - root.drawn-was) / dt / (root.p / 1px);
+        root.drawn-was = drawn;
+        // (Pressed against an end it is squeezed, too.)
+        let far = root.held ? abs(root.pull / root.p) : 0;
+        let long = max(clamp(speed / 1500, 0, 1), clamp(far / 60, 0, 0.7));
+        root.stretch-speed += ((long - root.stretch) * 420 - root.stretch-speed * 14) * dt;
+        root.stretch += root.stretch-speed * dt;
+        root.size-speed += (((root.held ? 1 : 0) - root.size) * 620 - root.size-speed * 30) * dt;
+        root.size += root.size-speed * dt;
+        root.melted += (root.held ? 1 : -1) * min(dt / (root.held ? 0.16 : 0.28), root.held ? 1 - root.melted : root.melted);
+        let give = sign(root.pull / 1px) * (1 - 1 / (far * 0.012 + 1)) * (root.gives / 1px);
+        root.over-speed += ((give - root.over) * 330 - root.over-speed * 26) * dt;
+        root.over += root.over-speed * dt;
+    }
+
+    Timer {
+        interval: 8ms;
+        running: root.alive;
+        triggered => {
+            let now = animation-tick();
+            let dt = clamp((now - root.then) / 1s, 0, 0.1);
+            if (dt > 0.001) {
+                root.then = now;
+                // (In small steps, so that a slow frame doesn't throw it.)
+                root.swing(dt / 4);
+                root.swing(dt / 4);
+                root.swing(dt / 4);
+                root.swing(dt / 4);
+            }
+            if (!root.held && abs(root.behind) < 0.2 && root.melted < 0.001 && abs(root.size) < 0.004 && abs(root.stretch) < 0.004 && abs(root.over) < 0.1
+                && abs(root.size-speed) + abs(root.stretch-speed) < 0.05 && abs(root.over-speed) < 1) {
+                root.behind = 0;
+                root.size = 0;
+                root.melted = 0;
+                root.stretch = 0;
+                root.over = 0;
+                root.alive = false;
+            }
+        }
+    }
+
+    moved := Rectangle {
+        x: root.over * 1px;
+        width: root.width;
+        private property <length> across: root.width - 2 * root.inset;
+        private property <length> spot: root.goal + root.behind * 1px;
+        private property <length> line-y: (self.height - root.thick) / 2;
+
+        Rectangle { x: 0; y: moved.line-y; width: root.width; height: root.thick; border-radius: self.height / 2; background: #ffffff40; }
+        if (root.loaded > 0) : Rectangle { x: 0; y: moved.line-y; width: max(root.thick, root.place(root.loaded)); height: root.thick; border-radius: self.height / 2; background: #ffffff33; }
+        if (root.pointed > 0 && !root.held) : Rectangle { x: 0; y: moved.line-y; width: root.place(root.pointed); height: root.thick; border-radius: self.height / 2; background: #ffffff26; }
+        Rectangle { x: 0; y: moved.line-y; width: clamp(moved.spot, root.thick, root.width); height: root.thick; border-radius: self.height / 2; background: root.fill; }
+
+        // What the owner marks on it.
+        @children
+
+        // The knob.
+        private property <float> large: clamp(root.size, 0, 1.3);
+        private property <length> wide: root.knob-width * (1 + 0.4 * self.large) * (1 + 0.14 * clamp(root.stretch, -0.8, 1.4));
+        private property <length> high: root.knob-height * (1 + 0.5 * self.large) * (1 - 0.12 * clamp(root.stretch, -0.8, 1.4));
+        // (Slow at both ends.)
+        private property <float> clear: root.melted * root.melted * (3 - 2 * root.melted);
+        Glow {
+            x: moved.spot - self.width / 2; y: (parent.height - self.height) / 2 + (1.5 + 5 * moved.clear) * root.p;
+            width: moved.wide; height: moved.high; border-radius: self.height / 2;
+            blur: (8 + 18 * moved.clear) * root.p;
+            tone: #000000.mix(root.fill, 1 - moved.clear).with-alpha(0.38 - 0.14 * moved.clear);
+        }
+        Rectangle {
+            x: moved.spot - self.width / 2; y: (parent.height - self.height) / 2;
+            width: moved.wide; height: moved.high; border-radius: self.height * 0.47;
+            background: @linear-gradient(1234deg, white.with-alpha(1 - moved.clear) 0%, #090000 100%);
+        }
+    }
+}

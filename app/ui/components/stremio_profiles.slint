@@ -1,0 +1,971 @@
+import { Tv, TvPill, Portrait } from "cinema.slint";
+import { ButtonSurface } from "button.slint";
+import { Motion, Shown } from "motion.slint";
+import { ModalDialog } from "overlays.slint";
+import { NativeTextField } from "text_input.slint";
+import { ToggleSwitch } from "toggle.slint";
+import { Theme } from "../theme.slint";
+
+// One of the account's own profiles, as Stremio knows it.
+export struct StremioProfile {
+    id: string,
+    name: string,
+    letter: string,
+    picture: image,
+    // The same as a card, and the colours it fills the room with (profile_card.rs).
+    card: image,
+    tone-a: color,
+    tone-b: color,
+    tone-c: color,
+    tone-d: color,
+    // Which of Stremio's pictures it is; -1: another one.
+    avatar: int,
+    has-pin: bool,
+    main: bool,
+    current: bool,
+    locked: bool,
+    manages-addons: bool,
+}
+
+// A soft shadow or a glow, without the picture Slint would paint for each size of it (glass.rs, SHADOW).
+component Soft inherits Rectangle {
+    in property <length> blur;
+    in property <color> tone;
+    private property <float> wide: 255 * clamp(root.blur / max(1px, root.width), 0, 1);
+    height: self.width;
+    background: @linear-gradient(1234deg, root.tone 0%, rgb(8, floor(root.wide), 255 * mod(root.wide, 1)) 100%);
+}
+
+// One of the pictures. Where it is and how large comes from outside, many times a second while the pointer moves.
+component Face inherits Rectangle {
+    in property <length> u;
+    in property <image> picture;
+    in property <string> letter;
+    // How large, without what the finger does to it.
+    in property <length> side;
+    in property <bool> pressed;
+    // It is being held down: it gives way slowly.
+    in property <bool> sinks;
+    in property <bool> chosen;
+    in property <float> dim;
+    // Where the light comes from, -1 to 1, while the pointer is on it.
+    // How strong the light on its rim is.
+    in property <float> light: 0.6;
+    in property <bool> lit;
+    in property <float> lean-x;
+    in property <float> lean-y;
+    in property <float> light-x;
+    in property <float> light-y;
+    // (Only being on it or not is animated; the pointer itself comes smoothly already, `look-x`.)
+    private property <float> on: root.lit ? 1 : 0;
+    animate on { duration: 220ms; easing: ease-out; }
+    private property <float> lx: root.on * clamp(root.lean-x, -1, 1);
+    private property <float> ly: root.on * clamp(root.lean-y, -1, 1);
+    private property <float> gx: root.light-x + (0.8 * clamp(root.lean-x, -1, 1) - root.light-x) * root.on;
+    private property <float> gy: root.light-y + (0.8 * clamp(root.lean-y, -1, 1) - root.light-y) * root.on;
+    private property <float> strong: root.light;
+    animate strong { duration: 220ms; easing: ease-out; }
+    private property <float> shade: root.dim;
+    animate shade { duration: 260ms; }
+    height: self.width;
+
+    // Whoever the pointer is on (or the keys) shines: a wide glow in the picture's own colours, and a bright one close
+    // to its edge. It breathes very slowly.
+    in property <color> glow-a;
+    in property <color> glow-b;
+    // 0: none; 0.6: chosen; 1: the pointer is on it.
+    in property <float> glows;
+    in property <float> breath;
+    // How far it gives way while it's pressed: picture, glow and shadow together.
+    out property <float> sunk: root.sinks ? 0.92 : 1;
+    animate sunk { duration: root.sinks ? 480ms : 300ms; easing: root.sinks ? ease-out : Motion.spring; }
+    private property <float> glowing: root.glows;
+    animate glowing { duration: 260ms; easing: ease-out; }
+    // (Only their soft edge is ever seen: the picture lies over the rest.)
+    if (root.glowing > 0.01) : Soft {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 0.94 * root.sunk * parent.width;
+        border-radius: 0.3 * self.width;
+        blur: 0.30 * root.side;
+        tone: root.glow-b;
+        opacity: root.glowing * (0.62 + 0.12 * root.breath);
+    }
+    if (root.glowing > 0.01) : Soft {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 0.976 * root.sunk * parent.width;
+        border-radius: 0.29 * self.width;
+        blur: 0.075 * root.side;
+        tone: root.glow-a.mix(white, 0.62);
+        opacity: root.glowing * (0.86 + 0.10 * root.breath);
+    }
+    Soft {
+        x: (parent.width - self.width) / 2;
+        y: parent.height * (0.5 + 0.08 * root.sunk) - self.height / 2 + 0.05 * root.side;
+        width: 0.76 * root.sunk * parent.width;
+        border-radius: 0.25 * self.width;
+        blur: 0.13 * root.side;
+        tone: #00000080;
+    }
+    body := Rectangle {
+        x: root.lx * 0.018 * root.side;
+        y: root.ly * 0.018 * root.side;
+        width: parent.width;
+        height: parent.height;
+        transform-scale: root.sunk;
+        Image { width: 100%; height: 100%; source: root.picture; image-rendering: smooth; }
+        if (root.letter != "") : Text { text: root.letter; color: white; font-family: Tv.font; font-size: 0.42 * root.width; font-weight: 600; }
+        // All of it lies under clear glass, whose rim takes the light (glass.rs; the first colour says from where, and
+        // how much of the picture is seen). The bend and the corners are in the picture already, profile_card.rs.
+        Rectangle {
+            border-radius: 0.235 * self.width;
+            background: @linear-gradient(1234deg, rgba(127.5 + 127.5 * root.gx, 127.5 + 127.5 * root.gy, 255 * root.strong, 1 - root.shade) 0%, #050000 100%);
+        }
+    }
+}
+
+// Where a PIN is typed: a capsule of glass with four dots. Clicked, or pulled down, it runs down into the keys of an
+// iPhone's lock screen, all of it one liquid (glass.rs, DROPS; 300 x 336 points there).
+component PinField inherits Rectangle {
+    in property <length> u;
+    in property <int> typed;
+    in property <bool> wrong;
+    in property <bool> asked;
+    // How much of it can be seen. (Not `opacity` for all of it: glass in a group sees nothing behind it, and turns black.)
+    in property <float> seen: 1;
+    in property <bool> busy;
+    callback number(string);
+    callback back;
+    // The keys are out.
+    out property <bool> open;
+    width: 300 * u;
+    height: 336 * u;
+
+    changed asked => { if (!root.asked) { root.open = false; } }
+    // How far they are out; a little further than 1 for a moment, as a liquid does.
+    private property <bool> pulled: field.pressed && abs(field.mouse-y - field.pressed-y) > 3 * u;
+    // (Where it was when the button went down. Not `open` itself: that changes just before the pull has ended.)
+    private property <float> from-out;
+    private property <float> pull: clamp(root.from-out + (field.mouse-y - field.pressed-y) / (190 * u), 0, 1.10);
+    property <float> out: root.pulled ? root.pull : (root.open ? 1 : 0);
+    animate out { duration: root.pulled ? 0ms : (root.open ? 640ms : 400ms); easing: root.open ? cubic-bezier(0.32, 1.32, 0.42, 1) : cubic-bezier(0.5, 0, 0.2, 1); }
+
+    // Each number is swallowed: the capsule swells and settles.
+    private property <bool> swallows;
+    private property <float> gulp: root.swallows ? 1 : 0;
+    animate gulp { duration: root.swallows ? 90ms : 420ms; easing: root.swallows ? ease-out : cubic-bezier(0.3, 1.5, 0.5, 1); }
+    Timer { interval: 100ms; running: root.swallows; triggered => { root.swallows = false; } }
+    changed typed => { if (root.typed > 0) { root.swallows = true; } }
+
+    // The pointer over the drops: they rise towards it.
+    private property <int> at-column: clamp(floor((keys.mouse-x - 43.5 * u) / (71 * u)), 0, 2);
+    private property <int> at-row: clamp(floor((keys.mouse-y) / (69 * u)), 0, 3);
+    // Which key the pointer is on: 0 to 9 (the last is the 0), 10: Delete, -1: none.
+    private property <int> on-key: !keys.has-hover || !root.open ? -1 : (root.at-row < 3 ? root.at-row * 3 + root.at-column : (root.at-column == 1 ? 9 : (root.at-column == 2 && root.typed > 0 ? 10 : -1)));
+    private property <float> felt: root.on-key >= 0 && root.on-key < 10 && !root.busy ? 1 : 0;
+    animate felt { duration: 180ms; easing: ease-out; }
+    // It glides from key to key.
+    private property <length> felt-x: root.on-key < 0 ? self.felt-x-last : root.home-x(root.on-key);
+    private property <length> felt-y: root.on-key < 0 ? self.felt-y-last : root.home-y(root.on-key);
+    animate felt-x, felt-y { duration: 170ms; easing: cubic-bezier(0.3, 1.2, 0.4, 1); }
+    private property <length> felt-x-last: 150 * u;
+    private property <length> felt-y-last: 161 * u;
+    changed on-key => { if (root.on-key >= 0 && root.on-key < 10) { root.felt-x-last = root.home-x(root.on-key); root.felt-y-last = root.home-y(root.on-key); } }
+    private property <float> give: keys.pressed && root.on-key >= 0 ? 1 : 0;
+    animate give { duration: keys.pressed ? 60ms : 300ms; easing: ease-out; }
+    pure function column(i: int) -> int { return i == 9 ? 0 : mod(i, 3) - 1; }
+    pure function line(i: int) -> int { return i == 9 ? 3 : floor(i / 3); }
+    pure function home-x(i: int) -> length { return (150 + root.column(i) * 71) * u; }
+    pure function home-y(i: int) -> length { return (92 + root.line(i) * 69) * u; }
+    // Where a key is while they run apart (the same sums as in glass.rs): its number rides along.
+    private property <float> run: clamp((root.out - 0.10) / 0.86, 0, 1);
+    private property <float> apart: root.run * root.run * (3 - 2 * root.run) * max(root.out, 1);
+    pure function fall(i: int) -> float { return clamp(root.out * (1 + (0.16 - 0.14 * abs(root.column(i))) * (1 - clamp(root.out, 0, 1))), 0, 1.3); }
+    // It lies still, open or not.
+    out property <bool> rests: root.out < 0.04 || (root.out > 0.97 && root.out < 1.02);
+
+    function send(i: int) {
+        if (!root.busy && root.typed < 4) { root.number(i == 9 ? "0" : i + 1); }
+    }
+
+    private property <int> far: clamp((root.out + 0.25) / 1.5, 0, 1) * 65535;
+    private property <float> red: root.wrong ? 1 : 0;
+    animate red { duration: 200ms; }
+    // First how far they are out (two bytes) and the gulp; then the kind, how wrong, pressed; the pointer,
+    // how much it is felt.
+    Rectangle {
+        border-radius: 0.01px;
+        opacity: root.seen;
+        background: @linear-gradient(1234deg, rgb(floor(root.far / 256), mod(root.far, 256), clamp(root.gulp, 0, 1) * 255) 0%, rgb(7, root.red * 255, root.give * 255) 30%,
+            rgb(root.felt-x / root.width * 255, root.felt-y / root.height * 255, root.felt * 255) 100%);
+    }
+
+    for i in 4 : Rectangle {
+        private property <bool> full: root.typed > i;
+        x: 150 * u + (i - 1.5) * 26 * u - self.width / 2;
+        y: 20 * u - self.height / 2 - 2.5 * u * (1 - clamp(root.out, 0, 1));
+        width: (self.full ? 12 : 9.5) * u;
+        height: self.width;
+        border-radius: self.width / 2;
+        // (Hollow until they are filled, as on an iPhone.)
+        background: self.full ? white : #ffffff00;
+        opacity: root.seen;
+        border-width: 1.3 * u;
+        border-color: root.wrong && !self.full ? #ffb0ab : white;
+        animate width { duration: 320ms; easing: cubic-bezier(0.3, 2.4, 0.45, 1); }
+        animate background { duration: 120ms; }
+    }
+    // It can be pulled: the little line every sheet has.
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: 31.5 * u;
+        width: (field.has-hover ? 26 : 20) * u;
+        height: 2.5 * u;
+        border-radius: self.height / 2;
+        background: white;
+        opacity: (field.has-hover ? 0.75 : 0.42) * clamp(1 - root.out * 3, 0, 1) * root.seen;
+        animate width { duration: 220ms; easing: Motion.spring; }
+    }
+    for letters[i] in ["", "ABC", "DEF", "GHI", "JKL", "MNO", "PQRS", "TUV", "WXYZ", ""] : Rectangle {
+        private property <float> there: clamp((root.out - 0.58) * 3, 0, 1);
+        x: 150 * u + root.column(i) * 71 * u * root.apart - self.width / 2;
+        y: (20 + (72 + 69 * root.line(i)) * root.fall(i)) * u - self.height / 2;
+        width: 56 * u;
+        height: 56 * u;
+        visible: self.there > 0;
+        opacity: self.there * (root.busy ? 0.5 : 1) * root.seen;
+        transform-scale: (0.7 + 0.3 * self.there) * (root.on-key == i ? 1.06 - 0.12 * root.give : 1);
+        animate transform-scale { duration: 140ms; easing: ease-out; }
+        accessible-role: button;
+        accessible-label: number.text;
+        accessible-action-default => { root.send(i); }
+        number := Text {
+            y: (i == 9 ? 0 : -6) * u;
+            height: 56 * u;
+            text: i == 9 ? "0" : i + 1;
+            color: white;
+            font-family: Tv.font;
+            font-size: 28 * u;
+            font-weight: 400;
+            vertical-alignment: center;
+        }
+        Text {
+            y: 36 * u;
+            text: letters;
+            color: white;
+            font-family: Tv.text-font;
+            font-size: 7.8 * u;
+            font-weight: 700;
+            letter-spacing: 1.5 * u;
+        }
+    }
+    Text {
+        x: 221 * u - self.width / 2;
+        y: 299 * u - self.height / 2;
+        text: @tr("Delete");
+        color: white;
+        font-family: Tv.text-font;
+        font-size: 14 * u;
+        font-weight: 500;
+        opacity: root.open && root.typed > 0 && root.rests && !root.busy && root.asked ? (root.on-key == 10 ? (keys.pressed ? 0.5 : 1) : 0.8) : 0;
+        animate opacity { duration: 160ms; }
+    }
+
+    field := TouchArea {
+        x: 62 * u;
+        y: -4 * u;
+        width: 176 * u;
+        height: 48 * u;
+        mouse-cursor: pointer;
+        // (Pulled or clicked: where it was let go says which.)
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { root.from-out = root.open ? 1 : 0; }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                if (abs(self.mouse-y - self.pressed-y) > 3 * u) { root.open = root.pull > (root.open ? 0.72 : 0.28); }
+                else { root.open = !root.open; }
+            }
+        }
+    }
+    keys := TouchArea {
+        x: 0;
+        y: 57.5 * u;
+        width: root.open ? parent.width : 0px;
+        height: 276 * u;
+        mouse-cursor: root.on-key >= 0 ? pointer : default;
+        clicked => {
+            if (root.on-key == 10) { root.back(); }
+            else if (root.on-key >= 0) { root.send(root.on-key); }
+        }
+    }
+}
+
+component Choice inherits HorizontalLayout {
+    in property <length> u;
+    in property <length> unit;
+    in property <string> label;
+    in property <bool> on;
+    callback toggled;
+    Text { horizontal-stretch: 1; text: root.label; color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 500; vertical-alignment: center; }
+    VerticalLayout { alignment: center; ToggleSwitch { unit: root.unit; checked: root.on; toggled => { root.toggled(); } } }
+}
+
+// "Who's Watching?" with the profiles of the Stremio account, and the place to change them.
+export component StremioProfiles inherits Rectangle {
+    in property <[StremioProfile]> profiles: [];
+    in property <[image]> pictures: [];
+    in-out property <string> error-message: "";
+    in property <bool> busy;
+    // Somebody has to be chosen first: there is nothing to go back to.
+    in property <bool> gate;
+    in property <bool> editable;
+    in property <bool> room;
+    in-out property <bool> editing: false;
+    // It is there; each time it comes it begins anew, without a PIN left in it.
+    in property <bool> shown;
+    changed shown => {
+        root.form-open = false;
+        root.form-pin = "";
+        root.follows = false;
+        if (root.shown) {
+            root.asks = "";
+            root.wrong = false;
+            root.empty();
+            // (Already now: set only at the end there would be a moment without anybody, and the first one would be chosen.)
+            root.leaving = true;
+            root.sent = false;
+            root.at = root.own;
+            root.lead = root.own;
+            root.here = false;
+            root.arrived = false;
+            keys.focus();
+        }
+    }
+    // The sidebar can be seen behind it. (At the start the opening comes first: then the picture just goes.)
+    in property <bool> lands: true;
+    // Still to be seen: whoever was chosen is on the way to their place in the sidebar.
+    out property <bool> there: root.shown || root.leaving;
+    // Nothing behind it can be seen: it needn't be painted. (Again as soon as somebody is on the way in, so it's ready.)
+    out property <bool> covers: root.shown && !root.sent && (root.gate || root.arrived);
+    private property <bool> leaving;
+    // The opening is still playing over it: nobody comes in yet.
+    in property <bool> waits;
+    // A key while it plays: enough of it.
+    callback skip;
+    private property <bool> here;
+    private property <bool> arrived;
+    Timer { interval: 900ms; running: root.here && !root.arrived; triggered => { root.arrived = true; } }
+    Timer { interval: 60ms; running: root.shown && !root.here && !root.waits; triggered => { root.here = true; } }
+    Timer { interval: 560ms; running: root.leaving && !root.shown; triggered => { root.leaving = false; root.here = false; root.arrived = false; root.sent = false; root.asks = ""; root.wrong = false; root.empty(); } }
+    changed form-open => { if (!root.form-open) { root.form-pin = ""; keys.focus(); } }
+    in property <length> unit: Theme.root-font-size;
+    callback chosen(string, string);
+    callback save(string, string, int, bool, string, bool, bool);
+    callback remove(string);
+    callback sign-out;
+    callback close;
+
+    private property <length> u: root.unit / 14;
+    private property <int> count: root.profiles.length;
+    // Who is chosen, and who the row was last moved to with the keys or the wheel.
+    private property <int> at: 0;
+    private property <int> lead: 0;
+    // Somebody was let in, or their PIN is being looked at.
+    private property <bool> sent;
+    private property <bool> alone: root.asks != "" || root.busy || root.sent;
+    private property <duration> rolled: 0ms;
+
+    // The row: everybody is `small`, and rises towards `large` as the pointer comes near, as in a Mac's Dock.
+    private property <length> gap: 26 * u;
+    private property <length> small: clamp((root.width - 80 * u - (root.count - 1) * root.gap) / (root.count + 1.92), 104 * u, 170 * u);
+    private property <length> large: min(1.8 * root.small, 0.36 * root.height);
+    private property <length> step: root.small + root.gap;
+    private property <length> long: root.count * root.step - root.gap;
+    // (With somebody in the middle large: the others are moved aside by this much, `place`.)
+    private property <length> widest: root.long + 2.4 * (root.large - root.small);
+    // More than fit: the row moves along, but only for the keys and the wheel. Under the pointer it stays where it is.
+    private property <length> over: max(0px, root.widest + 48 * u - root.width);
+    private property <length> along: clamp((root.lead - (root.count - 1) / 2) * root.step, -root.over / 2, root.over / 2);
+    animate along { duration: 420ms; easing: Motion.glide; }
+    private property <length> first: (root.width - root.long + root.small) / 2 - root.along;
+    private property <length> floor-y: 0.60 * root.height;
+    private property <bool> over-row: wheel.has-hover && root.count > 0
+        && wheel.mouse-y > root.floor-y - root.large - 10 * u && wheel.mouse-y < root.floor-y + 16 * u
+        && wheel.mouse-x > root.place(0) + root.even - root.size(0) / 2 - 14 * u
+        && wheel.mouse-x < root.place(root.count - 1) + root.even + root.size(root.count - 1) / 2 + 14 * u;
+    // The wave is under the pointer.
+    private property <bool> follows;
+    // Where in the row (everybody small) the pointer is, while it is over it.
+    private property <length> aimed: root.under(wheel.mouse-x);
+    private property <length> goal: root.follows ? root.aimed : root.first + root.at * root.step;
+    // The wave comes after it on a spring, a little further in each frame. (Not `animate`: that begins anew each time its
+    // goal changes, so with a mouse that says a thousand times a second where it is nothing moved until it stood still,
+    // and then it jumped.) The light follows the pointer in the same way.
+    private property <length> wave;
+    private property <length> speed;
+    private property <length> look-x;
+    private property <length> look-y;
+    private property <bool> gliding: root.shown && (abs(root.goal - root.wave) > 0.03px || abs(root.speed) > 0.5px
+        || (wheel.has-hover && (abs(wheel.mouse-x - root.look-x) > 0.3px || abs(wheel.mouse-y - root.look-y) > 0.3px)));
+    private property <duration> now: root.gliding ? animation-tick() : 0ms;
+    private property <duration> before;
+    changed now => {
+        if (root.now > 0ms && root.before > 0ms && root.now > root.before) { root.glide(min(root.now - root.before, 50ms) / 1s); }
+        root.before = root.now;
+    }
+    function glide(time: float) {
+        if (!root.here) { root.wave = root.goal; root.speed = 0px; return; }
+        root.pull(time, root.follows ? 36 : 17);
+        if (wheel.has-hover) {
+            root.look-x += (wheel.mouse-x - root.look-x) * (1 - pow(2.71828, -time * 16));
+            root.look-y += (wheel.mouse-y - root.look-y) * (1 - pow(2.71828, -time * 16));
+        }
+    }
+    // One step of a spring that never swings back.
+    function pull(time: float, stiff: float) {
+        root.spring(root.wave - root.goal, (root.speed + (root.wave - root.goal) * stiff) * time, stiff, pow(2.71828, -stiff * time));
+    }
+    function spring(off: length, more: length, stiff: float, left: float) {
+        root.speed = (root.speed - more * stiff) * left;
+        root.wave = root.goal + (off + more) * left;
+        if (abs(root.wave - root.goal) < 0.03px && abs(root.speed) < 0.5px) { root.wave = root.goal; root.speed = 0px; }
+    }
+    private property <float> reach: 2.4;
+    // (Both from the same curve: what the neighbours grow by is just what they move aside.)
+    pure function near(i: int) -> float { return clamp((root.first + i * root.step - root.wave) / (root.reach * root.step), -1, 1); }
+    pure function size(i: int) -> length { return root.small + (root.large - root.small) * (0.5 + 0.5 * cos(180deg * root.near(i))); }
+    pure function place(i: int) -> length {
+        return root.first + i * root.step + (root.large - root.small) * root.reach * (0.5 * root.near(i) + 0.159155 * sin(180deg * root.near(i)));
+    }
+
+    // As it is drawn, the row is always in the middle, whoever is large: this much it moves for a wave at `w`.
+    pure function around(r: length, w: length) -> float { return clamp((r - w) / (root.reach * root.step), -1, 1); }
+    pure function aside-at(r: length, w: length) -> length {
+        return (root.large - root.small) * root.reach * (0.5 * root.around(r, w) + 0.159155 * sin(180deg * root.around(r, w)));
+    }
+    pure function size-at(r: length, w: length) -> length { return (root.large - root.small) * (0.5 + 0.5 * cos(180deg * root.around(r, w))); }
+    private property <length> last: root.first + max(0, root.count - 1) * root.step;
+    pure function shift(w: length) -> length {
+        return -(root.aside-at(root.first, w) + root.aside-at(root.last, w)) / 2 + (root.size-at(root.first, w) - root.size-at(root.last, w)) / 4;
+    }
+    private property <length> even: root.shift(root.wave);
+    // The other way round: which wave is drawn under `x`? (Each step comes nearer.)
+    pure function nearer(w: length, x: length) -> length { return clamp((w + x - root.shift(w)) / 2, root.first, root.last); }
+    pure function nearer4(w: length, x: length) -> length { return root.nearer(root.nearer(root.nearer(root.nearer(w, x), x), x), x); }
+    pure function under(x: length) -> length { return root.nearer4(root.nearer4(root.nearer4(root.first + (root.last - root.first) / 2, x), x), x); }
+    private property <float> seen-from: root.shown && wheel.has-hover && !root.alone ? 1 : 0;
+    animate seen-from { duration: 260ms; easing: ease-out; }
+    function aim() {
+        if (!root.shown || !root.here || root.alone || root.form-open || root.jump > 0) { return; }
+        if (!root.over-row) { root.follows = false; return; }
+        root.follows = true;
+        root.at = clamp(round((root.aimed - root.first) / root.step), 0, max(0, root.count - 1));
+    }
+
+    // A small jump, as an app does in the Dock when it opens. At its top the others make way, and it comes down in the middle.
+    private property <int> jump: 0;
+    private property <length> hop: root.jump == 1 ? 26 * u : 0px;
+    animate hop { duration: root.jump == 1 ? 150ms : 300ms; easing: root.jump == 1 ? ease-out : cubic-bezier(0.45, 0, 0.3, 1.25); }
+    Timer {
+        interval: 150ms;
+        running: root.jump > 0;
+        triggered => {
+            root.jump = root.jump >= 2 ? 0 : 2;
+            if (root.jump == 2 && root.wants != "") { root.asks = root.wants; root.wants = ""; }
+        }
+    }
+    private property <string> wants;
+
+    // Held down for a while, as an app on an iPhone: everybody trembles, and a click changes somebody. Held again: done.
+    private property <bool> holds: wheel.pressed && root.over-row && !root.alone && !root.form-open && root.jump == 0;
+    private property <bool> held-long;
+    Timer {
+        interval: 520ms;
+        running: root.holds && !root.held-long;
+        triggered => {
+            root.held-long = true;
+            if (root.editing) {
+                root.editing = false;
+            } else if (root.gate) {
+                root.error-message = @tr("Open the main profile first, then hold one to edit it.");
+            } else if (root.editable) {
+                root.error-message = "";
+                root.editing = true;
+            } else {
+                root.error-message = @tr("Only the main profile can edit profiles.");
+            }
+            keys.focus();
+        }
+    }
+    private property <float> trembles: root.editing && root.shown && !root.form-open ? 1 : 0;
+    animate trembles { duration: 220ms; }
+
+    // A wrong PIN: the picture shakes its head, and the dots with it.
+    private property <int> shake: 0;
+    changed wrong => { if (root.wrong) { root.shake = 1; } }
+    Timer { interval: 60ms; running: root.shake > 0; triggered => { root.shake = root.shake >= 7 ? 0 : root.shake + 1; } }
+    private property <length> aside: (root.shake == 0 || root.shake == 7 ? 0 : (mod(root.shake, 2) == 1 ? -1 : 1) * (8 - root.shake) * 2.2) * u;
+    animate aside { duration: 60ms; easing: ease-in-out; }
+
+    // Whoever is open now is chosen at first.
+    in property <int> own;
+    changed own => { if (root.shown && root.asks == "" && !root.editing && !root.follows && !root.sent) { root.at = root.own; root.lead = root.own; } }
+    function go(by: int) {
+        if (root.busy || root.form-open || root.jump > 0) { return; }
+        root.follows = false;
+        root.asks = "";
+        root.error-message = "";
+        root.empty();
+        root.at = clamp(root.at + by, 0, max(0, root.count - 1));
+        root.lead = root.at;
+    }
+    function open-at(i: int) {
+        if (root.busy || root.jump > 0 || root.sent || i < 0 || i >= root.count) { return; }
+        root.at = i;
+        root.error-message = "";
+        if (root.editing) { root.edit(root.profiles[i]); return; }
+        if (root.profiles[i].locked) { return; }
+        root.jump = 1;
+        if (root.profiles[i].has-pin) {
+            root.wants = root.profiles[i].id;
+        } else {
+            root.asks = "";
+            root.chosen(root.profiles[i].id, "");
+        }
+    }
+    // (Whose PIN it is and what was typed go together, in one step: nothing in between can empty it.)
+    function number(text: string) {
+        if (root.typed-for != root.profiles[root.at].id || root.pin.character-count >= 4) {
+            root.typed-for = root.profiles[root.at].id;
+            root.pin = text;
+        } else {
+            if (root.pin.character-count == 1) { root.earlier[0] = root.pin; }
+            if (root.pin.character-count == 2) { root.earlier[1] = root.pin; }
+            root.pin = root.pin + text;
+        }
+        root.wrong = false;
+        root.error-message = "";
+        root.jump = 0;
+        root.wants = "";
+        root.asks = root.typed-for;
+        if (root.pin.character-count == 4) { root.chosen(root.asks, root.pin); }
+    }
+    function empty() { root.pin = ""; root.typed-for = ""; }
+    // What was typed before the last number, and before that.
+    private property <[string]> earlier: ["", ""];
+    function one-back() {
+        if (root.busy) { return; }
+        root.pin = root.pin.character-count == 3 ? root.earlier[1] : (root.pin.character-count == 2 ? root.earlier[0] : "");
+    }
+    changed count => { root.at = clamp(root.at, 0, max(0, root.count - 1)); root.lead = clamp(root.lead, 0, max(0, root.count - 1)); }
+    changed busy => { if (root.busy) { root.sent = true; } else if (root.error-message != "") { root.sent = false; } }
+    private property <string> asks: "";
+    private property <bool> wrong: false;
+    private property <string> pin: "";
+    private property <string> typed-for: "";
+
+    // The sheet.
+    private property <bool> form-open: false;
+    private property <StremioProfile> form;
+    private property <string> form-name;
+    private property <int> form-avatar: -1;
+    private property <string> form-pin;
+    private property <bool> form-changes-pin;
+    private property <bool> form-copies: true;
+    private property <bool> form-manages: true;
+    private property <bool> form-sure: false;
+
+    public function saved() { root.form-open = false; }
+    // Escape: one step back. False: there is none.
+    public function back() -> bool {
+        if (root.form-open) { root.form-open = false; return true; }
+        if (root.asks != "") { root.asks = ""; root.empty(); root.error-message = ""; return true; }
+        if (root.editing) { root.editing = false; return true; }
+        if (root.gate) { return false; }
+        root.close();
+        return true;
+    }
+    function edit(person: StremioProfile) {
+        root.form = person;
+        root.form-name = person.name;
+        root.form-avatar = person.avatar;
+        root.form-pin = "";
+        root.form-changes-pin = person.id == "";
+        root.form-copies = true;
+        root.form-manages = person.id == "" || person.manages-addons;
+        root.form-sure = false;
+        root.form-open = true;
+    }
+    changed error-message => {
+        if (root.error-message != "") { root.sent = false; }
+        root.wrong = root.error-message != "" && root.asks != "";
+        if (root.wrong) { root.empty(); }
+    }
+    changed asks => { if (root.asks != root.typed-for) { root.empty(); } }
+
+    background: transparent;
+    accessible-role: list;
+    accessible-label: @tr("Choose a profile");
+    // The room: the chosen one's colours, slowly flowing into each other (glass.rs paints it, on the graphics card).
+    private property <StremioProfile> front: root.at < root.count ? root.profiles[root.at] : root.nobody;
+    private property <StremioProfile> nobody: { tone-a: #3a3d46, tone-b: #2a2c33, tone-c: #33363f, tone-d: #24262c };
+    private property <color> tone-a: root.front.tone-a;
+    private property <color> tone-b: root.front.tone-b;
+    private property <color> tone-c: root.front.tone-c;
+    private property <color> tone-d: root.front.tone-d;
+    animate tone-a, tone-b, tone-c, tone-d { duration: 800ms; easing: ease-in-out; }
+    // Where in its round of a minute and a half it is. (Thirty times a second is enough for something this slow.)
+    private property <float> turn: 0;
+    Timer { interval: 33ms; running: root.shown && !Shown.away; triggered => { root.turn = mod(root.turn + 24, 65536); } }
+    private property <float> bright-at: root.alone || root.count == 0 ? 0.5 : clamp((root.first + root.at * root.step + root.shift(root.first + root.at * root.step)) / root.width, 0, 1);
+    animate bright-at { duration: 500ms; easing: ease-out; }
+    Rectangle {
+        // (Any radius keeps it a shape of its own for the renderer.)
+        border-radius: 0.01px;
+        background: @linear-gradient(1234deg, rgb(floor(root.turn / 256), mod(root.turn, 256), root.bright-at * 255) 0%, #060000 20%, root.tone-a 40%, root.tone-b 60%, root.tone-c 80%, root.tone-d 100%);
+        opacity: root.shown ? 1 : 0;
+        // (At the start nothing of the pages behind may be seen.)
+        animate opacity { duration: root.shown ? (root.gate ? 0ms : 240ms) : 380ms; }
+    }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if (root.waits) { root.skip(); return accept; }
+            // (Never in one condition with the key: Slint calls it whatever the key was.)
+            if (e.text == Key.Escape) { root.back(); return accept; }
+            if (e.text == Key.LeftArrow) { root.go(-1); return accept; }
+            if (e.text == Key.RightArrow) { root.go(1); return accept; }
+            if (e.text == Key.Return || e.text == Key.Space) { if (root.asks == "") { root.open-at(root.at); } return accept; }
+            // A number: whoever is in front types their PIN already.
+            if (!root.editing && !root.busy && e.text.is-float() && root.at < root.profiles.length
+                && root.profiles[root.at].has-pin && !root.profiles[root.at].locked) {
+                root.number(e.text);
+                return accept;
+            }
+            if (e.text == Key.Backspace) { root.one-back(); return accept; }
+            return reject;
+        }
+    }
+
+    // One place for the pointer: the pictures move under it, so none of them is asked where it is.
+    wheel := TouchArea {
+        mouse-cursor: root.over-row && !root.alone ? pointer : default;
+        changed mouse-x => { root.aim(); }
+        changed mouse-y => { root.aim(); }
+        changed has-hover => { root.aim(); }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.held-long = false; } }
+        clicked => {
+            root.aim();
+            // (The end of holding it down isn't a click.)
+            if (!root.held-long && root.over-row && !root.alone) { root.open-at(root.at); }
+        }
+        scroll-event(e) => {
+            // (One person for each push, however far a touchpad says it was.)
+            if (animation-tick() - root.rolled > 180ms) {
+                root.rolled = animation-tick();
+                root.go((e.delta-y + e.delta-x) < 0 ? 1 : -1);
+            }
+            return accept;
+        }
+    }
+
+    Text {
+        y: root.floor-y - root.large - 118 * u;
+        width: parent.width;
+        text: root.editing ? @tr("Edit Profiles") : @tr("Who’s Watching?");
+        color: white;
+        font-family: Tv.font;
+        font-size: 38 * u;
+        font-weight: 700;
+        horizontal-alignment: center;
+        opacity: root.here && root.shown && !root.alone ? 1 : 0;
+        animate opacity { duration: 300ms; delay: root.alone || !root.shown ? 0ms : 260ms; }
+    }
+
+    for person[i] in root.profiles : Rectangle {
+        // Everybody at their own pace, and the large ones a little less.
+        private property <angle> tilt: root.trembles > 0.01
+            ? root.trembles * (1.9deg - 0.8deg * (face.width - root.small) / max(1px, root.large - root.small)) * sin((animation-tick() / (250ms + mod(i * 7, 5) * 9ms)) * 360deg + i * 137deg) : 0deg;
+        transform-origin: { x: face.x + face.width / 2, y: face.y + face.height / 2 };
+        transform-rotation: self.tilt;
+        // (Not quite 1: what is only moved is put on whole points of the screen, picture and words each for themselves,
+        // and trembles as it grows. So everything glides.)
+        transform-scale: 1.0001;
+        private property <bool> chosen: i == root.at;
+        // 0: not here yet, or gone; 1: here. They come one after the other, the chosen one first.
+        private property <float> come: root.here ? 1 : 0;
+        animate come { duration: 520ms; delay: (abs(i - root.own) * 70) * 1ms; easing: cubic-bezier(0.25, 1.25, 0.4, 1); }
+        private property <float> seen: root.here && (self.chosen || !root.alone) && (root.shown || (self.chosen && root.sent && root.lands)) ? 1 : 0;
+        // (One after the other only when they arrive; back from a PIN they come together.)
+        animate seen { duration: 240ms; delay: root.alone ? max(0, abs(i - root.at) - 1) * 28ms : (root.arrived || !root.shown ? 0ms : (abs(i - root.own) * 70) * 1ms); }
+        // The others step back and to the side, those beside the chosen one first.
+        private property <float> back: root.alone && !self.chosen ? 1 : 0;
+        animate back { duration: 340ms; delay: root.alone ? (abs(i - root.at) - 1) * 28ms : 0ms; easing: Motion.glide; }
+        // On its way to the middle, for its PIN, and from there to the sidebar.
+        private property <float> front: self.chosen && root.alone ? 1 : 0;
+        animate front { duration: 460ms; easing: cubic-bezier(0.3, 1.12, 0.35, 1); }
+        private property <float> melt: self.chosen && root.sent && !root.shown && !root.lands ? 1 : 0;
+        animate melt { duration: 420ms; easing: ease-out; }
+        private property <float> home: self.chosen && root.sent && !root.shown && root.lands ? 1 : 0;
+        animate home { duration: 480ms; easing: cubic-bezier(0.45, 0, 0.15, 1); }
+        private property <length> size: root.size(i) + (root.large - root.size(i)) * self.front;
+        private property <length> mid-x: (i < root.at ? -1 : 1) * 46 * u * self.back + (root.place(i) + root.even) * (1 - self.front) + root.width / 2 * self.front;
+        face := Face {
+            u: root.u;
+            side: root.large;
+            width: (parent.size + (28 * u - parent.size) * parent.home) * (0.6 + 0.4 * parent.come) * (1 + 0.16 * parent.melt) * (1 - 0.16 * parent.back);
+            x: parent.mid-x + (33 * u - parent.mid-x) * parent.home - self.width / 2 + (parent.chosen ? root.aside : 0px);
+            y: (root.floor-y - (parent.chosen ? root.lift : 0px) - parent.size / 2 + 60 * u * (1 - parent.come) - (parent.chosen ? root.hop : 0px)) * (1 - parent.home) + (root.height - 33 * u) * parent.home - self.height / 2;
+            opacity: parent.seen;
+            visible: parent.seen > 0;
+            picture: person.card;
+            letter: person.picture.width > 0 ? "" : person.letter;
+            chosen: parent.chosen;
+            sinks: root.holds && !root.held-long && parent.chosen;
+            pressed: wheel.pressed && parent.chosen && root.over-row && !root.alone;
+            dim: person.locked ? 0.6 : (parent.chosen ? 0 : (root.follows ? 0.30 : 0.18));
+            glow-a: person.tone-a;
+            glow-b: person.tone-c;
+            glows: !parent.chosen || !root.shown ? 0 : (root.follows || root.alone ? 1 : 0.6);
+            breath: root.shown ? sin(root.turn / 65536 * 360deg * 26) : 0;
+            lit: parent.chosen && root.shown && wheel.has-hover && root.jump == 0
+                && abs(self.lean-x) < 1.02 && abs(self.lean-y) < 1.02;
+            // Everybody's rim takes its light from where the pointer is; without one it comes from the upper left.
+            private property <float> to-x: (root.look-x - self.x - self.width / 2) / (0.42 * root.width);
+            private property <float> to-y: (root.look-y - self.y - self.height / 2) / (0.42 * root.width);
+            light-x: -0.45 + (clamp(self.to-x * 2, -0.8, 0.8) + 0.45) * root.seen-from;
+            light-y: -0.7 + (clamp(self.to-y * 2, -0.8, 0.8) + 0.7) * root.seen-from;
+            light: parent.chosen ? 0.85 : 0.55;
+            lean-x: (root.look-x - self.x - self.width / 2) / (self.width / 2);
+            lean-y: (root.look-y - self.y - self.height / 2) / (self.height / 2);
+            accessible-role: button;
+            accessible-label: person.name;
+            accessible-action-default => { root.open-at(i); }
+        }
+        // The name, on the glass at the picture's lower end.
+        VerticalLayout {
+            private property <length> tile: face.width * face.sunk;
+            private property <bool> second: person.has-pin || person.main || person.locked || person.current || root.editing;
+            x: face.x + (face.width - self.width) / 2;
+            y: face.y + face.height / 2 + (self.second ? 0.43 : 0.39) * self.tile - self.preferred-height;
+            width: 0.88 * self.tile;
+            opacity: root.shown ? parent.seen * (parent.chosen ? 1 : 0.86) : 0;
+            spacing: 0.006 * self.tile;
+            alignment: start;
+            Text {
+                text: person.name;
+                color: white;
+                font-family: Tv.font;
+                font-size: max(0.092 * parent.tile, 12.5 * u);
+                font-weight: 600;
+                letter-spacing: -0.2 * u;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                alignment: center;
+                spacing: 0.018 * parent.tile;
+                if (person.has-pin && !root.editing) : VerticalLayout { alignment: center; Image { width: max(0.052 * face.width, 8.5 * u); height: self.width; source: @image-url("../assets/images/icons/tv/lock.svg"); colorize: #ffffffd9; } }
+                Text {
+                    text: root.editing ? @tr("Edit") : (person.locked ? @tr("Not available") : (person.main ? @tr("Main Profile") : (person.has-pin ? @tr("PIN") : (person.current ? @tr("Active Profile") : ""))));
+                    color: #ffffffd9;
+                    font-family: Tv.text-font;
+                    font-size: max(0.056 * face.width, 9.5 * u);
+                    font-weight: 500;
+                }
+            }
+        }
+    }
+
+    // The keys need room below: picture and all move up for them.
+    private property <length> lift: pin-field.open && root.asks != "" && root.shown ? max(64 * u, 392 * u - (root.height - root.floor-y)) : 0px;
+    animate lift { duration: 560ms; easing: cubic-bezier(0.3, 1.12, 0.35, 1); }
+    pin-field := PinField {
+        private property <float> in: root.asks != "" && root.shown ? 1 : 0;
+        animate in { duration: root.asks != "" && root.shown ? 440ms : 160ms; delay: root.asks != "" && root.shown ? 110ms : 0ms; easing: root.asks != "" && root.shown ? cubic-bezier(0.3, 1.35, 0.45, 1) : ease-out; }
+        x: (parent.width - self.width) / 2 + root.aside;
+        y: root.floor-y - root.lift + 34 * u - 34 * u * (1 - self.in);
+        visible: self.in > 0.01;
+        seen: clamp(self.in * 1.3, 0, 1);
+        transform-origin: { x: self.width / 2, y: 20 * u };
+        transform-scale: 0.72 + 0.28 * self.in;
+        u: root.u;
+        asked: root.asks != "" && root.shown;
+        busy: root.busy;
+        wrong: root.wrong;
+        typed: root.pin.character-count;
+        number(text) => { root.number(text); keys.focus(); }
+        back => { root.one-back(); keys.focus(); }
+    }
+    if (root.shown) : Text {
+        y: root.floor-y + (pin-field.open && root.asks != "" ? 372 : 90) * u - root.lift;
+        opacity: root.asks == "" || pin-field.rests ? 1 : 0;
+        animate opacity { duration: root.asks == "" || pin-field.rests ? 200ms : 60ms; }
+        width: parent.width;
+        text: root.busy ? @tr("One moment…") : (root.form-open ? "" : root.error-message);
+        color: root.busy ? Tv.second : #ff6961;
+        font-family: Tv.text-font;
+        font-size: 13 * u;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+
+    if (root.shown && !root.alone && root.editable && !root.gate && !root.editing) : Text {
+        y: root.height - 116 * u;
+        width: parent.width;
+        text: @tr("Hold a profile to edit it");
+        color: Tv.second;
+        font-family: Tv.text-font;
+        font-size: 13 * u;
+        horizontal-alignment: center;
+        opacity: root.low ? 1 : 0;
+        animate opacity { duration: 260ms; }
+    }
+    // What is rarely needed waits at the bottom until the pointer comes down there.
+    private property <bool> low: (wheel.has-hover && wheel.mouse-y > root.floor-y + 90 * u) || root.on-pill > 0 || root.editing;
+    private property <int> on-pill: 0;
+    if (root.shown && !root.alone) : HorizontalLayout {
+        // (It slides and doesn't fade: glass that fades is grey.)
+        y: root.height - (root.low ? 84 * u : -20 * u);
+        animate y { duration: root.low ? 420ms : 260ms; easing: root.low ? cubic-bezier(0.3, 1.2, 0.4, 1) : ease-in; }
+        width: parent.width;
+        height: 40 * u;
+        alignment: center;
+        spacing: 12 * u;
+        if (root.editing) : TvPill {
+            u: root.u;
+            label: @tr("Done");
+            changed has-hover => { root.on-pill += self.has-hover ? 1 : -1; }
+            clicked => { root.on-pill = 0; root.editing = false; keys.focus(); }
+        }
+        if (root.room && !root.gate) : TvPill {
+            u: root.u;
+            label: @tr("Add Profile");
+            changed has-hover => { root.on-pill += self.has-hover ? 1 : -1; }
+            clicked => { root.on-pill = 0; root.edit({ id: "", name: "", letter: "+", avatar: -1 }); }
+        }
+        if (!root.gate && !root.editing) : TvPill {
+            u: root.u;
+            label: @tr("BUTTON_CANCEL" => "Cancel");
+            changed has-hover => { root.on-pill += self.has-hover ? 1 : -1; }
+            clicked => { root.on-pill = 0; root.close(); }
+        }
+        if (root.gate) : TvPill {
+            u: root.u;
+            label: @tr("LOG_OUT" => "Log Out");
+            changed has-hover => { root.on-pill += self.has-hover ? 1 : -1; }
+            clicked => { root.on-pill = 0; root.sign-out(); }
+        }
+    }
+
+    sheet := ModalDialog {
+        width: 100%;
+        height: 100%;
+        z: 100;
+        unit: root.unit;
+        open: root.form-open;
+        title: root.form.id == "" ? @tr("New Profile") : @tr("Edit Profile");
+        dialog-width: 34 * root.unit;
+        dialog-height: min(root.height - 40 * u, (root.form.id == "" ? 34.5 : (root.form.main ? 27.5 : 34.5)) * root.unit);
+        actions: [
+            { id: "cancel", label: @tr("BUTTON_CANCEL" => "Cancel"), has-icon: false, enabled: true, primary: false },
+            { id: "save", label: root.busy ? @tr("One moment…") : @tr("SAVE" => "Save"), has-icon: false, enabled: root.form-name != "" && !root.busy, primary: true },
+        ];
+        close-requested => { root.form-open = false; }
+        action-triggered(action) => {
+            if (action == "save") {
+                root.save(root.form.id, root.form-name, root.form-avatar, root.form-changes-pin, root.form-pin, root.form-copies, root.form-manages);
+            } else { root.form-open = false; }
+        }
+        VerticalLayout {
+            width: sheet.across;
+            spacing: 14 * u;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 14 * u;
+                VerticalLayout {
+                    alignment: center;
+                    Portrait {
+                        width: 56 * u;
+                        picture: root.form-avatar >= 0 && root.form-avatar < root.pictures.length ? root.pictures[root.form-avatar] : root.form.picture;
+                        letter: root.form.letter;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    NativeTextField { unit: root.unit; text <=> root.form-name; placeholder-text: @tr("Name"); }
+                }
+            }
+            Rectangle {
+                private property <length> gap: 10 * u;
+                private property <length> size: (sheet.across - 5 * self.gap) / 6;
+                height: 2 * self.size + self.gap;
+                for picture[i] in root.pictures : Rectangle {
+                    x: mod(i, 6) * (parent.size + parent.gap);
+                    y: floor(i / 6) * (parent.size + parent.gap);
+                    width: parent.size;
+                    height: parent.size;
+                    border-radius: self.width / 2;
+                    background: #ffffff14;
+                    transform-scale: pick.pressed ? 0.95 : (pick.has-hover ? 1.05 : 1);
+                    animate transform-scale { duration: 300ms; easing: Motion.spring; }
+                    if (picture.width > 0) : Portrait { width: 100%; picture: picture; }
+                    Rectangle { border-radius: self.height / 2; border-width: root.form-avatar == i ? 3 * u : 0px; border-color: Tv.accent; }
+                    pick := TouchArea { mouse-cursor: pointer; clicked => { root.form-avatar = i; } }
+                }
+            }
+            HorizontalLayout {
+                spacing: 12 * u;
+                VerticalLayout {
+                    alignment: center;
+                    horizontal-stretch: 1;
+                    Text { text: @tr("PIN"); color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 500; }
+                    Text {
+                        text: root.form.has-pin && !root.form-changes-pin ? @tr("It has one") : @tr("Four numbers. Empty for none.");
+                        color: Tv.second; font-family: Tv.text-font; font-size: 12 * u;
+                    }
+                }
+                if (!root.form-changes-pin) : TvPill { u: root.u; label: @tr("Change"); clicked => { root.form-changes-pin = true; } }
+                if (root.form-changes-pin) : NativeTextField { unit: root.unit; width: 10 * root.unit; text <=> root.form-pin; input-type: InputType.password; placeholder-text: @tr("No PIN"); }
+            }
+            if (root.form.id == "") : Choice {
+                u: root.u;
+                unit: root.unit;
+                label: @tr("Copy my addons");
+                on: root.form-copies;
+                toggled => { root.form-copies = !root.form-copies; }
+            }
+            if (!root.form.main) : Choice {
+                u: root.u;
+                unit: root.unit;
+                label: @tr("May change its addons");
+                on: root.form-manages;
+                toggled => { root.form-manages = !root.form-manages; }
+            }
+            // (The second click is somewhere else: a double click must not delete anybody.)
+            if (root.form.id != "" && !root.form.main) : HorizontalLayout {
+                height: 34 * u;
+                spacing: 12 * u;
+                if (!root.form-sure) : ButtonSurface {
+                    width: gone.preferred-width + 8 * u;
+                    accessible-name: gone.text;
+                    clicked => { root.form-sure = true; }
+                    gone := Text { text: @tr("Delete Profile…"); color: #ff6961; font-family: Tv.text-font; font-size: 14 * u; font-weight: 500; }
+                }
+                if (root.form-sure) : Text { horizontal-stretch: 1; text: @tr("Its library and history go too, in all Stremio apps."); color: Tv.second; font-family: Tv.text-font; font-size: 13 * u; vertical-alignment: center; wrap: word-wrap; }
+                if (root.form-sure) : ButtonSurface {
+                    width: 84 * u;
+                    border-radius: self.height / 2;
+                    background: #ff453a;
+                    accessible-name: @tr("Delete");
+                    clicked => { root.remove(root.form.id); }
+                    Text { text: @tr("Delete"); color: white; font-family: Tv.text-font; font-size: 14 * u; font-weight: 600; }
+                }
+                if (!root.form-sure) : Rectangle { horizontal-stretch: 1; }
+            }
+            if (root.error-message != "") : Text { text: root.error-message; color: #ff6961; font-family: Tv.text-font; font-size: 13 * u; wrap: word-wrap; }
+        }
+    }
+}

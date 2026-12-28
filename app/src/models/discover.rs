@@ -220,7 +220,11 @@ pub fn setup(
 
     ui.on_discover_install_selected_addon({
         let runtime = runtime.clone();
+        let ui_weak = ui.as_weak();
         move || {
+            if !crate::stremio_profiles::may_change_addons(&ui_weak) {
+                return;
+            }
             let selected_base = runtime.model().ok().and_then(|model| {
                 model
                     .discover

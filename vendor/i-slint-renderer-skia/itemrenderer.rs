@@ -465,12 +465,20 @@ impl<'a> SkiaItemRenderer<'a> {
                 skia_image.height() * fit.clip_rect.size.height / source_size.height as i32,
             );
 
-            let filter_mode: skia_safe::sampling_options::SamplingOptions =
+            let mut filter_mode: skia_safe::sampling_options::SamplingOptions =
                 match item.rendering() {
                     ImageRendering::Pixelated => skia_safe::sampling_options::FilterMode::Nearest,
                     ImageRendering::Smooth | _ => skia_safe::sampling_options::FilterMode::Linear,
                 }
                 .into();
+            // STREMIO TV PATCH: a profile's card (`profile_card.rs`: 600 across) is seen at less than half its size and
+            // changes it all the time: without smaller copies to read from, its fine lines would crawl.
+            if source_size.width == 600 && source_size.height == 600 && dst.width() < 300. {
+                filter_mode = skia_safe::sampling_options::SamplingOptions::new(
+                    skia_safe::sampling_options::FilterMode::Linear,
+                    skia_safe::sampling_options::MipmapMode::Linear,
+                );
+            }
 
             if let Some(tiled_offset) = fit.tiled {
                 let matrix = Matrix::translate(((fit.offset.x as i32), (fit.offset.y as i32)))
@@ -662,6 +670,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             &background_rect,
             &rect.background(),
             self.scale_factor.get(),
+            self.current_state.alpha,
         ) {
         } else if let Some(mut fill_paint) =
             self.brush_to_paint(rect.background(), original_width, original_height)

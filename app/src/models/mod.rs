@@ -5,7 +5,9 @@ pub mod calendar;
 pub mod details;
 pub mod discover;
 pub mod events;
+pub mod ideas;
 pub mod library;
+pub mod live;
 pub mod onboarding;
 pub mod pagination;
 pub(crate) mod related;
@@ -340,7 +342,7 @@ pub(crate) fn kind_title(kind: &str) -> String {
 }
 
 /// "Popular" and movies: "Popular Movies". A name that says so itself stays as it is.
-fn row_title(name: &str, kind: &str) -> String {
+pub(crate) fn row_title(name: &str, kind: &str) -> String {
     let lower = name.to_lowercase();
     let said: &[&str] = match kind {
         "movie" => &["movie", "film", "cinema"],
@@ -515,9 +517,13 @@ fn fingerprint_cards(fingerprint: &mut Fingerprint, cards: &ModelRc<MediaCardIte
             &card.poster_url,
             &card.backdrop_url,
             &card.description,
+            &card.friend,
+            &card.friend_picture_url,
         ] {
             fingerprint.str(text.as_str());
         }
+        fingerprint.u64(card.friend_stars.to_bits().into());
+        fingerprint.usize(card.friend_more.max(0) as usize);
         fingerprint.bool(card.show_checkmark);
         fingerprint.bool(card.show_progress);
         fingerprint.u64(card.progress_value.to_bits().into());
@@ -729,6 +735,12 @@ pub(crate) fn refresh_cached_media_images(ui: &MainWindow, keys: &[String]) -> u
             }
         }
     }
+    if !pictures.cards.is_empty() {
+        updated += ideas::patch(ui, &pictures.cards);
+    }
+    if !(pictures.wide.is_empty() && pictures.icons.is_empty()) {
+        updated += live::patch(ui, &pictures.wide, &pictures.icons);
+    }
     updated += patch_featured(&ui.get_board_featured(), images);
     updated += patch_addons(&ui.get_addons_list(), &pictures.icons);
     updated += patch_addons(&ui.get_addons_community_list(), &pictures.icons);
@@ -813,8 +825,12 @@ fn patch_cards(model: &ModelRc<MediaCardItem>, pictures: &Pictures) -> usize {
         };
         let poster = pictures.cards.get(card.poster_url.as_str());
         let backdrop = pictures.wide.get(card.backdrop_url.as_str());
-        if poster.is_none() && backdrop.is_none() {
+        let friend = pictures.cards.get(card.friend_picture_url.as_str());
+        if poster.is_none() && backdrop.is_none() && friend.is_none() {
             continue;
+        }
+        if let Some(friend) = friend {
+            card.friend_picture = friend.clone();
         }
         if let Some(poster) = poster {
             card.poster = poster.clone();

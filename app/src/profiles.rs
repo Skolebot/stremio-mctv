@@ -396,13 +396,25 @@ pub async fn authorize_owner_pin(
     Err(rate_limit.unwrap_or(ProfileError::IncorrectPin))
 }
 
-pub async fn set_pin(profile_id: &ProfileId, pin: &str) -> Result<(), ProfileError> {
-    validate_pin(pin)?;
+pub fn pin_hash(pin: &str) -> Result<String, ProfileError> {
     let salt = SaltString::generate(&mut OsRng);
-    let hash = Argon2::default()
+    Ok(Argon2::default()
         .hash_password(pin.as_bytes(), &salt)
         .map_err(|_| ProfileError::InvalidPin)?
-        .to_string();
+        .to_string())
+}
+
+pub fn pin_matches(pin: &str, hash: &str) -> bool {
+    PasswordHash::new(hash).is_ok_and(|parsed| {
+        Argon2::default()
+            .verify_password(pin.as_bytes(), &parsed)
+            .is_ok()
+    })
+}
+
+pub async fn set_pin(profile_id: &ProfileId, pin: &str) -> Result<(), ProfileError> {
+    validate_pin(pin)?;
+    let hash = pin_hash(pin)?;
     let conn = crate::db::get_conn()
         .await
         .map_err(|error| ProfileError::Database(error.to_string()))?;
