@@ -8,7 +8,7 @@ addons = [dict(manifest=get(k + '/manifest.json') if k != 'dead' else dict(id='d
 user = dict(_id='lab', email='alex@example.com', avatar=None, lastModified=iso(now), dateRegistered='2020-01-01T00:00:00Z', trakt=None, premium_expire=None, gdpr_consent=dict(tos=True, privacy=True, marketing=False))
 user['gdpr_consent']['from'] = 'lab'
 SET = dict(interfaceLanguage='eng', interfaceScale=100, hideSpoilers=False, gamepadSupport=False, streamingServerUrl='http://127.0.0.1:11470/', playerType=None, bingeWatching=True, playInBackground=True, hardwareDecoding=True, gpuVideoProcessing=False, videoMode=None, frameRateMatchingStrategy='Disabled', nextVideoNotificationDuration=35000, audioPassthrough=False, audioLanguage='eng', secondaryAudioLanguage=None, subtitlesLanguage='eng', secondarySubtitlesLanguage=None, subtitlesAutoSelect=True, subtitlesSize=100, subtitlesFont='Roboto', subtitlesBold=False, subtitlesOffset=5, subtitlesTextColor='#FFFFFFFF', subtitlesBackgroundColor='#00000000', subtitlesOutlineColor='#000000', subtitlesOpacity=100, assSubtitlesStyling=False, escExitFullscreen=True, seekTimeDuration=10000, seekShortTimeDuration=3000, pauseOnMinimize=False, quitOnClose=True, surroundSound=False, streamingServerWarningDismissed=None, serverInForeground=False, sendCrashReports=True, discordRpcEnabled=False)
-profile = dict(auth=dict(key='lab-key', user=user), addons=addons, addonsLocked=False, settings={**SET, **json.loads(os.environ.get('SETTINGS', '{}'))})
+profile = dict(auth=None, addons=addons, addonsLocked=False, settings={**SET, **json.loads(os.environ.get('SETTINGS', '{}'))})
 R = random.Random(3); lib = {}
 if 'films' in kinds:
     movies, shows = [], []
@@ -21,5 +21,5 @@ if 'films' in kinds:
 os.makedirs(db + '/core', exist_ok=True)
 def put(k, v): json.dump(v, open(f'{db}/core/{k}.json', 'w'))
 put('profile', profile); put('schema_version', 25); recent = sorted(lib.values(), key=lambda x: x['_mtime'], reverse=True)
-put('library_recent', dict(uid='lab', items={x['_id']: x for x in recent[:200]})); put('library', dict(uid='lab', items={x['_id']: x for x in recent[200:]}))
+put('library_recent', dict(uid=None, items={x['_id']: x for x in recent[:200]})); put('library', dict(uid=None, items={x['_id']: x for x in recent[200:]}))
 print('seeded', len(addons), 'add-ons', len(lib), 'titles')
