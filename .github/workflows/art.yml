@@ -8,4 +8,4 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: pip install -q requests pillow && python -u art/find.py
+      - run: bash art/trakt.sh

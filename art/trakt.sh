@@ -1,0 +1,2 @@
+K=$(cat art/key.txt); g(){ printf '%s -> ' "$1"; curl -s -m 25 -o o.json -D h.txt -w '%{http_code}\n' -A 'StremioTV/1.5.1' -H 'Content-Type: application/json' -H 'trakt-api-version: 2' -H "trakt-api-key: $K" "https://api.trakt.tv$1"; grep -i 'ratelimit\|x-pagination-item-count\|x-private' h.txt | cut -c1-160; head -c 420 o.json; echo; }
+g /users/sean; g "/users/sean/following?extended=full"; g "/users/sean/ratings/movies"; g "/users/sean/ratings/shows"; g "/users/justin/ratings/movies?extended=full"; g /users/nobody-here-12345678; g "/users/me/friends/activities"
