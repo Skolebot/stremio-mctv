@@ -297,8 +297,7 @@ impl Tv {
         }
         home.empty = match tab {
             _ if cut_off && home.lines.is_empty() => "Can’t connect. Check your internet connection. Trying again…",
-            // (Somebody or something else is suggested right above: that is a result.)
-            Tab::Search if typed && home.lines.is_empty() && !waiting && !self.search.suggests() => "No Results",
+            Tab::Search if typed && home.lines.is_empty() && !waiting => "No Results",
             Tab::Genre if home.lines.is_empty() && !waiting => "None of your add-ons has titles in this genre.",
             _ => "",
         };
@@ -735,7 +734,8 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     if tv.home.busy && !hero_page && tv.home.lines.is_empty() && waiting < 0.2 {
         busy(g, W / 2., 620.);
     }
-    if !tv.home.empty.is_empty() {
+    // (Somebody or something else may be suggested right above: that is a result.)
+    if !tv.home.empty.is_empty() && !(tv.tab == Tab::Search && tv.search.suggests()) {
         g.text(tv.home.empty, W / 2., 640., font(33., 500).center().within(1100., 2).color(white(0.65)));
     }
 }
