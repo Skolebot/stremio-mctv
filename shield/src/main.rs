@@ -1,5 +1,5 @@
 //! The TV app without a screen and with a pretended player: `tv-try FOLDER-FOR-PICTURES < steps`.
-//! `TV_HOME`: where it keeps things. `TV_FILM`: a picture that stands for the film.
+//! `TV_HOME`: where it keeps things. `TV_FILM`: a picture that stands for the film. `TV_AT`: where every film begins.
 
 fn main() {
     #[cfg(not(target_os = "android"))]
@@ -57,7 +57,9 @@ mod pretend {
                         stremio_tv::said(r#"{"t":"failed","why":"pretended"}"#);
                         return;
                     }
-                    *now = Pretend { on: true, going: true, ms: order["at"].as_u64().unwrap_or(0), since: Some(Instant::now()), speed: 1., text: String::new(), audio: "0:0".into(), live: false };
+                    // (TV_AT: every film begins there, whatever is asked.)
+                    let at = std::env::var("TV_AT").ok().and_then(|at| at.parse().ok()).or_else(|| order["at"].as_u64()).unwrap_or(0);
+                    *now = Pretend { on: true, going: true, ms: at, since: Some(Instant::now()), speed: 1., text: String::new(), audio: "0:0".into(), live: false };
                     if order["live"] == true {
                         now.live = true;
                     }
@@ -116,14 +118,21 @@ mod pretend {
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_millis(500));
-                let now = ticker.lock().unwrap();
+                let mut now = ticker.lock().unwrap();
                 if now.on && now.live {
                     drop(now);
                     stremio_tv::said(r#"{"t":"pos","ms":0,"len":0,"ready":0}"#);
                 } else if now.on {
                     let ms = now.ms + now.since.map_or(0., |since| since.elapsed().as_secs_f64() * 1000. * now.speed) as u64;
+                    let ends = ms >= LEN && now.going;
+                    if ends {
+                        (now.ms, now.since, now.going) = (LEN, None, false);
+                    }
                     drop(now);
                     stremio_tv::said(&json!({"t": "pos", "ms": ms.min(LEN), "len": LEN, "ready": (ms + 90_000).min(LEN)}).to_string());
+                    if ends {
+                        stremio_tv::said(r#"{"t":"ended"}"#);
+                    }
                 }
             }
         });
