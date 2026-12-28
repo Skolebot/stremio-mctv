@@ -9,21 +9,44 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// What stands for the film (`TV_FILM`, a picture), where nothing is drawn over it.
+/// Where the pretended film is, in milliseconds: its scenes last ten seconds each.
+pub static FILM_AT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub const SCENE: u64 = 10_000;
+
+/// The pictures that stand for the film (`TV_FILM`: one, or several with commas between), one scene each.
+pub fn scenes() -> Vec<String> {
+    std::env::var("TV_FILM").unwrap_or_default().split(',').filter(|one| !one.is_empty()).map(str::to_owned).collect()
+}
+
+/// The film, where nothing is drawn over it. With several scenes each moves slowly to one side.
 fn over_the_film(g: &Gfx, bytes: &mut [u8], size: (u32, u32)) {
-    static FILM: std::sync::OnceLock<Option<Vec<u8>>> = std::sync::OnceLock::new();
-    let film = FILM.get_or_init(|| {
-        let picture = image::open(std::env::var("TV_FILM").ok()?).ok()?;
-        Some(picture.resize_to_fill(size.0, size.1, image::imageops::FilterType::Triangle).into_rgba8().into_raw())
+    const WIDER: u32 = 120;
+    static FILMS: std::sync::OnceLock<Vec<Vec<u8>>> = std::sync::OnceLock::new();
+    let films = FILMS.get_or_init(|| {
+        let all = scenes();
+        let more = if all.len() > 1 { WIDER } else { 0 };
+        let fill = |file: &String| Some(image::open(file).ok()?.resize_to_fill(size.0 + more, size.1, image::imageops::FilterType::Triangle).into_rgba8().into_raw());
+        all.iter().filter_map(fill).collect()
     });
-    let Some(film) = film.as_ref().filter(|film| g.has_film && film.len() == bytes.len()) else { return };
-    for (over, under) in bytes.chunks_exact_mut(4).zip(film.chunks_exact(4)) {
-        let through = 255 - u16::from(over[3]);
-        if through > 0 {
-            for i in 0..3 {
-                over[i] = (u16::from(over[i]) + u16::from(under[i]) * through / 255).min(255) as u8;
+    if !g.has_film || films.is_empty() {
+        return;
+    }
+    let at = FILM_AT.load(std::sync::atomic::Ordering::Relaxed);
+    let film = &films[(at / SCENE) as usize % films.len()];
+    let more = if films.len() > 1 { WIDER } else { 0 };
+    let along = (at % SCENE) as f32 / SCENE as f32 * more.saturating_sub(1) as f32;
+    let (whole, part) = (along as usize, (along.fract() * 256.) as u32);
+    for (over, under) in bytes.chunks_exact_mut(size.0 as usize * 4).zip(film.chunks_exact((size.0 + more) as usize * 4)) {
+        for (x, over) in over.chunks_exact_mut(4).enumerate() {
+            let through = 255 - u32::from(over[3]);
+            if through > 0 {
+                let (a, b) = ((x + whole) * 4, (x + whole + usize::from(more > 0)) * 4);
+                for i in 0..3 {
+                    let under = (u32::from(under[a + i]) * (256 - part) + u32::from(under[b + i]) * part) >> 8;
+                    over[i] = (u32::from(over[i]) + under * through / 255).min(255) as u8;
+                }
+                over[3] = 255;
             }
-            over[3] = 255;
         }
     }
 }

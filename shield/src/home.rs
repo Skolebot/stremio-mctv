@@ -2,7 +2,7 @@
 //! made of the same.
 
 use crate::{
-    app::{Friend, Item, Lean, Page, Tab, Tv, Zone, from_preview, going_on, hub, kind_name},
+    app::{Friend, Item, Lean, Page, Tab, Tv, Zone, from_preview, goes_on_with, hub, kind_name},
     core::{self, StremioField as Field},
     draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, busy, button, button_wide, card, edge, face, going, named, over, poster, progress, slide, stars, title},
     pictures::{self, Size},
@@ -193,7 +193,7 @@ impl Tv {
                     .iter()
                     .filter(|item| if kind.is_empty() { !is_live(&item.library_item.r#type) } else { item.library_item.r#type == kind })
                     .take(20)
-                    .map(|item| Item { chip: news(item.notifications), ..going_on(&item.library_item) })
+                    .map(|item| goes_on_with(tv, item))
                     .collect();
                 if !going.is_empty() {
                     rows.push(("Continue Watching".to_owned(), Shape::Wide, going));
@@ -473,14 +473,6 @@ fn liked(seen: &HashSet<String>) -> Vec<Item> {
             ..Item::default()
         })
         .collect()
-}
-
-fn news(episodes: usize) -> String {
-    match episodes {
-        0 => String::new(),
-        1 => "New Episode".to_owned(),
-        many => format!("{many} New Episodes"),
-    }
 }
 
 /// When the next episode comes, and of what.
@@ -878,6 +870,22 @@ pub fn wide_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, link
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_day_an_episode_comes() {
+        let day = |text: &str| NaiveDate::parse_from_str(text, "%Y-%m-%d").unwrap();
+        let friday = day("2027-01-01");
+        assert_eq!(day_words(friday, 0), "Today");
+        assert_eq!(day_words(friday, 1), "Tomorrow");
+        assert_eq!(day_words(friday, 4), "Friday");
+        assert_eq!(day_words(friday, 9), "Jan 1");
+        // A day without a time is that day, wherever one is.
+        assert_eq!(day_of("2027-01-01T00:00:00Z".parse().unwrap()), friday);
+        let now = Utc::now();
+        let all: Vec<Coming> = [2, 30, 200].map(|hours| (now + chrono::Duration::hours(hours), Item::default())).into();
+        assert_eq!(coming_up(&all, 7).len(), 2);
+        assert_eq!(coming_up(&all, 30).len(), 3);
+    }
 
     #[test]
     fn rows_have_one_name() {

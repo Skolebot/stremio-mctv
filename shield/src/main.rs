@@ -13,6 +13,7 @@ mod pretend {
         sync::{Arc, Mutex},
         time::{Duration, Instant},
     };
+    use tvkit::{headless, now as clock, since as passed_since};
 
     #[derive(Default)]
     struct Pretend {
@@ -26,7 +27,10 @@ mod pretend {
         live: bool,
     }
 
-    const LEN: u64 = 1_440_000;
+    /// How long every film is here. (`TV_LEN`; the lab's own is three minutes long, and so are its chapters.)
+    fn length() -> u64 {
+        std::env::var("TV_LEN").ok().and_then(|len| len.parse().ok()).unwrap_or(1_440_000)
+    }
 
     fn tracks(now: &Pretend) {
         let track = |id: &str, lang: &str, label: &str, on: &str| json!({"id": id, "lang": lang, "label": label, "on": id == on});
@@ -41,16 +45,19 @@ mod pretend {
     pub fn main() {
         tracing_subscriber::fmt().with_writer(std::io::stderr).init();
         let state = Arc::new(Mutex::new(Pretend::default()));
-        let film = std::env::var("TV_FILM").ok().and_then(|file| image::open(file).ok()).map(|picture| picture.resize_exact(480, 270, image::imageops::FilterType::Triangle).into_rgba8().into_raw());
+        let small = |file: &String| Some(image::open(file).ok()?.resize_exact(480, 270, image::imageops::FilterType::Triangle).into_rgba8().into_raw());
+        let films: Arc<Vec<Vec<u8>>> = Arc::new(headless::scenes().iter().filter_map(small).collect());
+        let wanted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (watch, watched) = (films.clone(), wanted.clone());
         let teller = state.clone();
         stremio_tv::install_player(move |words| {
             let order: Value = serde_json::from_str(&words).unwrap();
             let kind = order["do"].as_str().unwrap_or_default();
             println!("ORDER {kind}");
             let mut now = teller.lock().unwrap();
-            let passed = now.since.map_or(0., |since| since.elapsed().as_secs_f64() * 1000. * now.speed);
+            let passed = now.since.map_or(0., |since| passed_since(since).as_secs_f64() * 1000. * now.speed);
             now.ms += passed as u64;
-            now.since = now.going.then(Instant::now);
+            now.since = now.going.then(clock);
             match kind {
                 "load" => {
                     if order["url"].as_str().is_some_and(|url| url.contains("dead")) {
@@ -59,7 +66,7 @@ mod pretend {
                     }
                     // (TV_AT: every film begins there, whatever is asked.)
                     let at = std::env::var("TV_AT").ok().and_then(|at| at.parse().ok()).or_else(|| order["at"].as_u64()).unwrap_or(0);
-                    *now = Pretend { on: true, going: true, ms: at, since: Some(Instant::now()), speed: 1., text: String::new(), audio: "0:0".into(), live: false };
+                    *now = Pretend { on: true, going: true, ms: at, since: Some(clock()), speed: 1., text: String::new(), audio: "0:0".into(), live: false };
                     if order["live"] == true {
                         now.live = true;
                     }
@@ -68,7 +75,7 @@ mod pretend {
                     tracks(&now);
                 }
                 "trailer" => {
-                    *now = Pretend { on: order["sound"] == true, going: true, since: Some(Instant::now()), speed: 1., ..Pretend::default() };
+                    *now = Pretend { on: order["sound"] == true, going: true, since: Some(clock()), speed: 1., ..Pretend::default() };
                     std::thread::spawn(|| {
                         std::thread::sleep(Duration::from_millis(400));
                         stremio_tv::said(r#"{"t":"trailer","on":true}"#);
@@ -81,9 +88,12 @@ mod pretend {
                     let real = std::fs::read(file).is_ok_and(|bytes| bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]));
                     let _ = std::fs::remove_file(file);
                     let art = std::env::var("TV_ART").unwrap_or_else(|_| "/tmp/sn/art".into());
+                    // (A whole picture every two seconds, as the lab's film has.)
+                    let scenes = headless::scenes();
+                    let file = if scenes.len() > 1 { scenes[((id & 0xFFFF_FFFF) * 2000 / headless::SCENE) as usize % scenes.len()].clone() } else { format!("{art}/b{}.jpg", id % 12) };
                     std::thread::spawn(move || {
                         std::thread::sleep(Duration::from_millis(60));
-                        match image::open(format!("{art}/b{}.jpg", id % 12)) {
+                        match image::open(file) {
                             Ok(picture) if real => stremio_tv::peeked(id, 384, 216, picture.resize_exact(384, 216, image::imageops::FilterType::Triangle).into_rgba8().into_raw()),
                             _ => stremio_tv::peeked(id, 0, 0, vec![]),
                         }
@@ -92,7 +102,7 @@ mod pretend {
                 "listen" => stremio_tv::said(r#"{"t":"spoken","words":"harbor"}"#),
                 "play" | "pause" => {
                     now.going = kind == "play";
-                    now.since = now.going.then(Instant::now);
+                    now.since = now.going.then(clock);
                     stremio_tv::said(&json!({"t": "state", "playing": now.going, "waiting": false}).to_string());
                 }
                 "seek" => now.ms = order["ms"].as_u64().unwrap_or(0),
@@ -106,8 +116,10 @@ mod pretend {
                     tracks(&now);
                 }
                 "frames" => {
-                    if let Some(film) = film.clone().filter(|_| order["on"] == true) {
-                        stremio_tv::frame(480, 270, film);
+                    wanted.store(order["on"] == true, std::sync::atomic::Ordering::Relaxed);
+                    let scene = (headless::FILM_AT.load(std::sync::atomic::Ordering::Relaxed) / headless::SCENE) as usize;
+                    if order["on"] == true && !films.is_empty() {
+                        stremio_tv::frame(480, 270, films[scene % films.len()].clone());
                     }
                 }
                 "stop" => *now = Pretend::default(),
@@ -115,7 +127,23 @@ mod pretend {
             }
         });
         let ticker = state;
+        // Where the film is, for its picture and for the small copy under the glass.
+        let film_at = ticker.clone();
         std::thread::spawn(move || {
+            let mut before = usize::MAX;
+            loop {
+                std::thread::sleep(Duration::from_millis(5));
+                let ms = film_at.lock().map(|now| now.ms + now.since.map_or(0., |since| passed_since(since).as_secs_f64() * 1000. * now.speed) as u64).unwrap_or(0);
+                headless::FILM_AT.store(ms, std::sync::atomic::Ordering::Relaxed);
+                let scene = (ms / headless::SCENE) as usize;
+                if scene != before && watch.len() > 1 && watched.load(std::sync::atomic::Ordering::Relaxed) {
+                    stremio_tv::frame(480, 270, watch[scene % watch.len()].clone());
+                }
+                before = scene;
+            }
+        });
+        std::thread::spawn(move || {
+            let len = length();
             loop {
                 std::thread::sleep(Duration::from_millis(500));
                 let mut now = ticker.lock().unwrap();
@@ -123,13 +151,13 @@ mod pretend {
                     drop(now);
                     stremio_tv::said(r#"{"t":"pos","ms":0,"len":0,"ready":0}"#);
                 } else if now.on {
-                    let ms = now.ms + now.since.map_or(0., |since| since.elapsed().as_secs_f64() * 1000. * now.speed) as u64;
-                    let ends = ms >= LEN && now.going;
+                    let ms = now.ms + now.since.map_or(0., |since| passed_since(since).as_secs_f64() * 1000. * now.speed) as u64;
+                    let ends = ms >= len && now.going;
                     if ends {
-                        (now.ms, now.since, now.going) = (LEN, None, false);
+                        (now.ms, now.since, now.going) = (len, None, false);
                     }
                     drop(now);
-                    stremio_tv::said(&json!({"t": "pos", "ms": ms.min(LEN), "len": LEN, "ready": (ms + 90_000).min(LEN)}).to_string());
+                    stremio_tv::said(&json!({"t": "pos", "ms": ms.min(len), "len": len, "ready": (ms + len / 10).min(len)}).to_string());
                     if ends {
                         stremio_tv::said(r#"{"t":"ended"}"#);
                     }

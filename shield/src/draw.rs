@@ -455,11 +455,13 @@ pub fn going(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &I
     // (Only looking up from below the edge, it is a picture and nothing else.)
     let there = edge(y);
     g.text_at(&item.name, left, now.y + now.h - 74. * k, font(27., 700).within(to.w - 48., 1).color(white(there)), k, tilt, middle);
-    let bar = if item.goes_on { 100. * k } else { 0. };
-    if item.goes_on {
+    // (What comes next hasn't begun.)
+    let begun = item.goes_on && item.progress > 0.;
+    let bar = if begun { 100. * k } else { 0. };
+    if begun {
         progress(g, rect(left, y - 3.5 * k, 84. * k, 7. * k), item.progress, there, tilt);
     }
-    g.text_at(&item.sub, left + bar, y, font(23., 600).within(to.w - if item.goes_on { 150. } else { 48. }, 1).color(white(0.88 * there)), k, tilt, middle);
+    g.text_at(&item.sub, left + bar, y, font(23., 600).within(to.w - if begun { 150. } else { 48. }, 1).color(white(0.88 * there)), k, tilt, middle);
 }
 
 /// Letters that stand on a film: white, with a dark edge all round.

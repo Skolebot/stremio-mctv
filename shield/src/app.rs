@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use stremio_core::{
-    models::common::Loadable,
+    models::{common::Loadable, continue_watching_preview::Item as Going},
     types::{library::LibraryItem, resource::MetaItemPreview},
 };
 use tvkit::{Gfx, Press, Tex, after, cancel, now, since};
@@ -516,12 +516,12 @@ impl Tv {
     /// Android keeps a list of what is being watched, and home screens show it.
     fn tell_going(&mut self) {
         let all: Vec<player::Going> = core::read(|tv| {
-            let of = |item: &LibraryItem| {
-                let shown = going_on(item);
+            let of = |going: &Going| {
+                let (shown, item) = (goes_on_with(tv, going), &going.library_item);
                 let picture = if shown.back.is_empty() { shown.other.clone() } else { shown.back };
                 player::Going { kind: item.r#type.clone(), id: item.id.clone(), name: item.name.clone(), sub: shown.sub, picture, other: shown.other, at: item.state.time_offset, len: item.state.duration }
             };
-            tv.going_on.items.iter().filter(|item| !crate::play::is_live(&item.library_item.r#type)).take(10).map(|item| of(&item.library_item)).collect()
+            tv.going_on.items.iter().filter(|item| !crate::play::is_live(&item.library_item.r#type)).take(10).map(of).collect()
         })
         .unwrap_or_default();
         if all != self.told_going {
@@ -1027,6 +1027,22 @@ pub fn going_on(item: &LibraryItem) -> Item {
     let sub = part.into_iter().chain(left).collect::<Vec<_>>().join(" · ");
     let from = from_library(item);
     Item { card: from.back.clone(), line: sub.clone(), sub, goes_on: true, ..from }
+}
+
+/// What is being watched, or was seen to its end until new episodes came: then the first of those is what comes next.
+pub fn goes_on_with(tv: &core::Stremio, item: &Going) -> Item {
+    let mut card = going_on(&item.library_item);
+    card.chip = match item.notifications {
+        0 => String::new(),
+        1 => "New Episode".to_owned(),
+        many => format!("{many} New Episodes"),
+    };
+    if item.library_item.state.time_offset == 0 {
+        let news = tv.ctx.notifications.items.get(&item.library_item.id);
+        card.sub = news.and_then(|news| news.values().min_by_key(|one| one.video_released)).and_then(|one| part_of(&one.video_id)).unwrap_or_default();
+        card.line.clone_from(&card.sub);
+    }
+    card
 }
 
 fn of_library(item: &LibraryItem) -> Option<MetaItemPreview> {

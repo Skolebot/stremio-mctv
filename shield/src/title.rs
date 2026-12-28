@@ -334,7 +334,7 @@ impl Tv {
             let story = || parts.iter().filter(|video| number(video).0 > 0).filter(out);
             let next = parts
                 .iter()
-                .find(|video| video.id == going && at > 0)
+                .find(|video| video.id == going && (at > 0 || !seen(video)))
                 .or_else(|| {
                     let last = story().enumerate().filter(|(_, video)| seen(video)).map(|(place, _)| place).last();
                     last.map_or_else(|| story().next(), |last| story().nth(last + 1).or_else(|| story().last()))

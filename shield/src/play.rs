@@ -1,7 +1,7 @@
 //! A film plays: the line, the buttons over it, what comes after it.
 
 use crate::{
-    app::{Item, Page, Tab, Tv, clock, going_on, language, left, later, share, short},
+    app::{Item, Page, Tab, Tv, clock, goes_on_with, language, left, later, share, short},
     chapters::{self, Chapter},
     core::{self, StremioField as Field},
     draw::{self, SIDE, busy, button, face, on_film, title},
@@ -493,8 +493,8 @@ impl Tv {
         if !self.play.shown && !self.play.live {
             let id = &self.film.id;
             self.play.others = core::read(|tv| {
-                let all = tv.going_on.items.iter().map(|item| &item.library_item);
-                all.filter(|item| item.id != *id && !is_live(&item.r#type)).take(12).map(going_on).collect()
+                let all = tv.going_on.items.iter();
+                all.filter(|item| item.library_item.id != *id && !is_live(&item.library_item.r#type)).take(12).map(|item| goes_on_with(tv, item)).collect()
             })
             .unwrap_or_default();
         }

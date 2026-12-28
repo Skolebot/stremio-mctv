@@ -16,7 +16,7 @@ if 'films' in kinds:
         for s in (0, 50, 100): out += get(f'films/catalog/{t}/top/skip={s}.json')['metas']
     pool = [m for p in zip(movies, shows * 3) for m in p]; seen = set(); pool = [m for m in pool if not (m['id'] in seen or seen.add(m['id']))]
     for i, m in enumerate(pool[:items]):
-        t = now - datetime.timedelta(hours=3 * i); part = i < half; dur = int(os.environ['DUR']) * (1 if os.environ.get('OLD') else 1000) if os.environ.get('DUR') else R.randint(22, 150) * 60000
+        t = now - datetime.timedelta(hours=int(os.environ.get('EVERY', '3')) * i); part = i < half; dur = int(os.environ['DUR']) * (1 if os.environ.get('OLD') else 1000) if os.environ.get('DUR') else R.randint(22, 150) * 60000
         lib[m['id']] = dict(_id=m['id'], name=m['name'], type=m['type'], poster=m.get('poster'), posterShape='poster', removed=False, temp=False, _ctime=iso(t), _mtime=iso(t), state=dict(lastWatched=iso(t - datetime.timedelta(days=20 if m['type'] == 'series' and os.environ.get('NEWS') else 0)), timeWatched=1, timeOffset=int(dur * R.uniform(.05, .95)) if part else 0, overallTimeWatched=1, timesWatched=0 if part else i % 3, flaggedWatched=0, duration=dur, video_id=(m['id'] + ':1:3' if m['type'] == 'series' else m['id']), watched=None, noNotif=False), behaviorHints=dict(defaultVideoId=m['id'] if m['type'] == 'movie' else None, featuredVideoId=None, hasScheduledVideos=m['type'] == 'series'))
 os.makedirs(db + '/core', exist_ok=True)
 def put(k, v): json.dump(v, open(f'{db}/core/{k}.json', 'w'))
