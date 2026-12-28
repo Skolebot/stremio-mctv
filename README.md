@@ -37,7 +37,7 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 
 ### More to find
 
-- **From Your Friends:** link Letterboxd, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends too.
+- **From Your Friends:** link Letterboxd or Trakt, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends too.
 - **Live TV** with a guide, sports coming up, favourites and reminders, for add-ons with channels.
 - **Playlists**, Surprise Me, and people in the search.
 - **Home your way:** move, rename and hide its rows.
