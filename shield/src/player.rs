@@ -32,6 +32,8 @@ pub enum Order {
     Trailer { video: String, audio: String, sound: bool },
     /// One picture of the film, a small Matroska file with only that in it: it comes back drawn (`app::peeked`).
     Peek { file: String, id: u64 },
+    /// The remote has moved: "up", "ok" and so on. Android has soft sounds for that.
+    Click { way: String },
     /// Somebody wants to speak instead of typing.
     Listen,
     /// A new version of the app: Android asks, and puts it in.

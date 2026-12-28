@@ -9,6 +9,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -243,6 +244,7 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
             case "leave" -> moveTaskToBack(true);
             case "peek" -> peek.add(order.getString("file"), order.getLong("id"));
             case "listen" -> listen();
+            case "click" -> click(order.getString("way"));
             case "words" -> words(order.getLong("late"), (float) order.getDouble("size"));
             case "sound" -> sound(order.getBoolean("voices"), order.getBoolean("night"));
             case "frames" -> {
@@ -288,6 +290,20 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
         one.setScrubbingModeEnabled(on);
         if (!on && scrubbed >= 0) one.seekTo(scrubbed);
         scrubbed = -1;
+    }
+
+    /** Android's own soft sounds for a remote, if they are on. (Never beside a film: a receiver would lose its sound for a moment.) */
+    private void click(String way) {
+        if (player != null || trailer != null) return;
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (audio == null) return;
+        audio.playSoundEffect(switch (way) {
+            case "up" -> AudioManager.FX_FOCUS_NAVIGATION_UP;
+            case "down" -> AudioManager.FX_FOCUS_NAVIGATION_DOWN;
+            case "left" -> AudioManager.FX_FOCUS_NAVIGATION_LEFT;
+            case "right" -> AudioManager.FX_FOCUS_NAVIGATION_RIGHT;
+            default -> AudioManager.FX_KEY_CLICK;
+        });
     }
 
     /** The app's own letters. (What they haven't, such as Arabic or Chinese, comes from Android.) */

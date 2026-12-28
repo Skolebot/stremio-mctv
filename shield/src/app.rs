@@ -118,6 +118,8 @@ pub struct Item {
     pub friend: Option<Friend>,
 }
 
+type Mark = (tvkit::Rect, [usize; 5]);
+
 /// Of the pictures in which something moved: how many, and how many came too late. And how often in a row it was too many.
 #[derive(Default)]
 struct Pace {
@@ -179,6 +181,8 @@ pub struct Tv {
     /// It would have begun, but the app was put away.
     waits: bool,
     pace: Pace,
+    /// A key that perhaps moves something, and where the remote was before.
+    clicks: Option<(String, Mark)>,
     /// Since when it is put away, by the clock on the wall: the other one stands still while the box sleeps.
     left: Option<SystemTime>,
     pub tried: HashSet<String>,
@@ -257,6 +261,7 @@ impl tvkit::App for Tv {
             }
             return true;
         }
+        self.will_click(key, press);
         if self.page == Page::Who {
             if press != Press::Up {
                 let x = match key { "left" => -1., "right" => 1., _ => 0. };
@@ -315,6 +320,12 @@ impl tvkit::App for Tv {
     fn frame(&mut self, g: &mut Gfx) {
         self.mind_pace(g.dt);
         crate::draw::frame(self, g);
+        // (Known only now: at the end of a row nothing moves, and nothing clicks.)
+        if let Some((way, before)) = self.clicks.take()
+            && self.mark() != before
+        {
+            player::tell(Order::Click { way });
+        }
         self.lean.new = false;
         self.pushed = false;
     }
@@ -393,6 +404,7 @@ impl Tv {
             auto: None,
             waits: false,
             pace: Pace::default(),
+            clicks: None,
             left: None,
             tried: HashSet::new(),
             playing: None,
@@ -526,6 +538,24 @@ impl Tv {
         }
         self.side = None;
         self.open(&item, self.set.best);
+    }
+
+    fn will_click(&mut self, key: &str, press: Press) {
+        if !self.set.clicks || self.page == Page::Playing || self.trailer.on {
+            return;
+        }
+        match key {
+            "up" | "down" | "left" | "right" if press != Press::Up => self.clicks = Some((key.to_owned(), self.mark())),
+            "ok" if press == Press::Up => player::tell(Order::Click { way: key.to_owned() }),
+            "back" if press == Press::Down => player::tell(Order::Click { way: key.to_owned() }),
+            _ => {}
+        }
+    }
+
+    /// Where the remote is.
+    fn mark(&self) -> Mark {
+        let menu = self.menu.as_ref().map_or(0, |menu| menu.at + 1);
+        (crate::draw::spot(), [self.side.map_or(0, |at| at + 1), menu, self.source, self.who.mark(), self.pane.at])
     }
 
     /// Glass costs something. A box that can't keep up with it goes on without. (Only where no film plays: with one, a

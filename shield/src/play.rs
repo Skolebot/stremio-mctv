@@ -391,6 +391,7 @@ impl Tv {
     /// The buttons go by themselves; the next one's card comes; it is time to sleep.
     fn tick(&mut self) {
         self.said_again();
+        let skips = self.set.skips;
         let play = &mut self.play;
         if play.shown && !play.paused && self.menu.is_none() && play.panel.is_none() && play.to.is_none() && since(play.touched) > HIDE_AFTER {
             self.show_buttons(false);
@@ -407,7 +408,7 @@ impl Tv {
         }
         let play = &mut self.play;
         // Something that can be skipped begins, or is over.
-        let on = play.segment().filter(|segment| !(segment.what == Skips::Credits && play.next.is_some())).map(|segment| (segment.what, segment.from)).filter(|on| !play.passed.contains(on));
+        let on = play.segment().filter(|segment| skips && !(segment.what == Skips::Credits && play.next.is_some())).map(|segment| (segment.what, segment.from)).filter(|on| !play.passed.contains(on));
         match (on, play.offered) {
             (Some(on), Some((before, since))) if on == before => {
                 if tvkit::since(since) > PILL && !play.shown {
@@ -793,7 +794,7 @@ impl Tv {
 
     /// Where the opening, a recap and the credits are.
     fn ask_segments(&mut self) {
-        if self.play.live || std::mem::replace(&mut self.play.asked_segments, true) {
+        if self.play.live || !self.set.skips || std::mem::replace(&mut self.play.asked_segments, true) {
             return;
         }
         let video = self.film.video.clone();
@@ -1155,11 +1156,7 @@ impl Tv {
                 self.play.card = None;
                 self.play.card_gone = true;
             }
-            "back" if self.play.offered.is_some() => {
-                if let Some((on, _)) = self.play.offered.take() {
-                    self.play.passed.insert(on);
-                }
-            }
+            // ("Skip Intro" goes by itself: nobody has to put it away before leaving.)
             "back" => self.stop(),
             "up" | "down" if self.play.live => self.zap(if key == "up" { 1 } else { -1 }),
             "left" | "right" if self.play.live => self.come_out(),

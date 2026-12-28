@@ -20,6 +20,8 @@ const SPOKEN: [&str; 24] = [
 #[serde(default)]
 pub struct Set {
     pub glass: bool,
+    /// Soft sounds when the remote moves.
+    pub clicks: bool,
     /// Somebody chose it: it doesn't go off by itself any more.
     pub glass_chosen: bool,
     pub updates: bool,
@@ -36,6 +38,8 @@ pub struct Set {
     pub card: bool,
     /// Not asked for: this box turned out to have no chip for AV1.
     pub av1_last: bool,
+    /// "Skip Intro" and the like. TheIntroDB is asked for the times.
+    pub skips: bool,
     /// "Are you still watching?"
     pub awake: bool,
     /// The television runs as fast as the film.
@@ -57,6 +61,7 @@ impl Default for Set {
     fn default() -> Self {
         Self {
             glass: true,
+            clicks: true,
             glass_chosen: false,
             updates: true,
             best: true,
@@ -67,6 +72,7 @@ impl Default for Set {
             trailers: true,
             card: true,
             av1_last: false,
+            skips: true,
             awake: true,
             rate: true,
             voices: false,
@@ -186,6 +192,7 @@ impl Tv {
                 on("Switch When a Source Is Slow", set.race, |set| set.race = !set.race).hint("If a source takes too long to start, the next one is tried too. Whichever is ready first plays."),
                 on("Match Frame Rate", set.rate, |set| set.rate = !set.rate).hint("Switches the TV to the video’s own frame rate for smoother motion. The screen may go black for a moment."),
                 on("Play Next Episode Automatically", set.card, |set| set.card = !set.card).hint("The next episode is offered during the credits and starts after a few seconds. Press Back to stay."),
+                on("Skip Intro Button", set.skips, |set| set.skips = !set.skips).hint("Skips intros, recaps and credits with one press. The times come from the video itself and from theintrodb.org."),
                 on("Ask If Still Watching", set.awake, |set| set.awake = !set.awake).hint("After three episodes in a row without the remote, playback waits for you."),
                 on("Autoplay Trailers", set.trailers, |set| set.trailers = !set.trailers).hint("Trailers play silently behind the artwork after a few seconds. They come from YouTube."),
             ],
@@ -269,6 +276,7 @@ impl Tv {
             }
             Part::Look => vec![
                 on("Liquid Glass", set.glass, |set| (set.glass, set.glass_chosen) = (!set.glass, true)).hint("Glass that bends what’s behind it. Turn it off for a simpler look that’s easier on the device."),
+                on("Navigation Clicks", set.clicks, |set| set.clicks = !set.clicks).hint("Soft sounds as you move around. They’re silent while something plays, and when system sounds are off in Android’s settings."),
                 on("Mark Filler Episodes", set.fillers, |set| set.fillers = !set.fillers).hint("Adds a small mark to anime episodes that aren’t in the manga. Nothing is skipped. Data from animefillerlist.com."),
                 {
                     // (Stremio's own setting: it holds for every app of the account.)

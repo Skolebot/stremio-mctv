@@ -51,6 +51,13 @@ pub struct Who {
     below: bool,
 }
 
+impl Who {
+    /// Where the remote is here.
+    pub fn mark(&self) -> usize {
+        self.at + 100 * usize::from(self.below) + self.pin.as_ref().map_or(0, |pin| 1000 * (pin.key + 1)) + self.sheet.as_ref().map_or(0, |sheet| 100_000 * (1 + sheet.row * 40 + sheet.col + 1000 * sheet.letter.map_or(0, |letter| letter + 1)))
+    }
+}
+
 struct Pin {
     typed: String,
     key: Key,
