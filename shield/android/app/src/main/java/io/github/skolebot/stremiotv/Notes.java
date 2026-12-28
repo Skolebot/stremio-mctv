@@ -26,7 +26,7 @@ final class Notes implements AnalyticsListener, Runnable {
     private final ExoPlayer player;
     private final Handler here;
     private long sought;
-    private int dropped;
+    private int dropped, dry;
 
     @SuppressWarnings("PrivateApi")
     static void read() {
@@ -68,6 +68,8 @@ final class Notes implements AnalyticsListener, Runnable {
             if (now > dropped) log("pictures dropped: " + (now - dropped));
             dropped = now;
         }
+        if (dry > 0) log("sound ran dry: " + dry);
+        dry = 0;
         here.postDelayed(this, 1000);
     }
 
@@ -103,7 +105,7 @@ final class Notes implements AnalyticsListener, Runnable {
     public void onAudioDecoderInitialized(EventTime when, String name, long atMs, long tookMs) { log("sound decoder " + name); }
 
     @Override
-    public void onAudioUnderrun(EventTime when, int size, long sizeMs, long sinceMs) { log("sound ran dry after " + sinceMs + " ms"); }
+    public void onAudioUnderrun(EventTime when, int size, long sizeMs, long sinceMs) { dry++; }
 
     @Override
     public void onLoadError(EventTime when, LoadEventInfo load, MediaLoadData data, IOException error, boolean cancelled) {
