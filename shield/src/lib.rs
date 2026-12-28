@@ -13,6 +13,9 @@ mod filler_list;
 mod friend_ratings;
 mod friends;
 mod home;
+#[path = "../../app/src/how_long.rs"]
+#[allow(dead_code)]
+mod how_long;
 #[path = "../../playback-mpv/src/keyframes.rs"]
 #[allow(dead_code)]
 mod keyframes;

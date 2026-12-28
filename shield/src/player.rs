@@ -54,6 +54,12 @@ pub struct Going {
     pub other: String,
     pub at: u64,
     pub len: u64,
+    /// When it was last watched, in milliseconds.
+    pub when: i64,
+    /// New episodes are out.
+    pub fresh: bool,
+    pub season: u32,
+    pub episode: u32,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

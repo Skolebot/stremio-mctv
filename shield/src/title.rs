@@ -405,7 +405,7 @@ impl Tv {
         }
         film.facts = [
             ("Released", or(day, preview.release_info.clone().unwrap_or_default())),
-            ("Runtime", preview.runtime.clone().unwrap_or_default()),
+            ("Runtime", preview.runtime.as_deref().map(crate::how_long::long).unwrap_or_default()),
             ("Genres", genres.join(", ")),
             ("IMDb", names(preview, &["imdb"]).first().map(|rating| format!("{rating} of 10")).unwrap_or_default()),
         ]
@@ -868,7 +868,7 @@ fn top_part(tv: &Tv, g: &mut Gfx, up: f32, there: f32, come: f32) {
         let (alpha, down) = part(1.);
         g.text(&film.line, SIDE, y(562.) + down + low, font(27., 600).color(white(0.88 * alpha)));
         let (alpha, down) = part(2.);
-        g.text(&film.words, SIDE, y(606.) + down, font(27., 500).within(940., 3).color(white(0.84 * alpha * quiet)));
+        g.text(&film.words, SIDE, y(606.) + down, font(27., 500).within(940., 3).color(white(0.84 * alpha * draw::told(quiet))));
         // On the right: who is in it, and what friends gave it.
         let (x, wide) = (1280., W - SIDE - 1280.);
         let mut line = y(673.) + down;

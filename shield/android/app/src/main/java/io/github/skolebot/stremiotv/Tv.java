@@ -371,14 +371,21 @@ public class Tv extends GameActivity implements Player.Listener, AnalyticsListen
                         .putExtra("kind", one.getString("kind")).putExtra("id", one.getString("id"));
                 ContentValues row = new ContentValues();
                 row.put("type", film ? 0 : 3);
-                row.put("watch_next_type", 0);
-                row.put("last_engagement_time_utc_millis", System.currentTimeMillis() - i * 1000L);
+                // Begun, or else the next one of a show: a new one, or one that has been there.
+                int at = one.getInt("at"), episode = one.getInt("episode");
+                long when = one.getLong("when");
+                row.put("watch_next_type", film || at > 0 ? 0 : one.getBoolean("fresh") ? 2 : 1);
+                row.put("last_engagement_time_utc_millis", when > 0 ? when : System.currentTimeMillis() - i * 1000L);
+                if (episode > 0) {
+                    row.put("season_display_number", String.valueOf(one.getInt("season")));
+                    row.put("episode_display_number", String.valueOf(episode));
+                }
                 row.put("title", one.getString("name"));
                 row.put("short_description", one.getString("sub"));
                 row.put("poster_art_uri", one.getString("picture"));
                 row.put("thumbnail_uri", one.getString("other"));
                 row.put("intent_uri", open.toUri(Intent.URI_INTENT_SCHEME));
-                row.put("last_playback_position_millis", one.getInt("at"));
+                row.put("last_playback_position_millis", at);
                 row.put("duration_millis", one.getInt("len"));
                 row.put("internal_provider_id", one.getString("id"));
                 getContentResolver().insert(list, row);

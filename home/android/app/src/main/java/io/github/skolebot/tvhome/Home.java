@@ -42,6 +42,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
@@ -285,20 +286,25 @@ public class Home extends GameActivity {
     }
 
     private void read(JSONArray all, String from, boolean begun) {
+        List<JSONObject> found = new ArrayList<>();
         try (Cursor rows = getContentResolver().query(Uri.parse(from), null, null, null, null)) {
-            while (rows != null && rows.moveToNext() && all.length() < 400) {
+            while (rows != null && rows.moveToNext() && found.size() < 400) {
                 String app = text(rows, "package_name"), picture = text(rows, "poster_art_uri"), link = text(rows, "intent_uri"), title = text(rows, "title");
                 // (Two links: the second is for when the first has no picture.)
                 String second = text(rows, "thumbnail_uri");
                 picture = picture.isEmpty() ? second : second.isEmpty() ? picture : picture + "\n" + second;
                 if (app.isEmpty() || picture.isEmpty() || link.isEmpty()) continue;
                 double at = number(rows, "last_playback_position_millis"), len = number(rows, "duration_millis");
-                all.put(new JSONObject().put("app", app).put("title", title).put("sub", text(rows, "short_description")).put("picture", picture)
-                        .put("link", link).put("begun", begun).put("progress", begun && len > 0 ? Math.min(1, at / len) : 0));
+                found.add(new JSONObject().put("app", app).put("title", title).put("sub", text(rows, "short_description")).put("picture", picture)
+                        .put("link", link).put("begun", begun).put("progress", begun && len > 0 ? Math.min(1, at / len) : 0)
+                        .put("when", number(rows, "last_engagement_time_utc_millis")));
             }
         } catch (Exception e) {
             Log.w(TAG, "no recommendations: " + e.getClass().getSimpleName());
         }
+        // What was watched last comes first, whichever app it was in.
+        if (begun) found.sort((a, b) -> Double.compare(b.optDouble("when"), a.optDouble("when")));
+        for (JSONObject one : found) all.put(one);
     }
 
     private static String text(Cursor row, String name) {

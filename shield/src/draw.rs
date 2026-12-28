@@ -157,6 +157,11 @@ fn leaves(tv: &mut Tv, g: &mut Gfx, page: Page) {
 
 // ------------------------------------------------------------------------------- pieces
 
+/// How much is left of the words below a title that moves down over them while a trailer begins.
+pub fn told(quiet: f32) -> f32 {
+    ((quiet - 0.7) / 0.3).clamp(0., 1.)
+}
+
 /// Eight dots, the light going round.
 pub fn busy(g: &mut Gfx, x: f32, y: f32) {
     g.moving = true;

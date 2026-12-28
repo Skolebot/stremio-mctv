@@ -99,15 +99,15 @@ impl Text {
             if font.wide > 0. && !Self::fits(&buffer, font, res) {
                 // Shortened until it fits, a half at a time.
                 let letters: Vec<char> = words.chars().collect();
+                // (What ends in a full stop or a dash ends in the three dots alone.)
+                let cut = |many: usize| letters[..many].iter().collect::<String>().trim_end_matches(|c: char| c.is_whitespace() || ".,;:·–—-".contains(c)).to_owned() + "…";
                 let (mut low, mut high) = (0, letters.len());
                 while low + 1 < high {
                     let half = (low + high) / 2;
-                    let short = letters[..half].iter().collect::<String>().trim_end().to_owned() + "…";
-                    buffer = self.set(&short, font, res);
+                    buffer = self.set(&cut(half), font, res);
                     if Self::fits(&buffer, font, res) { low = half } else { high = half }
                 }
-                let short = letters[..low].iter().collect::<String>().trim_end().to_owned() + "…";
-                buffer = self.set(&short, font, res);
+                buffer = self.set(&cut(low), font, res);
             }
             let pad = (font.size * res * 0.25).ceil();
             let wide = buffer.layout_runs().map(|run| run.line_w).fold(0., f32::max);

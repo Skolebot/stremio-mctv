@@ -274,6 +274,11 @@ fn upload(gl: &Rc<glow::Context>, w: u32, h: u32, rgba: &[u8], small_ones: bool)
     Tex { gl: gl.clone(), id, w, h }
 }
 
+/// Room around a shape for its soft edge. (Without it a card that leans a little has a step in the middle of its edge.)
+fn rim(radius: f32) -> f32 {
+    if radius > 0. { 1. } else { 0. }
+}
+
 impl Gfx {
     pub fn new(gl: glow::Context) -> Self {
         let gl = Rc::new(gl);
@@ -560,7 +565,7 @@ impl Gfx {
         let part = look.part;
         self.draw(&self.picture, &[
             ("box", Is::F4(to.middle())),
-            ("grow", Is::F(0.)),
+            ("grow", Is::F(rim(look.radius))),
             ("tilt", Is::F2([look.tilt.0, look.tilt.1])),
             ("tex", Is::T(0, &tex.id)),
             ("tint", Is::F4(look.tint)),
@@ -596,7 +601,7 @@ impl Gfx {
         }
         self.draw(&self.plain, &[
             ("box", Is::F4(to.middle())),
-            ("grow", Is::F(0.)),
+            ("grow", Is::F(rim(radius))),
             ("tilt", Is::F2([0., 0.])),
             ("tint", Is::F4(from)),
             ("tint2", Is::F4(into)),
@@ -609,7 +614,7 @@ impl Gfx {
     pub fn tilted_rect(&self, to: Rect, radius: f32, color: Color, tilt: (f32, f32)) {
         self.draw(&self.plain, &[
             ("box", Is::F4(to.middle())),
-            ("grow", Is::F(0.)),
+            ("grow", Is::F(rim(radius))),
             ("tilt", Is::F2([tilt.0, tilt.1])),
             ("tint", Is::F4(color)),
             ("tint2", Is::F4(color)),
@@ -734,7 +739,7 @@ impl Gfx {
         let lens = self.lens.get_or_init(|| program(&self.gl, &shaders::lens()));
         self.draw(lens, &[
             ("box", Is::F4(to.middle())),
-            ("grow", Is::F(0.)),
+            ("grow", Is::F(rim(radius))),
             ("tilt", Is::F2([tilt.0, tilt.1])),
             ("r", Is::F(radius)),
             ("light", Is::F4([light.0, light.1, strong, shade])),

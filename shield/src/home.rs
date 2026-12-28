@@ -827,12 +827,14 @@ fn hero(tv: &Tv, g: &mut Gfx, scroll: f32, there: f32) {
     let up = -scroll * 0.6;
     // While a trailer plays only the title and the buttons stay.
     let quiet = 1. - g.glide("quiet", 0, if tv.trailer.on { 1. } else { 0. }, 0.9);
+    // (The words are gone before the title gets to where they were, and back when it has left.)
+    let told = draw::told(quiet);
     let (alpha, down) = part(0.);
     title(g, &item.name, &item.logo, SIDE, 552. + up + down + 62. * (1. - quiet), alpha, (640., 200.));
     let (alpha, down) = part(1.);
     g.text(&item.line, SIDE, 594. + up + down + 62. * (1. - quiet), font(27., 600).color(white(0.88 * alpha)));
     let (alpha, down) = part(2.);
-    g.text(&item.words, SIDE, 638. + up + down, font(27., 500).within(880., 2).color(white(0.80 * alpha * quiet)));
+    g.text(&item.words, SIDE, 638. + up + down, font(27., 500).within(880., 2).color(white(0.80 * alpha * told)));
     if there > 0.3 {
         g.look();
         let on = |place: usize| tv.home.zone == Zone::Top && tv.home.button == place && tv.side.is_none();

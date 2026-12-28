@@ -521,7 +521,21 @@ impl Tv {
             let of = |going: &Going| {
                 let (shown, item) = (goes_on_with(tv, going), &going.library_item);
                 let picture = if shown.back.is_empty() { shown.other.clone() } else { shown.back };
-                player::Going { kind: item.r#type.clone(), id: item.id.clone(), name: item.name.clone(), sub: shown.sub, picture, other: shown.other, at: item.state.time_offset, len: item.state.duration }
+                let (season, episode) = numbers_in(&shown.sub).unwrap_or_default();
+                player::Going {
+                    kind: item.r#type.clone(),
+                    id: item.id.clone(),
+                    name: item.name.clone(),
+                    sub: shown.sub,
+                    picture,
+                    other: shown.other,
+                    at: item.state.time_offset,
+                    len: item.state.duration,
+                    when: item.state.last_watched.map_or(0, |when| when.timestamp_millis()),
+                    fresh: !shown.chip.is_empty(),
+                    season,
+                    episode,
+                }
             };
             tv.going_on.items.iter().filter(|item| !crate::play::is_live(&item.library_item.r#type)).take(10).map(of).collect()
         })
@@ -981,8 +995,7 @@ pub fn clock(ms: u64) -> String {
 }
 
 pub fn left(at: u64, len: u64) -> String {
-    let minutes = len.saturating_sub(at).div_ceil(60_000);
-    if minutes >= 60 { format!("{} h {} min left", minutes / 60, minutes % 60) } else { format!("{minutes} min left") }
+    format!("{} left", crate::how_long::in_words(len.saturating_sub(at).div_ceil(60_000)))
 }
 
 /// Films with an IMDb number have a wide picture and a drawn title there, as Stremio's own pages use.
@@ -1016,6 +1029,13 @@ fn number_of(video: &str) -> Option<(u32, u32)> {
 /// "S1, E4" from "tt123:1:4".
 pub fn part_of(video: &str) -> Option<String> {
     number_of(video).map(|(season, episode)| format!("S{season}, E{episode}"))
+}
+
+/// Back again: (1, 4) from "S1, E4 · 23 min left".
+fn numbers_in(words: &str) -> Option<(u32, u32)> {
+    let (season, rest) = words.strip_prefix('S')?.split_once(", E")?;
+    let episode = rest.split(|c: char| !c.is_ascii_digit()).next()?;
+    Some((season.parse().ok()?, episode.parse().ok()?))
 }
 
 /// Whether one episode comes right after the other: only then is it sure which one plays next.
@@ -1101,7 +1121,7 @@ pub fn about(preview: &MetaItemPreview, first: Option<String>) -> String {
         .chain(Some(kind_name(&preview.r#type)))
         .chain((!genres.is_empty()).then(|| genres.join(", ")))
         .chain(preview.release_info.clone().filter(|word| !word.is_empty()))
-        .chain(preview.runtime.clone().filter(|word| !word.is_empty()))
+        .chain(preview.runtime.as_deref().filter(|word| !word.is_empty()).map(crate::how_long::short))
         .chain(rating)
         .collect::<Vec<_>>()
         .join("  ·  ")
@@ -1205,7 +1225,7 @@ mod tests {
         assert!(!follows("tt123:1:3", "tt123:1:10") && !follows("tt123:1:3", "tt123:0:3") && !follows("", "tt123:1:1"));
         assert_eq!(clock(3_723_000), "1:02:03");
         assert_eq!(clock(63_000), "1:03");
-        assert_eq!(left(0, 4_320_000), "1 h 12 min left");
+        assert_eq!(left(0, 4_320_000), "1 hr 12 min left");
         assert_eq!(short("dan"), short("da-DK"));
         assert_eq!(language("jpn"), "Japanese");
         assert_eq!(language(""), "Unknown");
