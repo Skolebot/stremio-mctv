@@ -162,6 +162,10 @@ pub struct Play {
     offered: Option<((Skips, u64), Instant)>,
     /// What the player was told last about the pictures for the glass.
     frames: (bool, bool),
+    /// A slow source was given up already.
+    raced: bool,
+    /// It begins before the place where it was left.
+    back: bool,
 }
 
 impl Default for Play {
@@ -212,6 +216,8 @@ impl Default for Play {
             passed: HashSet::new(),
             offered: None,
             frames: (false, false),
+            raced: false,
+            back: false,
         }
     }
 }
@@ -236,12 +242,8 @@ impl Play {
     }
 
     /// Another channel is on its way.
-    pub fn for_channel(frames: (bool, bool)) -> Self {
-        Self { waiting: true, live: true, frames, ..Self::default() }
-    }
-
-    pub fn frames(&self) -> (bool, bool) {
-        self.frames
+    pub fn for_channel() -> Self {
+        Self { waiting: true, live: true, ..Self::default() }
     }
 
     /// What is said now, from an add-on's subtitles.
@@ -297,7 +299,10 @@ impl Tv {
         self.out = false;
         // (What was chosen for this evening stays: the list, when to sleep.)
         let before = std::mem::take(&mut self.play);
-        self.play = Play { waiting: true, ms: self.film.at, live, marks, queue: before.queue, sleep: before.sleep, frames: before.frames, ..Play::default() };
+        self.play = Play { waiting: true, ms: self.film.at, live, marks, queue: before.queue, sleep: before.sleep, raced: before.raced, ..Play::default() };
+        // (From its beginning again: that is told as well, or the account would keep where it was before.)
+        let left = core::read(|tv| tv.ctx.library.items.get(&self.film.id).filter(|item| item.state.video_id.as_deref() == Some(&self.film.video)).map(|item| item.state.time_offset)).flatten();
+        self.play.back = left.is_some_and(|left| left > self.film.at + 5000);
         self.play.line = self.film.part_now().map(|part| format!("S{}, E{} · {}", part.season, part.episode, part.title)).unwrap_or_default();
         core::act(Some(Field::Player), Action::Load(ActionLoad::Player(Box::new(selected))));
         // What was chosen for this show the last time.
@@ -327,7 +332,8 @@ impl Tv {
 
     /// It takes long: the next one like it is asked as well, and whichever is there first plays.
     fn company(&mut self, place: usize) {
-        if self.page != Page::Playing || self.playing != Some(place) || self.play.len > 0 || !self.play.waiting || !self.set.race {
+        // (Once: where all are slow, going from one to the next would only take longer.)
+        if self.play.raced || self.page != Page::Playing || self.playing != Some(place) || self.play.len > 0 || !self.play.waiting || !self.set.race {
             return;
         }
         let Some((next, link)) = self.sources.iter().enumerate().find(|(_, source)| source.good && !self.tried.contains(&source.url)).map(|(place, source)| (place, source.url.clone())) else { return };
@@ -339,6 +345,7 @@ impl Tv {
                 if there && still && tv.sources.get(next).is_some_and(|source| source.url == link) {
                     tracing::info!("the next source was there first");
                     tv.say("Switched to a faster source");
+                    tv.play.raced = true;
                     tv.start(next);
                 }
             });
@@ -346,6 +353,7 @@ impl Tv {
     }
 
     pub fn stop(&mut self) {
+        self.not_now();
         player::tell(Order::Stop);
         core::act(Some(Field::Player), Action::Unload);
         cancel("hold");
@@ -358,6 +366,8 @@ impl Tv {
         self.play.queue.clear();
         self.play.sleep = Sleep::Off;
         self.play.frames = (false, false);
+        self.play.raced = false;
+        self.film.picked = false;
         self.menu = None;
         self.copy = None;
         if self.play.live { self.fill() } else { self.fill_film() }
@@ -397,7 +407,7 @@ impl Tv {
         // The next one.
         let at = play.clock();
         let from = play.credits().unwrap_or(play.len.saturating_sub(NEAR_END));
-        let near = play.next.is_some() && self.set.card && play.len > 120_000 && at >= from && play.to.is_none() && !play.waiting;
+        let near = play.next.is_some() && self.set.card && play.sleep != Sleep::End && play.len > 120_000 && at >= from && play.to.is_none() && !play.waiting;
         if !near {
             if at + 5000 < from {
                 play.card_gone = false;
@@ -626,6 +636,9 @@ impl Tv {
                 if first {
                     self.words_by_themselves();
                     self.ask_segments();
+                    if self.play.back && !self.play.live {
+                        core::player(ActionPlayer::Seek { time: ms, duration: len, device: DEVICE.into() });
+                    }
                 }
                 let play = &mut self.play;
                 if len > 0 && !play.waiting && play.to.is_none() && since(play.told) > Duration::from_secs(1) {
@@ -658,7 +671,9 @@ impl Tv {
             }
             Said::Ended => {
                 core::player(ActionPlayer::Ended);
-                if self.play.sleep == Sleep::End || !self.goes_on() {
+                // (Not wanted by itself, or put away this time. A playlist was asked for as a whole.)
+                let stays = self.play.queue.is_empty() && (!self.set.card || self.play.card_gone);
+                if self.play.sleep == Sleep::End || stays || !self.goes_on() {
                     self.play.ms = 0;
                     self.play.paused = true;
                     self.stop();
@@ -826,6 +841,7 @@ impl Tv {
         play.paused = pause;
         if !pause {
             play.asking = None;
+            play.origin = None;
         }
         player::tell(if pause { Order::Pause } else { Order::Play });
         core::player(ActionPlayer::PausedChanged { paused: pause });
@@ -1102,6 +1118,20 @@ impl Tv {
         }
     }
 
+    /// The remote's own key for it.
+    pub fn play_menu(&mut self) {
+        if self.out || self.play.asking.is_some() || self.play.waiting {
+            return;
+        }
+        if self.menu.is_some() {
+            return self.close_menu();
+        }
+        self.come_out();
+        self.play.panel = None;
+        self.play.at = At::Sign(2);
+        self.press_sign(Sign::More);
+    }
+
     fn media_key(&mut self, name: &str) {
         self.play.touched = now();
         habits::awake();
@@ -1164,9 +1194,12 @@ impl Tv {
         }
         if !none {
             let late = play.late as f32 / 1000.;
-            rows.push(Entry::new("Timing", |tv, by| tv.move_words(if by < 0 { -100 } else { 100 })).value(if play.late == 0 { "0.0 s".to_owned() } else { format!("{late:+.1} s") }).sign("clock").is(Is::Turn));
+            rows.push(Entry::new("Timing", |tv, by| tv.move_words(if by < 0 { -100 } else { 100 })).value(if play.late == 0 { "0.0 s".to_owned() } else { format!("{late:+.1} s") }).sign("clock").is(Is::Turn).apart());
         }
-        rows.push(Entry::new("Size", |tv, by| tv.size_words(if by < 0 { -1 } else { 1 })).value(format!("{:.0} %", self.set.size * 100.)).sign("size").is(Is::Turn));
+        rows.push(Entry::new("Size", |tv, by| tv.size_words(if by < 0 { -1 } else { 1 })).value(format!("{:.0}%", self.set.size * 100.)).sign("size").is(Is::Turn));
+        if none && let Some(size) = rows.last_mut() {
+            size.apart = true;
+        }
         if play.outer.len() > 1 {
             let on = play.outer.iter().find(|(_, _, link)| *link == play.second_from).map_or_else(|| "Off".to_owned(), |(lang, ..)| language(lang));
             rows.push(
@@ -1254,7 +1287,11 @@ impl Tv {
                 .is(Is::Chosen(track.on))
             })
             .collect();
+        let many = rows.len();
         rows.extend(sound_switches(self));
+        if many > 0 {
+            rows[many].apart = true;
+        }
         rows
     }
 
@@ -1276,16 +1313,6 @@ impl Tv {
         };
         rows.push(Entry::new("Sleep Timer", |tv, by| tv.turn_sleep(by)).value(sleep).sign("clock").is(Is::Turn));
         rows.extend(sound_switches(self));
-        if self.play.chapters.len() > 1 && !self.play.live {
-            rows.push(
-                Entry::new("Chapters", |tv, _| {
-                    tv.play.panel = Some(Panel::Chapters);
-                    tv.into_panel(Panel::Chapters);
-                })
-                .value(self.play.chapters.len().to_string())
-                .sign("marks"),
-            );
-        }
         rows
     }
 
@@ -1361,14 +1388,14 @@ pub fn sound_switches(tv: &Tv) -> [Entry; 2] {
         player::tell(Order::Sound { voices: tv.set.voices, night: tv.set.night });
     };
     [
-        Entry::new("Louder Voices", move |tv, _| {
+        Entry::new("Enhance Dialogue", move |tv, _| {
             tv.set.voices = !tv.set.voices;
             tell(tv);
         })
         .sign("voice")
         .is(Is::Switch(tv.set.voices))
         .hint("Makes dialogue stand out over music and effects. The sound is decoded here instead of in your receiver."),
-        Entry::new("Night Mode", move |tv, _| {
+        Entry::new("Reduce Loud Sounds", move |tv, _| {
             tv.set.night = !tv.set.night;
             tell(tv);
         })
@@ -1395,6 +1422,9 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     if out > 0.01 {
         g.gradient(rect(0., 0., W, 260.), 0., black(0.45 * out), black(0.), (0., 1.));
         g.gradient(rect(0., 480., W, 600.), 0., black(0.), black(0.78 * out), (0., 1.));
+        // (What lies under the line needs more of it.)
+        g.gradient(rect(0., 300., W, 560.), 0., black(0.), black(0.55 * out * panel.clamp(0., 1.)), (0., 1.));
+        g.rect(rect(0., 860., W, H - 860.), 0., black(0.55 * out * panel.clamp(0., 1.)));
     }
     // (The film stands still behind it while one looks for a place.)
     let looks = g.glide("looks", 0, if moving && tv.play.peeks.there() { 1. } else { 0. }, 3.);
@@ -1457,7 +1487,7 @@ fn words(tv: &Tv, g: &mut Gfx, out: f32, panel: f32, rests: f32) {
         return;
     }
     let size = 50. * tv.set.size;
-    let up = 262. * out + 230. * panel.clamp(0., 1.);
+    let up = 278. * out + 230. * panel.clamp(0., 1.);
     let mut y = 1000. - up;
     if !words.is_empty() {
         let face = font(size, 600).center().within(1560., 4);
@@ -1477,7 +1507,7 @@ fn words(tv: &Tv, g: &mut Gfx, out: f32, panel: f32, rests: f32) {
 /// "Skip Intro", and the card of the one that comes next.
 fn offers(tv: &Tv, g: &mut Gfx, out: f32) {
     let play = &tv.play;
-    let there = play.offered.filter(|_| play.card.is_none() && play.asking.is_none() && !play.waiting);
+    let there = play.offered.filter(|_| play.card.is_none() && play.asking.is_none() && !play.waiting && !play.rests());
     let k = g.spring("pill", 0, if there.is_some() && out < 0.3 { 1. } else { 0. }, 2.6, 0.82);
     if k > 0.02 {
         thread_local!(static WORDS: std::cell::Cell<&'static str> = const { std::cell::Cell::new("") });
@@ -1491,21 +1521,27 @@ fn offers(tv: &Tv, g: &mut Gfx, out: f32) {
         }
         let wide = button_wide_with(g, WORDS.get());
         g.look();
-        pill(g, rect(W - SIDE - wide, 866. + 40. * (1. - k), wide, 82.), "skip", WORDS.get(), k.clamp(0., 1.));
+        pill(g, rect(W - SIDE - wide, 878. + 40. * (1. - k), wide, 82.), "skip", WORDS.get(), k.clamp(0., 1.));
     }
     let card = g.spring("card", 0, if play.card.is_some() && out < 0.3 { 1. } else { 0. }, 2.3, 0.84);
     let (Some(next), true) = (&play.next, card > 0.02) else { return };
     let alpha = card.clamp(0., 1.);
-    let to = rect(W - SIDE - 640., 760. + 60. * (1. - card), 640., 216.);
+    // As wide as its words need.
+    let name = font(29., 700);
+    let words = g.wide(&next.title, name).max(g.wide(&next.line, font(24., 600))).clamp(210., 330.);
+    let wide = 24. + 299. + 28. + words + 34.;
+    // (It is what OK does now: so it stands out as anything that the remote is on.)
+    let to = rect(W - SIDE - wide, 744. + 60. * (1. - card), wide, 216.).times(lerp(0.94, 1., card));
+    g.shadow(to.moved(0., 18.), 40., 70., 0.40 * alpha);
     g.look();
-    g.glass(to, Glass { menu: true, radius: 40., alpha, ..Default::default() });
+    g.glass(to, Glass { menu: true, radius: 40., alpha, cover: white(0.10), ..Default::default() });
     let picture = rect(to.x + 24., to.y + 24., 299., 168.);
     match pictures::get(g, &next.picture, Size::Wide) {
-        Some((tex, there)) => g.picture(&tex, picture, Look { radius: 22., tint: white(alpha * there), part: Gfx::cover(&tex, picture), ..Default::default() }),
+        Some((tex, there)) => g.picture(&tex, picture, Look { radius: 22., tint: white(alpha * there), dim: 0.4, part: Gfx::cover(&tex, picture), ..Default::default() }),
         None => g.rect(picture, 22., white(0.12 * alpha)),
     }
     // How long until it begins.
-    let left = play.card.map_or(0., |since| {
+    let gone = play.card.map_or(0., |since| {
         if play.credits().is_some() { (tvkit::since(since).as_secs_f32() / CARD).clamp(0., 1.) } else { 1. - (play.len.saturating_sub(play.clock()) as f32 / NEAR_END as f32).clamp(0., 1.) }
     });
     if !play.paused && play.card.is_some() {
@@ -1514,13 +1550,14 @@ fn offers(tv: &Tv, g: &mut Gfx, out: f32) {
     let (cx, cy) = (picture.cx(), picture.cy());
     g.rect(rect(cx - 36., cy - 36., 72., 72.), 36., white(0.95 * alpha));
     g.sign("play", cx + 3., cy, 36., fade(INK, alpha));
-    draw::progress(g, rect(picture.x + 18., picture.y + picture.h - 22., picture.w - 36., 7.), left, alpha, (0., 0.));
+    draw::progress(g, rect(picture.x + 18., picture.y + picture.h - 22., picture.w - 36., 7.), gone, alpha, (0., 0.));
     let x = picture.x + picture.w + 28.;
-    let wide = to.x + to.w - x - 24.;
-    g.text("Next", x, to.y + 52., font(24., 600).color(white(0.62 * alpha)));
-    g.text(&next.title, x, to.y + 92., font(29., 700).within(wide, 2).color(white(alpha)));
-    let lines = g.lines(&next.title, font(29., 700).within(wide, 2)) as f32;
-    g.text(&next.line, x, to.y + 92. + 36. * lines + 4., font(24., 600).within(wide, 1).color(white(0.72 * alpha)));
+    let what = if play.queue.is_empty() { "Next Episode" } else { "Up Next" };
+    g.text(what, x, to.y + 52., font(24., 600).color(white(0.70 * alpha)));
+    let name = name.within(words + 6., 2);
+    g.text(&next.title, x, to.y + 92., name.color(white(alpha)));
+    let lines = g.lines(&next.title, name) as f32;
+    g.text(&next.line, x, to.y + 92. + 36. * lines + 4., font(24., 600).within(words + 6., 1).color(white(0.76 * alpha)));
 }
 
 fn button_wide_with(g: &mut Gfx, words: &str) -> f32 {
@@ -1608,7 +1645,7 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
     let film = &tv.film;
     let play = &tv.play;
     let clear_panel = panel.clamp(0., 1.);
-    let up = -34. * (1. - out) + 286. * panel;
+    let up = 16. - 34. * (1. - out) + 294. * panel;
     let y = |v: f32| v - up;
     // What time it is, and when it will be over.
     let time = chrono::Local::now().format("%H:%M").to_string();
@@ -1625,15 +1662,16 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
     let wide = if facts.is_empty() { 0. } else { g.text(&facts, SIDE, y(772.), font(27., 600).within(1080., 1).color(white(0.80 * out * quiet))) };
     let mut x = SIDE + wide + if wide > 0. { 18. } else { 0. };
     for mark in &play.marks {
-        let face = font(18., 700).color(white(0.85 * out * quiet));
-        let wide = g.wide(mark, face) + 18.;
-        g.rect(rect(x, y(772.) - 15., wide, 30.), 8., white(0.17 * out * quiet));
-        g.text(mark, x + 9., y(772.) + 0.5, face);
+        let face = font(21., 700).color(white(0.88 * out * quiet));
+        let wide = g.wide(mark, face) + 22.;
+        g.rect(rect(x, y(772.) - 17., wide, 34.), 9., white(0.18 * out * quiet));
+        g.text(mark, x + 11., y(772.) + 0.5, face);
         x += wide + 9.;
     }
     g.text(&film.name, SIDE, y(824.), font(54., 700).within(1200., 1).color(white(out * quiet)));
     g.look();
-    // The signs, over the end of the line.
+    // The signs, over the end of the line. (They make room for the picture of a place that is looked for.)
+    let signs_there = out * (1. - g.glide("signs away", 0, if play.to.is_some() && play.peeks.there() { 1. } else { 0. }, 4.));
     for (i, (_, sign)) in signs.iter().enumerate() {
         let to = rect(W - SIDE - (signs.len() - i) as f32 * 92. + 16., y(786.), 76., 76.);
         let on = play.at == At::Sign(i) && tv.menu.is_none() && !tv.out;
@@ -1644,10 +1682,10 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
         let press = g.glide("press", 0, 0., 5.) * if on { 1. } else { 0. };
         let now = to.times(1. + 0.09 * lit - 0.05 * press);
         if lit > 0.02 {
-            g.shadow(now.moved(0., 10. * lit), 40., 36., 0.3 * lit * out);
+            g.shadow(now.moved(0., 10. * lit), 40., 36., 0.3 * lit * signs_there);
         }
-        g.glass(now, Glass { cover: white(0.93 * lit.clamp(0., 1.)), alpha: out, clear: 1., ..Default::default() });
-        g.sign(sign, now.cx(), now.cy(), 38., fade(mix(WHITE, INK, lit.clamp(0., 1.)), out));
+        g.glass(now, Glass { cover: white(0.93 * lit.clamp(0., 1.)), alpha: signs_there, clear: 1., ..Default::default() });
+        g.sign(sign, now.cx(), now.cy(), 38., fade(mix(WHITE, INK, lit.clamp(0., 1.)), signs_there));
     }
     line(tv, g, out, y(904.));
     // Under it: what else there is to see.
@@ -1667,7 +1705,7 @@ fn controls(tv: &mut Tv, g: &mut Gfx, out: f32, panel: f32) {
         x += wide + 20.;
     }
     if panel > 0.01 {
-        under(tv, g, 1090. - 322. * panel, panel.clamp(0., 1.));
+        under(tv, g, 1090. - 346. * panel, panel.clamp(0., 1.));
     }
 }
 
@@ -1734,7 +1772,7 @@ fn line(tv: &mut Tv, g: &mut Gfx, out: f32, y: f32) {
         let k = lerp(0.7, 1., look);
         let alpha = look.clamp(0., 1.) * out;
         let whole = rect(x - 192., y - 60. - 216., 384., 216.);
-        let whole = whole.moved(whole.x.clamp(SIDE - 20., W - SIDE + 20. - whole.w) - whole.x, 0.);
+        let whole = whole.moved(whole.x.clamp(SIDE, W - SIDE - whole.w) - whole.x, 0.);
         let to = rect(whole.cx() - whole.w * k / 2., whole.y + whole.h * (1. - k), whole.w * k, whole.h * k);
         g.shadow(to.moved(0., 14.), 22., 60., 0.5 * alpha);
         g.rect(to, 22., [0.10, 0.10, 0.12, alpha]);
@@ -1784,7 +1822,7 @@ fn chapters_under(tv: &mut Tv, g: &mut Gfx, top: f32, there: f32, col: usize) {
         }
         let on = c == col;
         let chapter = &play.chapters[c];
-        let time = if now == Some(c) { format!("{}  ·  Now", clock(chapter.at)) } else { clock(chapter.at) };
+        let time = if now == Some(c) { format!("{}  ·  Now Playing", clock(chapter.at)) } else { clock(chapter.at) };
         let lit = g.spring("chapter", c, if on { 1. } else { 0. }, if pictures { 2.6 } else { 3.2 }, if pictures { 0.72 } else { 0.78 });
         if !pictures {
             let at = to.times(1. + 0.05 * lit);

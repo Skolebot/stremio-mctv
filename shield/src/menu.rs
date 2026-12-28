@@ -3,7 +3,7 @@
 use crate::{
     app::{Item, Tv, preview_of},
     core,
-    draw::{stars, switch},
+    draw::{self, stars},
     keys::{Key, Keys},
     lists::{self, One},
 };
@@ -34,12 +34,14 @@ pub struct Entry {
     pub is: Is,
     /// What it's for, where there is room to say it.
     pub hint: String,
+    /// Another kind of thing than the ones over it.
+    pub apart: bool,
     pub act: Act,
 }
 
 impl Entry {
     pub fn new(words: impl Into<String>, act: impl Fn(&mut Tv, i32) + 'static) -> Self {
-        Self { sign: "", words: words.into(), value: String::new(), is: Is::Do, hint: String::new(), act: Rc::new(act) }
+        Self { sign: "", words: words.into(), value: String::new(), is: Is::Do, hint: String::new(), apart: false, act: Rc::new(act) }
     }
     pub fn sign(mut self, sign: &'static str) -> Self {
         self.sign = sign;
@@ -51,6 +53,10 @@ impl Entry {
     }
     pub fn is(mut self, is: Is) -> Self {
         self.is = is;
+        self
+    }
+    pub fn apart(mut self) -> Self {
+        self.apart = true;
         self
     }
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
@@ -75,6 +81,8 @@ pub struct Menu {
     pub rows: Vec<Entry>,
     pub at: usize,
     from: Rect,
+    /// How round the card is that it belongs to.
+    round: f32,
     grows: Grows,
     /// Where Back leads.
     before: Option<Box<Menu>>,
@@ -95,7 +103,7 @@ impl Tv {
             return;
         }
         let at = rows.iter().position(|row| row.is == Is::Chosen(true)).unwrap_or(0);
-        self.menu = Some(Menu { title: title.to_owned(), make: Rc::new(make), rows, at, from, grows, before: None });
+        self.menu = Some(Menu { title: title.to_owned(), make: Rc::new(make), rows, at, from, round: draw::spot_round(), grows, before: None });
     }
 
     /// What it says may be otherwise now.
@@ -142,7 +150,7 @@ impl Tv {
         match (&mut self.menu, old) {
             // It opened the next one, which leads back here.
             (Some(new), Some(old)) if row.is == Is::Go => {
-                (new.from, new.grows) = (old.from, old.grows);
+                (new.from, new.round, new.grows) = (old.from, old.round, old.grows);
                 new.before = Some(Box::new(old));
             }
             (Some(_), _) | (None, None) => {}
@@ -340,15 +348,21 @@ fn draw_menu(menu: &Menu, g: &mut Gfx, k: f32) {
     let rows = menu.rows.len().min(MOST) as f32;
     let head = if menu.title.is_empty() { 16. } else { 70. };
     let face = font(29., 600);
-    let widest = menu.rows.iter().map(|row| g.wide(&row.words, face) + if row.value.is_empty() { 0. } else { 28. + g.wide(&row.value, face) } + if matches!(row.is, Is::Switch(_)) { 100. } else { 0. }).fold(0., f32::max);
+    let widest = menu.rows.iter().map(|row| g.wide(&row.words, face) + if row.value.is_empty() { 0. } else { 28. + g.wide(&row.value, face) } + if matches!(row.is, Is::Switch(_)) { 84. } else { 0. }).fold(0., f32::max);
+    // (Where some lead to more, the others' values keep that place free.)
+    let arrows = menu.rows.iter().any(|row| matches!(row.is, Is::Go | Is::Turn));
     let signs = menu.rows.iter().any(|row| !row.sign.is_empty() || matches!(row.is, Is::Chosen(_)));
     let left = if signs { 88. } else { 36. };
-    let wide = (widest + left + if menu.rows.iter().any(|row| matches!(row.is, Is::Go | Is::Turn)) { 88. } else { 44. }).clamp(380., 720.);
+    let wide = (widest + left + if arrows { 88. } else { 44. }).clamp(380., 720.);
     let tall = rows * ROW + head + 16.;
     let from = menu.from;
     let (whole, point) = match menu.grows {
         Grows::Beside => {
-            g.rect(rect(0., 0., W, H), 0., black(0.38 * there));
+            if menu.round > 0. {
+                g.dim_around(from, menu.round, 0.46 * there);
+            } else {
+                g.rect(rect(0., 0., W, H), 0., black(0.38 * there));
+            }
             // On the side where there is room.
             let right = from.x + from.w + 28. + wide < W - 40.;
             let x = if right { from.x + from.w + 28. } else { from.x - 28. - wide }.clamp(40., W - 40. - wide);
@@ -392,30 +406,37 @@ fn draw_menu(menu: &Menu, g: &mut Gfx, k: f32) {
             _ if !row.sign.is_empty() => g.sign(row.sign, to.x + 50., y, 32., ink),
             _ => {}
         }
+        if row.apart {
+            g.rect(rect(to.x + 34., y - ROW / 2. - 1., wide - 68., 2.), 0., white(0.13 * ink_there * (1. - near) * (1. - (1. - (y - ROW * 1.5 - mark).abs() / 46.).clamp(0., 1.))));
+        }
         g.text(&row.words, to.x + left, y, face.within(wide - left - 40., 1).color(ink));
-        values(g, row, to.x + wide - 34., y, near, ink);
+        values(g, row, to.x + wide - 34., y, near, ink, arrows);
     }
     g.clip(None);
 }
 
-/// What stands at the right end of a line: a value, a switch, or where it leads. (Settings has the same.)
-pub fn values(g: &mut Gfx, row: &Entry, x: f32, y: f32, near: f32, ink: Color) {
+/// What stands at the right end of a line: a value, or where it leads. (Settings has the same.) `arrows`: some of the
+/// lines have one, and the values of all end before it.
+pub fn values(g: &mut Gfx, row: &Entry, x: f32, y: f32, near: f32, ink: Color, arrows: bool) {
     let quiet = fade(ink, 0.62);
-    let face = font(28., 600).right();
+    let face = font(28., 600).right().color(quiet);
+    let x_value = if arrows { x - 36. } else { x };
     match row.is {
-        Is::Switch(on) => switch(g, hash(&row.words), x, y, on, ink[3]),
+        Is::Switch(on) => {
+            g.text(if on { "On" } else { "Off" }, x_value, y, face);
+        }
         Is::Turn => {
             let arrows = fade(ink, 0.8 * near);
             g.sign("right", x - 10., y, 24., arrows);
-            let wide = g.text(&row.value, x - 32., y, face.color(quiet));
-            g.sign("left", x - 32. - wide - 22., y, 24., arrows);
+            let wide = g.text(&row.value, x_value, y, face);
+            g.sign("left", x_value - wide - 22., y, 24., arrows);
         }
         Is::Go => {
             g.sign("right", x - 10., y, 24., fade(ink, 0.5));
-            g.text(&row.value, x - 36., y, face.color(quiet));
+            g.text(&row.value, x_value, y, face);
         }
         Is::Do | Is::Chosen(_) => {
-            g.text(&row.value, x, y, face.color(quiet));
+            g.text(&row.value, x_value, y, face);
         }
     }
 }
@@ -454,9 +475,9 @@ fn draw_reader(tv: &mut Tv, g: &mut Gfx) {
     }
     let top = to.y + 170.;
     if reader.hidden {
-        g.text("This may give something away.", to.cx(), top + 40., font(31., 600).center().color(white(0.8 * there)));
+        g.text("This review may contain spoilers.", to.cx(), top + 40., font(31., 600).center().color(white(0.8 * there)));
         let button = rect(to.cx() - 130., top + 92., 260., 74.);
-        crate::draw::button(g, 71, button, true, "eye", "Read It");
+        crate::draw::button(g, 71, button, true, "eye", "Show");
         return;
     }
     let most = (lines - room).max(0.);

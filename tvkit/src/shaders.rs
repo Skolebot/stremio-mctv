@@ -45,7 +45,8 @@ void main() {{
         t = .25 * (textureLod(tex, at + e, blur) + textureLod(tex, at - e, blur) + textureLod(tex, at + vec2(e.x, -e.y), blur) + textureLod(tex, at + vec2(-e.x, e.y), blur));
     }} else t = texture(tex, at);
     vec3 c = t.rgb * tint.rgb;
-    c *= 1. - dim * smoothstep(.35, 1., uv.y);
+    // (Less than nothing: only at the very bottom, for a line there.)
+    c *= 1. - abs(dim) * smoothstep(dim < 0. ? .78 : .35, 1., uv.y);
     // Light from above that wanders with the tilt, and a bright edge.
     c += shine * .26 * pow(max(0., 1. - length((uv - gleam) * vec2(1.2, 1.))), 2.) * t.a;
     c += shine * .42 * smoothstep(-2.6, -.2, d) * (.45 + .55 * (1. - uv.y)) * t.a;
@@ -83,6 +84,18 @@ void main() {{
     f = strong * f * f * (3. - 2. * f);
     float grain = (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) - .5) / 255.;
     o = vec4(ink * f + grain * step(.004, f), f);
+}}"#
+    ))
+}
+
+/// Darker everywhere but on one card.
+pub fn around() -> String {
+    with_head(&format!(
+        r#"{SHAPE}
+uniform vec4 card; uniform float r, strong;
+void main() {{
+    float d = sd(px - card.xy, card.zw, r);
+    o = vec4(0., 0., 0., strong * clamp(.5 + d / max(fwidth(d), .0001), 0., 1.));
 }}"#
     ))
 }

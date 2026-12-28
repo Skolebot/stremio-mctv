@@ -164,6 +164,8 @@ pub struct Tv {
     pub source: usize,
     /// Play as soon as there is something to play.
     pub auto: Option<Instant>,
+    /// It would have begun, but the app was put away.
+    waits: bool,
     pub tried: HashSet<String>,
     pub playing: Option<usize>,
     pub last_group: Option<(String, String)>,
@@ -272,6 +274,7 @@ impl tvkit::App for Tv {
         match key {
             "up" | "down" | "left" | "right" | "back" => self.press(key, press == Press::Again),
             // (The remote's own key for it, where there is one.)
+            "menu" if press == Press::Down && self.page == Page::Playing => self.play_menu(),
             "menu" if press == Press::Down => {
                 self.held();
             }
@@ -310,6 +313,13 @@ impl tvkit::App for Tv {
             if self.page == Page::Playing && !self.play.paused {
                 self.pause(true);
             }
+            // What was about to begin waits until somebody is here again.
+            self.waits = self.auto.take().is_some();
+            cancel("play");
+            cancel("slow");
+        } else if std::mem::take(&mut self.waits) {
+            self.auto = Some(now());
+            self.wait_to_play();
         }
     }
 }
@@ -351,6 +361,7 @@ impl Tv {
             out: false,
             source: 0,
             auto: None,
+            waits: false,
             tried: HashSet::new(),
             playing: None,
             last_group: None,
@@ -773,6 +784,7 @@ impl Tv {
     }
 
     pub fn go_to(&mut self, tab: Tab) {
+        self.not_now();
         if tab != self.tab {
             self.stop_trailer();
             self.tab = tab;
@@ -787,6 +799,12 @@ impl Tv {
             _ => {}
         }
         self.fill();
+    }
+
+    /// Nothing begins by itself any more.
+    pub fn not_now(&mut self) {
+        self.auto = None;
+        cancel("play");
     }
 
     /// For trying it: where things are.

@@ -3,11 +3,11 @@
 use crate::{
     app::{Item, Page, Tab, Tv, Zone, about, from_preview, left, or, share},
     core,
-    draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, button, button_wide, face, over, poster, stars, tag, title},
+    draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, button, button_wide, face, over, poster, stars_on, tag, title},
     env::{self, TvEnv},
     filler_list::{self, Kind},
     friends::{self, Said},
-    home::{middle, wide_card},
+    home::{upto, wide_card},
     lists::One,
     menu::{Entry, Grows, Is, Reader},
     pictures::{self, Size},
@@ -97,6 +97,8 @@ pub struct Film {
     pub at: u64,
     /// The person chose a season: it stays.
     pub chose: bool,
+    /// This episode was asked for, not only the next by the book.
+    pub picked: bool,
     pub answered: bool,
     pub busy: bool,
     pub trailer: String,
@@ -235,6 +237,8 @@ impl Tv {
         self.sources.clear();
         self.sources_for.clear();
         self.tried.clear();
+        // (What was left of a playlist isn't what comes after this one. A playlist puts its own back.)
+        self.play.queue.clear();
         self.auto = play.then(now);
         core::load_film(&item.kind, &item.id, None);
         if play {
@@ -285,6 +289,12 @@ impl Tv {
 
     fn fill_meta(&mut self, meta: &MetaItem, item: Option<&LibraryItem>, seen: impl Fn(&Video) -> bool) {
         let preview = &meta.preview;
+        // (A channel is known already, and what is to be seen of it: perhaps not the channel but a programme of yesterday.)
+        if is_live(&self.film.kind) {
+            self.film.preview = Some(preview.clone());
+            self.film.busy = false;
+            return;
+        }
         let first = !self.film.answered;
         let kept = self.is_kept(&preview.id);
         let playing = self.page == Page::Playing || self.auto.is_some();
@@ -327,8 +337,8 @@ impl Tv {
                     last.map_or_else(|| story().next(), |last| story().nth(last + 1).or_else(|| story().last()))
                 })
                 .or(parts.first());
-            // (While one plays it is that one, whatever comes next by the book.)
-            if let Some(next) = next.filter(|_| !playing || film.video.is_empty()) {
+            // (While one plays, or once one was chosen, it is that one, whatever comes next by the book.)
+            if let Some(next) = next.filter(|_| !(playing || film.picked) || film.video.is_empty()) {
                 let (season, episode) = number(next);
                 let resumes = next.id == going && at > 0;
                 film.video = next.id.clone();
@@ -368,7 +378,8 @@ impl Tv {
             }
         } else {
             film.video = preview.behavior_hints.default_video_id.clone().unwrap_or_else(|| preview.id.clone());
-            if !playing {
+            // (Played at once, from a card: then it isn't known yet where it was left.)
+            if !playing || first {
                 film.at = at;
             }
             if at > 0 {
@@ -558,6 +569,7 @@ impl Tv {
         if id != self.film.video {
             self.film.at = 0;
         }
+        self.film.picked = true;
         self.sources_for = id.to_owned();
         self.film.video = id.to_owned();
         self.sources.clear();
@@ -705,15 +717,16 @@ const SAID: (f32, f32, f32) = (560., 226., 40.);
 const ROUND: (f32, f32, f32) = (190., 190., 56.);
 
 impl Row {
-    /// How high its cards are, and how much room all of it takes.
-    fn high(self) -> (f32, f32) {
-        match self {
-            Self::Parts => (WIDE.1 + 150., UNDER + WIDE.1 + 250.),
-            Self::Friends => (SAID.1, UNDER + SAID.1 + 84.),
-            Self::Related => (TALL.1, UNDER + TALL.1 + 98.),
-            Self::Cast => (ROUND.1 + 60., UNDER + ROUND.1 + 138.),
-            Self::About => (300., UNDER + 380.),
-        }
+    /// How much room all of it takes.
+    fn high(self) -> f32 {
+        UNDER
+            + match self {
+                Self::Parts => WIDE.1 + 250.,
+                Self::Friends => SAID.1 + 84.,
+                Self::Related => TALL.1 + 98.,
+                Self::Cast => ROUND.1 + 138.,
+                Self::About => 370.,
+            }
     }
 }
 
@@ -755,7 +768,10 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         ambient(g, picture.unwrap_or_default(), Size::Poster, away * 0.85);
     }
     g.gradient(rect(0., 0., 1250., H), 0., black(0.60 * (1. - away) * shows), black(0.), (1., 0.));
-    g.gradient(rect(0., 380., W, H - 380.), 0., black(0.), black(0.84 * (1. - away * 0.6) * shows), (0., 1.));
+    // (Dark enough where the words are, whatever picture it is: from there on it goes on more slowly.)
+    let dark = (1. - away * 0.6) * shows;
+    g.gradient(rect(0., 300., W, 420.), 0., black(0.), black(0.56 * dark), (0., 1.));
+    g.gradient(rect(0., 720., W, H - 720.), 0., black(0.56 * dark), black(0.88 * dark), (0., 1.));
 
     // Where each shelf is, and how far the page has gone up.
     let rows = film.rows();
@@ -764,15 +780,15 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         .iter()
         .map(|row| {
             let top = y;
-            y += row.high().1;
+            y += row.high();
             top
         })
         .collect();
     let end = (y - H).max(FIRST - 420.);
     let wanted = match film.spot {
         Spot::Buttons => 0.,
-        Spot::Seasons => middle(FIRST, Row::Parts.high().0),
-        Spot::Shelf(place) => tops.get(place).map_or(0., |top| middle(*top, rows[place].high().0)),
+        Spot::Seasons => upto(FIRST),
+        Spot::Shelf(place) => tops.get(place).map_or(0., |top| upto(*top)),
     };
     let up = g.glide("film scroll", 0, wanted.min(end), 1.9);
     top_part(tv, g, up, (1. - away) * shows, come);
@@ -781,7 +797,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     }
     for (place, (row, top)) in rows.iter().zip(&tops).enumerate() {
         let y = top - up + 40. * (1. - (come * 1.5 - 0.5).clamp(0., 1.));
-        if y > H + 20. || y + row.high().1 < -40. {
+        if y > H + 20. || y + row.high() < -40. {
             continue;
         }
         let here = tv.film.spot == Spot::Shelf(place) && !tv.out;
@@ -833,16 +849,11 @@ fn top_part(tv: &Tv, g: &mut Gfx, up: f32, there: f32, come: f32) {
         let (alpha, down) = part(2.);
         g.text(&film.words, SIDE, y(606.) + down, font(27., 500).within(940., 3).color(white(0.84 * alpha * quiet)));
         // On the right: who is in it, and what friends gave it.
-        let (x, wide) = (1270., W - SIDE - 1270.);
-        let mut line = y(690.) + down;
+        let (x, wide) = (1280., W - SIDE - 1280.);
+        let mut line = y(673.) + down;
         let makers = film.makers.first().map(|(what, who)| (*what, who.clone()));
         let cast = (!film.cast.is_empty()).then(|| ("Starring", film.cast.iter().take(3).cloned().collect::<Vec<_>>().join(", ")));
         let words: Vec<_> = makers.into_iter().chain(cast).collect();
-        // (Bright pictures would swallow it.)
-        let tall = words.len() as f32 * 40. + if film.friends.is_empty() { 0. } else { 56. };
-        if tall > 0. {
-            g.glow(rect(x - 20., line + 20. - tall, 620., tall), 50., 130., black(0.42 * alpha * quiet));
-        }
         for (what, who) in words {
             let place = g.text(what, x, line, font(24., 600).color(white(0.66 * alpha * quiet))) + 12.;
             g.text(&who, x + place, line, font(24., 600).within(wide - place, 1).color(white(0.95 * alpha * quiet)));
@@ -876,7 +887,8 @@ fn top_part(tv: &Tv, g: &mut Gfx, up: f32, there: f32, come: f32) {
 
 fn head(g: &mut Gfx, which: usize, words: &str, y: f32, here: bool) {
     let room = g.glide("room", which ^ 7919, if here { 1. } else { 0. }, 2.4);
-    g.text(words, SIDE, y + 22. - 14. * room, HEAD);
+    let y = y + 22. - 14. * room;
+    g.text(words, SIDE, y, HEAD.color(white(draw::edge(y))));
 }
 
 fn slide(g: &mut Gfx, row: Row, col: usize, many: usize, size: (f32, f32, f32), before: usize) -> f32 {
@@ -928,7 +940,7 @@ fn parts(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
         }
         let down = g.glide("part down", which, if on { 14. } else { 0. }, 3.);
         let y = to.y + h + 38. + down;
-        g.text(&format!("Episode {}", part.episode), to.x + 2., y, font(22., 600).color(white(0.55)));
+        g.text(&format!("Episode {}", part.episode), to.x + 2., y, font(23., 600).color(white(0.62)));
         g.text(&part.title, to.x + 2., y + 35., font(27., 700).within(w, 1));
         g.text(&part.words, to.x + 2., y + 71., font(23., 500).within(w, 3).color(white(0.62)));
     }
@@ -936,7 +948,7 @@ fn parts(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
 
 /// One who wrote something has a wider card than one who only gave stars.
 fn said_wide(one: &Said) -> f32 {
-    if one.said.is_empty() { 300. } else { SAID.0 }
+    if one.said.is_empty() { 410. } else { SAID.0 }
 }
 
 fn said(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
@@ -964,16 +976,15 @@ fn said(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
         g.shadow(now.moved(0., 16. * lit), 28., 60., 0.34 * on);
         g.rect(now, 28., mix(white(0.12), white(0.96), on));
         let ink = mix(WHITE, INK, on);
-        if one.said.is_empty() {
-            face(g, &one.picture, &one.name, rect(now.cx() - 46., now.y + 26., 92., 92.), 1.);
-            g.text(&one.name, now.cx(), now.y + 148., font(27., 700).center().within(w - 40., 1).color(ink));
-            stars(g, now.cx() - 70., now.y + 186., 26., one.stars, 1.);
-            continue;
-        }
-        face(g, &one.picture, &one.name, rect(now.x + 28., now.y + 26., 68., 68.), 1.);
-        g.text(&one.name, now.x + 114., now.y + 46., font(27., 700).within(w - 150., 1).color(ink));
+        // (Who said nothing: in the middle of the card.)
+        let y = now.y + if one.said.is_empty() { now.h / 2. - 34. } else { 26. };
+        face(g, &one.picture, &one.name, rect(now.x + 28., y, 68., 68.), 1.);
+        g.text(&one.name, now.x + 114., y + if one.stars > 0. { 20. } else { 34. }, font(27., 700).within(w - 150., 1).color(ink));
         if one.stars > 0. {
-            stars(g, now.x + 113., now.y + 80., 24., one.stars, 1.);
+            stars_on(g, now.x + 113., y + 54., 24., one.stars, 1., on);
+        }
+        if one.said.is_empty() {
+            continue;
         }
         let words = if one.spoils { "This review may contain spoilers." } else { &one.said };
         g.text(words, now.x + 28., now.y + 128., font(24., 500).within(w - 56., 3).color(fade(ink, if one.spoils { 0.5 } else { 0.78 })));
@@ -1036,7 +1047,7 @@ fn about_it(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
     head(g, 4, "About", y, here);
     let lit = g.spring("about", 0, if here { 1. } else { 0. }, 3., 0.78);
     let on = lit.clamp(0., 1.);
-    let to = rect(SIDE, y + UNDER, 1000., 300.);
+    let to = rect(SIDE, y + UNDER, 1000., 244.);
     let now = to.times(1. + 0.02 * lit);
     if here {
         draw::set_spot(now);
@@ -1045,10 +1056,10 @@ fn about_it(tv: &Tv, g: &mut Gfx, y: f32, here: bool) {
     g.rect(now, 28., mix(white(0.12), white(0.96), on));
     let ink = mix(WHITE, INK, on);
     g.text(&film.name, now.x + 36., now.y + 50., font(31., 700).within(900., 1).color(ink));
-    g.text(&film.words, now.x + 36., now.y + 98., font(26., 500).within(928., 6).color(fade(ink, 0.78)));
-    let (mut at, x) = (y + UNDER + 18., 1160.);
-    for (what, is) in film.facts.iter().map(|(what, is)| (*what, is)).chain(film.makers.iter().map(|(what, who)| (*what, who))).take(5) {
-        g.text(what, x, at, font(22., 600).color(white(0.5)));
+    g.text(&film.words, now.x + 36., now.y + 98., font(26., 500).within(928., 4).color(fade(ink, 0.78)));
+    let (mut at, x) = (y + UNDER + 50., 1160.);
+    for (what, is) in film.facts.iter().map(|(what, is)| (*what, is)).chain(film.makers.iter().map(|(what, who)| (*what, who))).take(4) {
+        g.text(what, x, at, font(23., 600).color(white(0.62)));
         g.text(is, x, at + 31., font(25., 600).within(W - SIDE - x, 1));
         at += 76.;
     }

@@ -4,7 +4,7 @@
 use crate::{
     app::{Friend, Item, Lean, Page, Tab, Tv, Zone, from_preview, going_on, hub, kind_name},
     core::{self, StremioField as Field},
-    draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, busy, button, button_wide, card, face, going, named, over, poster, progress, slide, stars, title},
+    draw::{self, HEAD, SIDE, TALL, UNDER, WIDE, ambient, backdrop, busy, button, button_wide, card, edge, face, going, named, over, poster, progress, slide, stars, title},
     pictures::{self, Size},
     play::is_live,
     rows_order,
@@ -268,7 +268,8 @@ impl Tv {
             }
         } else {
             home.row = 0;
-            if tab == Tab::Search && self.search.who.is_some() && !home.lines.is_empty() {
+            // (Pages that have nothing over their rows.)
+            if (tab == Tab::Genre || (tab == Tab::Search && self.search.who.is_some())) && !home.lines.is_empty() {
                 home.zone = Zone::Rows;
             }
         }
@@ -565,8 +566,13 @@ pub fn tops(lines: &[Line], first: f32) -> Vec<f32> {
         .collect()
 }
 
-/// The page goes up so far that this row's cards are in the middle of the screen.
-pub fn middle(top: f32, high: f32) -> f32 {
+/// The page goes up so far that this row begins near the top of the screen: what follows has the rest of it.
+pub fn upto(top: f32) -> f32 {
+    (top - 84.).max(0.)
+}
+
+/// A row in the middle, where all of a page is one thing.
+fn middle(top: f32, high: f32) -> f32 {
     (top + UNDER + high / 2. - H / 2. - 14.).max(0.)
 }
 
@@ -582,7 +588,9 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let wanted = match (in_rows, tops.get(tv.home.row)) {
         (true, Some(top)) if tv.home.row > 0 || hero_page => {
             let end = tops.last().map_or(0., |last| last + tv.home.lines[tops.len() - 1].shape.height());
-            middle(*top, tv.home.lines[tv.home.row].shape.card().1).min((end - H).max(if hero_page { FIRST - 420. } else { 0. }))
+            let shape = tv.home.lines[tv.home.row].shape;
+            let up = if shape == Shape::Tiles { middle(*top, shape.card().1) } else { upto(*top) };
+            up.min((end - H).max(if hero_page { FIRST - 420. } else { 0. }))
         }
         _ => 0.,
     };
@@ -661,7 +669,8 @@ pub fn shelf(g: &mut Gfx, line: &Line, y: f32, here: bool, from: Lean, salt: usi
     let mark = hash(&line.title) ^ salt;
     // The heading makes room for the one that lifts.
     let room = g.glide("room", mark, if here { 1. } else { 0. }, 2.4);
-    g.text(&line.title, SIDE, y + 22. - 14. * room, HEAD);
+    let head = y + 22. - 14. * room;
+    g.text(&line.title, SIDE, head, HEAD.color(white(edge(head))));
     let slide = slide(g, mark, line.col, line.items.len(), size, if w > 300. { 1 } else { 2 });
     for c in over(line.items.len(), line.col) {
         let to = rect(SIDE + c as f32 * (w + gap) - slide, y + UNDER, w, h);
@@ -681,20 +690,22 @@ pub fn shelf(g: &mut Gfx, line: &Line, y: f32, here: bool, from: Lean, salt: usi
             Shape::Numbers => {
                 poster(g, which, to, on, from, item);
                 let y = to.y + h + 52. + 12. * g.glide("named", which, if on { 1. } else { 0. }, 2.6);
-                let wide = g.text(&(c + 1).to_string(), to.x + 2., y, font(62., 800));
+                let there = edge(y);
+                let wide = g.text(&(c + 1).to_string(), to.x + 2., y, font(62., 800).color(white(there)));
                 let x = to.x + wide + 18.;
                 let room = to.x + w - x;
-                g.text(&item.name, x, y - 14., font(24., 700).within(room, 1));
-                g.text(genre_of(item), x, y + 16., font(22., 500).within(room, 1).color(white(0.58)));
+                g.text(&item.name, x, y - 14., font(24., 700).within(room, 1).color(white(there)));
+                g.text(genre_of(item), x, y + 16., font(23., 500).within(room, 1).color(white(0.64 * there)));
             }
             Shape::Friends => {
                 poster(g, which, to, on, from, item);
                 if let Some(friend) = &item.friend {
                     let y = to.y + h + 48. + 12. * g.glide("named", which, if on { 1. } else { 0. }, 2.6);
-                    face(g, &friend.picture, &friend.name, rect(to.x, y - 25., 50., 50.), 1.);
+                    let there = edge(y);
+                    face(g, &friend.picture, &friend.name, rect(to.x, y - 25., 50., 50.), there);
                     let more = if friend.more > 0 { format!(" +{}", friend.more) } else { String::new() };
-                    g.text(&format!("{}{more}", friend.name), to.x + 64., y - 13., font(24., 700).within(w - 66., 1));
-                    stars(g, to.x + 62., y + 15., 22., friend.stars, 1.);
+                    g.text(&format!("{}{more}", friend.name), to.x + 64., y - 13., font(24., 700).within(w - 66., 1).color(white(there)));
+                    stars(g, to.x + 62., y + 15., 22., friend.stars, there);
                 }
             }
         }
@@ -756,12 +767,11 @@ fn hero(tv: &Tv, g: &mut Gfx, scroll: f32, there: f32) {
         // Which of them it is.
         let many = tv.home.featured.len();
         if many > 1 {
-            let wide = many as f32 * 26. + 34.;
-            let to = rect(W / 2. - wide / 2., y + 24., wide, 30.);
-            g.glass(to, Glass { ..Default::default() });
+            let x = W / 2. - (many - 1) as f32 * 13.;
             for i in 0..many {
                 let on = g.glide("dot", i, if i == tv.home.turn { 1. } else { 0. }, 3.);
-                g.rect(rect(to.x + 30. + i as f32 * 26. - 5. - 1.5 * on, to.cy() - 5. - 1.5 * on, 10. + 3. * on, 10. + 3. * on), 7., white(0.42 + 0.58 * on));
+                let half = 5. + 1.5 * on;
+                g.rect(rect(x + i as f32 * 26. - half, y + 39. - half, half * 2., half * 2.), 7., white((0.42 + 0.58 * on) * there));
             }
         }
     }
@@ -798,9 +808,11 @@ mod tests {
     }
 
     #[test]
-    fn a_row_in_the_middle() {
+    fn how_far_a_page_goes_up() {
         // The cards' middle is a little under the screen's.
         assert_eq!(middle(850., 390.), 850. + UNDER + 195. - 554.);
         assert_eq!(middle(100., 390.), 0.);
+        assert_eq!(upto(850.), 766.);
+        assert_eq!(upto(60.), 0.);
     }
 }

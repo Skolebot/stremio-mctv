@@ -107,12 +107,16 @@ impl Tv {
         .unwrap_or_default();
         let shelf = &mut self.shelf;
         let on = shelf.items.get(shelf.at).map(|item| item.id.clone());
-        shelf.at = on.and_then(|id| items.iter().position(|item| item.id == id)).unwrap_or(shelf.at).min(items.len().saturating_sub(1));
+        // (In a playlist, or among them, it is one of those that the remote is on.)
+        if shelf.open.is_none() && shelf.chosen != Chip::Lists {
+            shelf.at = on.and_then(|id| items.iter().position(|item| item.id == id)).unwrap_or(shelf.at);
+        }
         shelf.items = items;
         shelf.lists = lists::all();
         if shelf.open.as_ref().is_some_and(|open| !shelf.lists.iter().any(|list| list.id == *open)) {
             shelf.open = None;
         }
+        self.shelf.at = self.shelf.at.min(self.many_here().saturating_sub(1));
         if self.many_here() == 0 && self.shelf.open.is_none() && self.shelf.chip.is_none() {
             self.shelf.chip = Some(CHIPS.iter().position(|(chip, _)| *chip == self.shelf.chosen).unwrap_or(0));
         }
@@ -395,7 +399,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let (across, size, below) = if is_lists { (LISTS_ACROSS, WIDE, 118.) } else { (ACROSS, TALL, 86.) };
     let step = size.1 + below;
     let row = shelf.at / across;
-    let top = 180.;
+    let top = 176.;
     let wanted = if shelf.chip.is_some() || row == 0 { 0. } else { (top + row as f32 * step + size.1 / 2. - H / 2. - 10.).max(0.) };
     let up = g.glide("library scroll", shelf.chosen as usize, wanted, 1.9);
     let many = if is_lists { shelf.lists.len() } else { shelf.items.len() };
@@ -418,7 +422,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         };
         g.text(words, W / 2., 560., font(33., 500).center().within(1000., 3).color(white(0.62)));
     }
-    chips(tv, g, 45. - up, there);
+    chips(tv, g, 48. - up, there);
 }
 
 fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: bool) {
@@ -433,18 +437,18 @@ fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: bool) {
     let whole = tabs + 16. + 22. + wide[4] + 22. + wide[5];
     let mut x = W / 2. - whole / 2.;
     g.look();
-    g.glass(rect(x, y - 6., tabs + 16., 76.), Glass::default());
+    g.glass(rect(x, y, tabs + 16., 66.), Glass::default());
     let on = shelf.chip.filter(|_| there);
     // The one that is open is marked; where the remote is, it's white.
     let chosen = CHIPS.iter().position(|(chip, _)| *chip == shelf.chosen).unwrap_or(0);
     let place = |i: usize| x + 8. + wide[..i].iter().sum::<f32>();
     let mark = (g.spring("chip x", 0, place(chosen), 3., 0.86), g.spring("chip w", 0, wide[chosen], 3., 0.86));
-    g.rect(rect(mark.0, y + 2., mark.1, 60.), 30., white(0.20));
+    g.rect(rect(mark.0, y + 5., mark.1, 56.), 28., white(0.20));
     let lit = g.glide("chips", 0, if on.is_some_and(|on| on < 4) { 1. } else { 0. }, 3.);
     let at = on.filter(|on| *on < 4).unwrap_or(chosen);
     let pill = (g.spring("chip on x", 0, place(at), 3.4, 0.86), g.spring("chip on w", 0, wide[at], 3.4, 0.86));
     let press = g.glide("press", 0, 0., 5.);
-    let pill = rect(pill.0, y + 2., pill.1, 60.).times(1. + 0.05 * lit - 0.04 * press * lit);
+    let pill = rect(pill.0, y + 5., pill.1, 56.).times(1. + 0.05 * lit - 0.04 * press * lit);
     g.shadow(pill.moved(0., 8.), 30., 30., 0.26 * lit);
     g.rect(pill, 30., white(0.95 * lit));
     for i in 0..4 {
@@ -457,7 +461,7 @@ fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: bool) {
     }
     x += tabs + 16. + 22.;
     for i in 4..6 {
-        let to = rect(x, y - 6., wide[i], 76.);
+        let to = rect(x, y, wide[i], 66.);
         button(g, 40 + i, to, on == Some(i), if i == 4 { "down" } else { "shuffle" }, &names[i]);
         x += wide[i] + 22.;
     }

@@ -4,8 +4,9 @@
 use crate::{
     app::{Item, Lean, Page, Tv, or},
     core,
-    draw::{self, HEAD, SIDE, UNDER, WIDE, card, lean, over, tag},
+    draw::{self, HEAD, SIDE, UNDER, WIDE, card, edge, lean, over, tag},
     env,
+    home::upto,
     live_guide::{self as guide, Channel, FAVORITES, MORE, SPORTS, Show, Source},
     menu::{Entry, Grows, Is},
     pictures::{self, Size},
@@ -242,6 +243,14 @@ impl Live {
         self.sources.get(self.at)
     }
 
+    /// The add-on's name, and which of its lists it is only where there are several.
+    fn source_name(&self, place: usize) -> String {
+        let Some(name) = self.sources.get(place).map(|source| source.name.as_str()) else { return String::new() };
+        let first = |name: &str| name.split(" · ").next().unwrap_or_default().to_owned();
+        let addon = first(name);
+        if self.sources.iter().filter(|other| first(&other.name) == addon).count() == 1 { addon } else { name.to_owned() }
+    }
+
     fn chips(&self) -> Vec<Chip> {
         let mut all = Vec::new();
         if self.source().is_some_and(|source| source.guide) {
@@ -261,6 +270,12 @@ impl Live {
             all.extend(genres.into_iter().map(Chip::Genre));
         }
         all
+    }
+
+    /// (Both: the rows only say which channels they are of.)
+    fn empty(&mut self) {
+        self.channels.clear();
+        self.shelves.clear();
     }
 
     fn col(&self) -> usize {
@@ -336,8 +351,7 @@ impl Tv {
             live.at = before.and_then(|before| found.iter().position(|source| *source == before)).unwrap_or(0);
             live.sources = found;
             live.genre.clear();
-            live.channels.clear();
-            live.shelves.clear();
+            live.empty();
             live.loaded = None;
         }
         live.opening.clear();
@@ -362,9 +376,9 @@ impl Tv {
                     return;
                 }
                 live.loading = false;
-                live.loaded = Some(now());
                 match answer {
                     Ok(channels) => {
+                        live.loaded = Some(now());
                         tracing::info!(channels = channels.len(), guide = source.guide, "live channels");
                         let first = live.channels.is_empty();
                         live.channels = channels;
@@ -415,7 +429,7 @@ impl Tv {
                     live.line = 0;
                     if live.day != 0 {
                         live.day = 0;
-                        live.channels.clear();
+                        live.empty();
                         self.load_live();
                     }
                 }
@@ -425,8 +439,7 @@ impl Tv {
                     live.genre.clone_from(genre);
                     (live.row, live.line) = (0, 0);
                     if live.source().is_some_and(|source| !source.genres.is_empty()) {
-                        live.channels.clear();
-                        live.shelves.clear();
+                        live.empty();
                         self.load_live();
                     } else {
                         live.arrange();
@@ -447,7 +460,7 @@ impl Tv {
                     Entry::new(guide::day_name(day), move |tv, _| {
                         tv.live.day = day;
                         tv.live.time = None;
-                        tv.live.channels.clear();
+                        tv.live.empty();
                         tv.load_live();
                     })
                     .is(Is::Chosen(day == now))
@@ -462,15 +475,14 @@ impl Tv {
                 .sources
                 .iter()
                 .enumerate()
-                .map(|(place, source)| {
-                    Entry::new(source.name.clone(), move |tv, _| {
+                .map(|(place, _)| {
+                    Entry::new(tv.live.source_name(place), move |tv, _| {
                         let live = &mut tv.live;
                         live.at = place;
                         live.genre.clear();
                         live.guide &= live.sources[place].guide;
                         (live.row, live.line, live.chip) = (0, 0, 0);
-                        live.channels.clear();
-                        live.shelves.clear();
+                        live.empty();
                         tv.load_live();
                     })
                     .is(Is::Chosen(place == tv.live.at))
@@ -677,8 +689,7 @@ impl Tv {
         self.sources_for.clone_from(&video);
         if self.page == Page::Playing {
             player::tell(Order::Stop);
-            let frames = std::mem::take(&mut self.play).frames();
-            self.play = Play::for_channel(frames);
+            self.play = Play::for_channel();
         }
         self.auto = Some(now());
         core::load_film(&channel.kind, &channel.id, Some(&video));
@@ -760,7 +771,7 @@ fn channel_card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, chann
         if let Some(show) = show {
             words(g, at, k, tilt, to.w, show, later.map(|_| channel), now, light);
         } else {
-            let face = font(19., 700).color(if light { black(0.5) } else { white(0.55) });
+            let face = font(21., 700).color(if light { black(0.5) } else { white(0.55) });
             g.text_at(&channel.quality, at.x + at.w - 20. * k, at.y + 28. * k, face.right(), k, tilt, (at.cx(), at.cy()));
             g.text_at(where_, at.x + 22. * k, at.y + at.h - 28. * k, font(21., 600).within(to.w - 44., 1).color(if light { black(0.5) } else { white(0.55) }), k, tilt, (at.cx(), at.cy()));
         }
@@ -786,7 +797,10 @@ fn words(g: &mut Gfx, at: Rect, k: f32, tilt: (f32, f32), wide: f32, show: &Show
     if let Some(channel) = named {
         tag(g, &channel.name, at.x + 18. * k, at.y + 18. * k, k, 1.);
     }
-    g.text_at(&show.title, at.x + 22. * k, at.y + at.h - 70. * k, font(26., 700).within(wide - 44., 1).color(ink), k, tilt, middle);
+    // (Where there is a picture there is room for two lines.)
+    let face = font(26., 700).within(wide - 44., if named.is_some() { 2 } else { 1 }).color(ink);
+    let more = (g.lines(&show.title, face) as f32 - 1.) * 32.;
+    g.text_at(&show.title, at.x + 22. * k, at.y + at.h - (70. + more) * k, face, k, tilt, middle);
     let y = at.y + at.h - 32. * k;
     let small = font(22., 600).color(fade(ink, 0.8));
     if show.from > now {
@@ -808,14 +822,15 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let guide_there = g.glide("guide", 0, if live.guide { 1. } else { 0. }, 2.2);
     if guide_there > 0.5 {
         draw_guide(tv, g, time, (guide_there - 0.5) * 2.);
-        chips(tv, g, 45., (guide_there - 0.5) * 2.);
+        chips(tv, g, 49., (guide_there - 0.5) * 2.);
         return;
     }
     let there = 1. - guide_there * 2.;
     let height = UNDER + WIDE.1 + 82.;
-    let first = 160.;
+    let first = 162.;
     let in_cards = live.spot == Spot::Cards;
-    let wanted = if in_cards && live.row > 0 { (first + live.row as f32 * height + UNDER + WIDE.1 / 2. - H / 2.).max(0.) } else { 0. };
+    let end = (first + live.shelves.len() as f32 * height - H).max(0.);
+    let wanted = if in_cards && live.row > 0 { upto(first + live.row as f32 * height).min(end) } else { 0. };
     let up = g.glide("live scroll", 0, wanted, 1.9);
     let from = tv.lean;
     for (r, shelf) in live.shelves.iter().enumerate() {
@@ -826,7 +841,8 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         let here = in_cards && r == live.row && tv.side.is_none();
         let mark = hash(&shelf.title) ^ 33;
         let room = g.glide("room", mark, if here { 1. } else { 0. }, 2.4);
-        g.text(&shelf.title, SIDE, y + 22. - 14. * room, HEAD.color(white(there)));
+        let head = y + 22. - 14. * room;
+        g.text(&shelf.title, SIDE, head, HEAD.color(white(there * edge(head))));
         let col = live.cols.get(&shelf.title).copied().unwrap_or(0);
         let size @ (w, h, gap) = WIDE;
         let slide = draw::slide(g, mark, col, shelf.cards.len(), size, 1);
@@ -853,7 +869,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
         }
     }
     nothing(live, g);
-    chips(tv, g, 45. - up, there);
+    chips(tv, g, 49. - up, there);
 }
 
 fn nothing(live: &Live, g: &mut Gfx) {
@@ -881,7 +897,7 @@ fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: f32) {
         .map(|chip| match chip {
             Chip::Guide => (if live.guide { "On Now" } else { "Guide" }.to_owned(), if live.guide { "live" } else { "grid" }, false),
             Chip::Day => (guide::day_name(live.day), "down", false),
-            Chip::Source => (live.source().map(|source| source.name.clone()).unwrap_or_default(), "down", false),
+            Chip::Source => (live.source_name(live.at), "down", false),
             Chip::Genre(genre) => (if genre.is_empty() { "All".to_owned() } else { genre.clone() }, if genre == SPORTS || genre == FAVORITES { "star" } else { "" }, *genre == live.genre),
         })
         .collect();
@@ -908,7 +924,9 @@ fn chips(tv: &Tv, g: &mut Gfx, y: f32, there: f32) {
         g.glass(to, Glass { cover: white(if *chosen { 0.22 + 0.72 * lit.clamp(0., 1.) } else { 0.94 * lit.clamp(0., 1.) }), alpha: there, ..Default::default() });
         let ink = fade(mix(WHITE, INK, lit.clamp(0., 1.)), there);
         let mut left = to.x + 30.;
-        if !sign.is_empty() {
+        if *sign == "down" {
+            g.sign(sign, to.x + to.w - 40., to.cy(), 24., fade(ink, 0.7));
+        } else if !sign.is_empty() {
             g.sign(sign, left + 12., to.cy(), 28., ink);
             left += 38.;
         }
@@ -996,16 +1014,21 @@ fn draw_guide(tv: &Tv, g: &mut Gfx, now: DateTime<Utc>, there: f32) {
                     g.sign("bell", cell.x + cell.w - 26., cell.y + 26., 24., ink);
                 }
                 g.text(&show.title, cell.x + 18., cell.y + 32., font(25., 700).within(cell.w - if bell { 60. } else { 30. }, 1).color(ink));
-                g.text(&times(show), cell.x + 18., cell.y + 65., font(21., 600).within(cell.w - 30., 1).color(fade(ink, 0.6)));
+                let time = if cell.w < 190. { guide::clock(show.from) } else { times(show) };
+                g.text(&time, cell.x + 18., cell.y + 65., font(22., 600).within(cell.w - 30., 1).color(fade(ink, 0.6)));
             }
         }
         // (Over what slides below it.)
         g.rect(rect(0., y, left - 6., LINE), 0., [0.055, 0.06, 0.08, there]);
         let name = rect(SIDE, y + 3., NAMES - 20., LINE - 8.);
-        if channel.own_logo && pictures::get(g, &channel.logo, Size::Mark).is_some() {
+        if channel.own_logo
+            && let Some((tex, come)) = pictures::get(g, &channel.logo, Size::Mark)
+        {
             // (Its sign says enough; its name is over the guide as soon as one is on it.)
             let k = g.glide("guide sign", hash(&channel.id), if here { 1. } else { 0. }, 4.);
-            sign(g, channel, name, 1. + 0.08 * k, (0., 0.), (190., 58.));
+            let s = (190. / tex.w as f32).min(58. / tex.h as f32) * (1. + 0.08 * k);
+            let (w, h) = (tex.w as f32 * s, tex.h as f32 * s);
+            g.picture(&tex, rect(name.x, name.cy() - h / 2., w, h), Look { tint: white(come * there), ..Default::default() });
         } else {
             g.text(&channel.name, name.x, name.cy(), font(25., 700).within(name.w - 10., 2).color(white((if here { 1. } else { 0.78 }) * there)));
         }

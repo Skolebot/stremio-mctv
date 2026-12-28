@@ -96,13 +96,13 @@ impl Keys {
             })
             .collect();
         let (at, w) = places.get(self.at).copied().unwrap_or((W / 2., STEP));
-        let w = w.max(54.);
+        let w = w.max(48.);
         let (x, w) = (g.spring("letter x", 0, at, 3.6, 0.86), g.spring("letter w", 0, w, 3.6, 0.86));
         let lit = g.glide("letter", 0, if on { 1. } else { 0. }, 3.);
         let press = g.glide("press", 0, 0., 5.);
-        let mark = rect(x - w / 2., y - 32., w, 64.).times(1.04 - 0.06 * press);
-        g.shadow(mark.moved(0., 6.), 22., 30., 0.25 * lit * there);
-        g.rect(mark, 22., white(lit * 0.96 * there));
+        let mark = rect(x - w / 2., y - 31., w, 62.).times(1.04 - 0.06 * press);
+        g.shadow(mark.moved(0., 6.), 20., 30., 0.25 * lit * there);
+        g.rect(mark, 20., white(lit * 0.96 * there));
         for (i, (key, (cx, _))) in all.iter().zip(places).enumerate() {
             let near = if i == self.at { lit } else { 0. };
             let ink = fade(mix(white(0.88), INK, near), there);

@@ -178,6 +178,7 @@ pub struct Gfx {
     picture: Program,
     plain: Program,
     shadow: Program,
+    around: Program,
     words: Program,
     blur: Program,
     copy: Program,
@@ -293,6 +294,7 @@ impl Gfx {
             picture: make(shaders::picture()),
             plain: make(shaders::plain()),
             shadow: make(shaders::shadow()),
+            around: make(shaders::around()),
             words: make(shaders::words()),
             blur: make(shaders::blur()),
             copy: make(shaders::copy()),
@@ -582,6 +584,21 @@ impl Gfx {
             ("wide", Is::F(wide)),
             ("strong", Is::F(strong)),
             ("ink", Is::F3([color[0], color[1], color[2]])),
+        ]);
+    }
+
+    /// The whole screen darker, but for one card.
+    pub fn dim_around(&self, card: Rect, radius: f32, strong: f32) {
+        if strong < 0.01 {
+            return;
+        }
+        self.draw(&self.around, &[
+            ("box", Is::F4(rect(0., 0., W, H).middle())),
+            ("grow", Is::F(0.)),
+            ("tilt", Is::F2([0., 0.])),
+            ("card", Is::F4(card.middle())),
+            ("r", Is::F(radius.min(card.w.min(card.h) / 2.))),
+            ("strong", Is::F(strong)),
         ]);
     }
 

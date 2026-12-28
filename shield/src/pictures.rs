@@ -7,6 +7,7 @@ use std::{
     hash::{Hash, Hasher},
     rc::Rc,
     sync::{Arc, OnceLock},
+    time::{Duration, Instant},
 };
 use tokio::sync::Semaphore;
 use tvkit::{Gfx, Tex};
@@ -44,9 +45,11 @@ impl Size {
 
 enum Is {
     Asked,
-    Came(u32, u32, Vec<u8>),
+    /// And when, in pictures of the screen.
+    Came(u32, u32, Vec<u8>, u64),
     Here(Rc<Tex>, u64),
-    Missing,
+    /// Until then it isn't asked for again.
+    Missing(Instant),
 }
 
 /// So much of the graphics chip's memory: about 60 cards and a few backgrounds.
@@ -85,7 +88,13 @@ pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
                 *used = now;
                 return Some((tex.clone(), g.glide("picture", which, 1., 2.6)));
             }
-            Some(Is::Asked | Is::Missing) => return None,
+            // (No answer isn't the same as none there: it is asked for again after a while.)
+            Some(Is::Missing(until)) if *until <= tvkit::now() => {
+                ask(key.clone());
+                all.insert(key, Is::Asked);
+                return None;
+            }
+            Some(Is::Asked | Is::Missing(_)) => return None,
             Some(Is::Came(..)) => {}
             None => {
                 ask(key.clone());
@@ -101,7 +110,7 @@ pub fn get(g: &mut Gfx, link: &str, size: Size) -> Option<(Rc<Tex>, f32)> {
             g.moving = true;
             return None;
         }
-        let Some(Is::Came(w, h, bytes)) = all.remove(&key) else { return None };
+        let Some(Is::Came(w, h, bytes, _)) = all.remove(&key) else { return None };
         let tex = Rc::new(g.upload(w, h, &bytes, true));
         let sum = CLOCK.with_borrow_mut(|clock| {
             clock.1 += size_of(&tex);
@@ -145,7 +154,7 @@ pub fn dark(link: &str) -> bool {
 
 /// It was asked for, and there is none.
 pub fn missing(link: &str, size: Size) -> bool {
-    link.is_empty() || ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Missing)))
+    link.is_empty() || ALL.with_borrow(|all| matches!(all.get(&(link.to_owned(), size)), Some(Is::Missing(_))))
 }
 
 /// Fetches it for later without showing it.
@@ -169,12 +178,12 @@ fn ask(key: (String, Size)) {
         let _place = room.acquire_owned().await;
         let mut came = fetch(&key.0, key.1).await;
         // (A card has its colours behind it.)
-        let tones = came.as_mut().filter(|_| key.1 == Size::Card).map(|(w, h, bytes)| {
+        let tones = came.as_mut().ok().filter(|_| key.1 == Size::Card).map(|(w, h, bytes)| {
             let colours = bytes.split_off((*w * *h * 4) as usize);
             std::array::from_fn(|i| std::array::from_fn(|c| f32::from(colours[i * 3 + c]) / 255.))
         });
         // (How light a sign is, where there is something of it.)
-        let dark = came.as_ref().filter(|_| key.1 == Size::Mark).map(|(_, _, bytes)| {
+        let dark = came.as_ref().ok().filter(|_| key.1 == Size::Mark).map(|(_, _, bytes)| {
             let (mut light, mut much) = (0u64, 0u64);
             for pixel in bytes.chunks_exact(4) {
                 light += u64::from(pixel[0]) * 3 + u64::from(pixel[1]) * 6 + u64::from(pixel[2]);
@@ -189,12 +198,27 @@ fn ask(key: (String, Size)) {
             if let Some(tones) = tones {
                 TONES.with_borrow_mut(|all| all.insert(key.0.clone(), tones));
             }
-            ALL.with_borrow_mut(|all| all.insert(key, came.map_or(Is::Missing, |(w, h, bytes)| Is::Came(w, h, bytes))));
+            let tick = CLOCK.with_borrow(|clock| clock.0);
+            ALL.with_borrow_mut(|all| {
+                // (Fetched beforehand and never shown: those aren't kept for ever.)
+                if all.values().filter(|is| matches!(is, Is::Came(..))).count() > 48 {
+                    all.retain(|_, is| !matches!(is, Is::Came(.., since) if *since + 900 < tick));
+                }
+                let is = match came {
+                    Ok((w, h, bytes)) => Is::Came(w, h, bytes, tick),
+                    Err(again) => Is::Missing(tvkit::now() + again),
+                };
+                all.insert(key, is);
+            });
         });
     });
 }
 
-async fn fetch(link: &str, size: Size) -> Option<(u32, u32, Vec<u8>)> {
+const LATER: Duration = Duration::from_secs(45);
+const NEVER: Duration = Duration::from_secs(12 * 60 * 60);
+
+/// The picture, or when it is worth asking again.
+async fn fetch(link: &str, size: Size) -> Result<(u32, u32, Vec<u8>), Duration> {
     let mut hash = DefaultHasher::new();
     link.hash(&mut hash);
     let file = env::home().join("pictures").join(format!("{:016x}", hash.finish()));
@@ -205,21 +229,21 @@ async fn fetch(link: &str, size: Size) -> Option<(u32, u32, Vec<u8>)> {
         && let Ok(bytes) = tokio::fs::read(&card).await
         && bytes.len() == side * side * 4 + 12
     {
-        return Some((side as u32, side as u32, bytes));
+        return Ok((side as u32, side as u32, bytes));
     }
     let bytes = match tokio::fs::read(&file).await {
         Ok(bytes) => bytes,
         Err(_) => {
-            let answer = env::client().get(env::way(link)).send().await.ok()?;
+            let answer = env::client().get(env::way(link)).send().await.map_err(|error| if error.is_builder() { NEVER } else { LATER })?;
             if !answer.status().is_success() {
-                return None;
+                return Err(if answer.status().is_server_error() { LATER } else { NEVER });
             }
-            let bytes = answer.bytes().await.ok()?.to_vec();
+            let bytes = answer.bytes().await.map_err(|_| LATER)?.to_vec();
             let _ = env::write_whole(&file, &bytes);
             bytes
         }
     };
-    let made = tokio::task::spawn_blocking(move || prepare(&bytes, size)).await.ok()?;
+    let made = tokio::task::spawn_blocking(move || prepare(&bytes, size)).await.ok().flatten();
     if size == Size::Card
         && let Some((_, _, bytes)) = &made
     {
@@ -228,7 +252,7 @@ async fn fetch(link: &str, size: Size) -> Option<(u32, u32, Vec<u8>)> {
     if made.is_none() {
         let _ = tokio::fs::remove_file(&file).await;
     }
-    made
+    made.ok_or(NEVER)
 }
 
 fn prepare(bytes: &[u8], size: Size) -> Option<(u32, u32, Vec<u8>)> {

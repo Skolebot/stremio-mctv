@@ -192,7 +192,7 @@ impl Tv {
                         .value(none(&set.subs2, "Off"))
                         .is(Is::Go)
                         .hint("Shows two languages at once, the second one smaller. Good for learning."),
-                    Entry::new("Size", |tv, by| tv.size_words(if by < 0 { -1 } else { 1 })).value(format!("{:.0} %", set.size * 100.)).is(Is::Turn).hint("How large subtitles are."),
+                    Entry::new("Size", |tv, by| tv.size_words(if by < 0 { -1 } else { 1 })).value(format!("{:.0}%", set.size * 100.)).is(Is::Turn).hint("How large subtitles are."),
                     on("Sync Subtitles", set.fit, |set| set.fit = !set.fit).hint("Subtitles from add-ons are compared with the ones in the video and moved into place."),
                     Entry::new("Audio Language", |tv, _| tv.choose_language("Audio Language", "Original", |tv| tv.set.audio.clone(), |set, code| set.audio = code.to_owned()))
                         .value(none(&set.audio, "Original"))
@@ -401,7 +401,9 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let (x, y) = (500., 430.);
     g.glow(rect(x - 130., y - 130., 260., 260.), 130., 150., [0.34, 0.45, 0.95, 0.10 * come]);
     g.large_sign(sign, x, y, 210., white(0.92 * come));
-    g.text(part.name(), x, 620., font(48., 700).center().color(white(come)));
+    // (In the list of all it's named after the one that is looked at.)
+    let name = if part == Part::All { row.map_or("Settings", |row| row.words.as_str()) } else { part.name() };
+    g.text(name, x, 620., font(48., 700).center().within(720., 1).color(white(come)));
     if let Some(hint) = row.map(|row| row.hint.as_str()) {
         g.text(hint, x, 684., font(26., 500).center().within(600., 5).color(white(0.62 * come)));
     }
@@ -416,6 +418,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
     let top = ((H - whole) / 2. + 8.).max(76.);
     let slide = g.glide("settings slide", part as usize, ((at as f32 + 0.5) * step - whole / 2.).clamp(0., (many * step - whole).max(0.)), 2.4);
     let press = g.glide("press", 0, 0., 5.);
+    let arrows = rows.iter().any(|row| matches!(row.is, Is::Go | Is::Turn));
     for (i, row) in rows.iter().enumerate() {
         let y = top + i as f32 * step - slide;
         if !(-step..H + 20.).contains(&y) {
@@ -442,7 +445,7 @@ pub fn draw(tv: &mut Tv, g: &mut Gfx) {
             x += 58.;
         }
         g.text(&row.words, x, to.cy(), font(31., 600).within(540., 1).color(ink));
-        values(g, row, to.x + to.w - 32., to.cy(), lit.clamp(0., 1.), ink);
+        values(g, row, to.x + to.w - 32., to.cy(), lit.clamp(0., 1.), ink, arrows);
     }
 }
 

@@ -99,6 +99,8 @@ pub fn frame(tv: &mut Tv, g: &mut Gfx) {
 thread_local! {
     static DEEPER: Cell<bool> = const { Cell::new(true) };
     static SPOT: Cell<Rect> = const { Cell::new(rect(760., 400., 400., 280.)) };
+    /// How round it is, if it is a card (that stays lit while its menu is open).
+    static SPOT_ROUND: Cell<f32> = const { Cell::new(0.) };
 }
 
 /// Where the card is that the remote is on.
@@ -106,8 +108,23 @@ pub fn spot() -> Rect {
     SPOT.get()
 }
 
+pub fn spot_round() -> f32 {
+    SPOT_ROUND.get()
+}
+
 pub fn set_spot(to: Rect) {
     SPOT.set(to);
+    SPOT_ROUND.set(0.);
+}
+
+pub fn set_spot_card(to: Rect, round: f32) {
+    SPOT.set(to);
+    SPOT_ROUND.set(round);
+}
+
+/// Words near the upper or the lower edge of the screen are gone before they would be cut. `y`: their middle.
+pub fn edge(y: f32) -> f32 {
+    ((y - 26.) / 36.).clamp(0., 1.) * ((H - 20. - y) / 36.).clamp(0., 1.)
 }
 
 /// Another page than the last time: that one is put aside, to go away softly.
@@ -269,7 +286,7 @@ pub fn card(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, card: Car
     let k = 1. + (card.grow - 1.) * lift - 0.05 * press;
     let now = to.times(k);
     if on {
-        SPOT.set(to.times(card.grow));
+        set_spot_card(to.times(card.grow), card.radius * card.grow);
     }
     if lift > 0.01 {
         g.shadow(now.moved(0., 26. * lift), card.radius * k, 74., 0.55 * lift);
@@ -294,7 +311,7 @@ pub fn button(g: &mut Gfx, which: usize, to: Rect, on: bool, sign: &'static str,
     let press = g.glide("press", 0, 0., 5.) * if on { 1. } else { 0. };
     let now = to.times(1. + 0.075 * lit - 0.05 * press);
     if on {
-        SPOT.set(to);
+        set_spot(to);
     }
     if lit > 0.02 {
         g.shadow(now.moved(0., 14. * lit), f32::MAX, 46., 0.32 * lit);
@@ -328,15 +345,22 @@ pub fn progress(g: &mut Gfx, at: Rect, done: f32, alpha: f32, tilt: (f32, f32)) 
 
 /// Up to five stars, half ones too. How wide they are.
 pub fn stars(g: &mut Gfx, x: f32, y: f32, size: f32, many: f32, alpha: f32) -> f32 {
+    stars_on(g, x, y, size, many, alpha, 0.)
+}
+
+/// `lit`: they lie on white.
+pub fn stars_on(g: &mut Gfx, x: f32, y: f32, size: f32, many: f32, alpha: f32, lit: f32) -> f32 {
+    let gold = fade(mix([1., 0.80, 0.28, 1.], [0.90, 0.62, 0.02, 1.], lit), alpha);
+    let empty = fade(mix(white(0.22), black(0.16), lit), alpha);
     let step = size * 1.08;
     for i in 0..5 {
         let left = many - i as f32;
         let at = x + (i as f32 + 0.5) * step;
-        g.sign("star", at, y, size, white(0.22 * alpha));
+        g.sign("star", at, y, size, empty);
         if left >= 0.75 {
-            g.sign("star", at, y, size, [1., 0.80, 0.28, alpha]);
+            g.sign("star", at, y, size, gold);
         } else if left >= 0.25 {
-            g.sign("half", at, y, size, [1., 0.80, 0.28, alpha]);
+            g.sign("half", at, y, size, gold);
         }
     }
     step * 5.
@@ -362,28 +386,17 @@ fn letter(g: &mut Gfx, name: &str, to: Rect, alpha: f32) {
     g.gradient(to, to.w / 2., [r * 1.18, gr * 1.18, b * 1.18, alpha], [r * 0.72, gr * 0.72, b * 0.72, alpha], (0., 1.));
     let mut words = name.split_whitespace();
     let first = words.next().and_then(|word| word.chars().next());
-    let last = words.last().and_then(|word| word.chars().next()).filter(|_| to.w > 90.);
+    let last = words.last().and_then(|word| word.chars().next());
     let letters: String = first.into_iter().chain(last).flat_map(char::to_uppercase).collect();
     g.text(&letters, to.cx(), to.cy(), font(to.w * if letters.chars().count() > 1 { 0.34 } else { 0.44 }, 700).center().color(white(0.96 * alpha)));
 }
 
-/// Apple's switch. `x`: its right end.
-pub fn switch(g: &mut Gfx, which: usize, x: f32, y: f32, on: bool, alpha: f32) {
-    let k = g.spring("switch", which, if on { 1. } else { 0. }, 3.2, 0.86);
-    let at = k.clamp(0., 1.);
-    let to = rect(x - 78., y - 22., 78., 44.);
-    g.rect(to, 22., mix([0.5, 0.5, 0.53, 0.55 * alpha], [0.19, 0.80, 0.35, alpha], at));
-    let knob = rect(to.x + 4. + 24. * k, to.y + 4., 46., 36.);
-    g.shadow(knob.moved(0., 2.), 18., 10., 0.22 * alpha);
-    g.rect(knob, 18., white(alpha));
-}
-
 /// A small dark pill with a word in it, on a picture. How wide it is.
 pub fn tag(g: &mut Gfx, words: &str, x: f32, y: f32, k: f32, alpha: f32) -> f32 {
-    let face = font(19., 700).color(white(0.96 * alpha));
-    let wide = (g.wide(words, face) + 24.) * k;
-    g.rect(rect(x, y, wide, 34. * k), 17. * k, [0.05, 0.05, 0.07, 0.72 * alpha]);
-    let (cx, cy) = (x + wide / 2., y + 17. * k);
+    let face = font(21., 700).color(white(0.96 * alpha));
+    let wide = (g.wide(words, face) + 26.) * k;
+    g.rect(rect(x, y, wide, 36. * k), 18. * k, [0.05, 0.05, 0.07, 0.72 * alpha]);
+    let (cx, cy) = (x + wide / 2., y + 18. * k);
     g.text_at(words, cx, cy, face.center(), k, (0., 0.), (cx, cy));
     wide
 }
@@ -400,13 +413,13 @@ pub fn slide(g: &mut Gfx, which: usize, col: usize, many: usize, (w, _, gap): (f
 }
 
 pub fn poster(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &Item) -> (Rect, f32) {
-    let (now, k, tilt) = card(g, which, to, on, from, Card { link: &item.card, other: &item.other, size: Size::Poster, radius: 22., grow: 1.10 }, if item.progress > 0. { 0.45 } else { 0. });
+    let (now, k, tilt) = card(g, which, to, on, from, Card { link: &item.card, other: &item.other, size: Size::Poster, radius: 22., grow: 1.10 }, if item.progress > 0. { -0.62 } else { 0. });
     let middle = (now.cx(), now.cy());
     if pictures::missing(&item.card, Size::Poster) && pictures::missing(&item.other, Size::Poster) {
         g.text_at(&item.name, now.cx(), now.cy(), font(27., 700).center().within(to.w - 40., 3), k, tilt, middle);
     }
     if item.progress > 0. {
-        progress(g, rect(now.x + 18. * k, now.y + now.h - 26. * k, now.w - 36. * k, 7. * k), item.progress, 1., tilt);
+        progress(g, rect(now.x + 18. * k, now.y + now.h - 20. * k, now.w - 36. * k, 6. * k), item.progress, 1., tilt);
     }
     (now, k)
 }
@@ -415,7 +428,8 @@ pub fn poster(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &
 pub fn named(g: &mut Gfx, which: usize, to: Rect, on: bool, name: &str) {
     let named = g.glide("named", which, if on { 1. } else { 0. }, 2.6);
     if named > 0.01 {
-        g.text(name, to.cx(), to.y + to.h + 40. + 8. * named, font(26., 600).center().within(to.w + 72., 1).color(white(named)));
+        let y = to.y + to.h + 40. + 8. * named;
+        g.text(name, to.cx(), y, font(26., 600).center().within(to.w + 72., 1).color(white(named * edge(y))));
     }
 }
 
@@ -424,11 +438,13 @@ pub fn going(g: &mut Gfx, which: usize, to: Rect, on: bool, from: Lean, item: &I
     let (now, k, tilt) = card(g, which, to, on, from, Card { link: &item.card, other: &item.other, size: Size::Wide, radius: 24., grow: 1.09 }, 0.82);
     let middle = (now.cx(), now.cy());
     let left = now.x + 24. * k;
-    g.text_at(&item.name, left, now.y + now.h - 74. * k, font(27., 700).within(to.w - 48., 1), k, tilt, middle);
     let y = now.y + now.h - 32. * k;
+    // (Only looking up from below the edge, it is a picture and nothing else.)
+    let there = edge(y);
+    g.text_at(&item.name, left, now.y + now.h - 74. * k, font(27., 700).within(to.w - 48., 1).color(white(there)), k, tilt, middle);
     let bar = 84. * k;
-    progress(g, rect(left, y - 3.5 * k, bar, 7. * k), item.progress, 1., tilt);
-    g.text_at(&item.sub, left + bar + 16. * k, y, font(23., 600).within(to.w - 150., 1).color(white(0.88)), k, tilt, middle);
+    progress(g, rect(left, y - 3.5 * k, bar, 7. * k), item.progress, there, tilt);
+    g.text_at(&item.sub, left + bar + 16. * k, y, font(23., 600).within(to.w - 150., 1).color(white(0.88 * there)), k, tilt, middle);
 }
 
 /// Letters that stand on a film: white, with a dark edge all round.
@@ -458,7 +474,7 @@ fn sidebar(tv: &Tv, g: &mut Gfx) {
     }
     let tabs = tv.tabs();
     let (name, sign) = (tv.tab.name(), tv.tab.sign());
-    let small = rect(48., 44., g.wide(name, font(29., 700)) + 118., 66.);
+    let small = rect(SIDE, 48., g.wide(name, font(29., 700)) + 118., 66.);
     let large = rect(40., 40., 440., 1000.);
     let to = rect(lerp(small.x, large.x, open), lerp(small.y, large.y, open) - 30. * (1. - there), lerp(small.w, large.w, open), lerp(small.h, large.h, open));
     if now > 0.01 {

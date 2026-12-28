@@ -132,10 +132,20 @@ impl Tv {
         match key {
             "up" => self.source = self.source.saturating_sub(1),
             "down" => self.source = (self.source + 1).min(self.sources.len().saturating_sub(1)),
-            "back" | "left" => self.out = false,
+            "back" | "left" => {
+                self.out = false;
+                if self.page == Page::Title {
+                    self.film.picked = false;
+                    self.fill_film();
+                }
+            }
             "ok" if self.source < self.sources.len() => {
                 self.tried.clear();
                 self.out = false;
+                // (Another one in the middle of it goes on from here.)
+                if self.page == Page::Playing && self.play.len > 0 {
+                    self.film.at = self.play.clock();
+                }
                 self.start(self.source);
             }
             _ => {}
@@ -244,7 +254,10 @@ pub fn draw(tv: &Tv, g: &mut Gfx) {
     }
     g.rect(rect(0., 0., W, H), 0., black(0.42 * out.min(1.)));
     g.look();
-    let to = rect(W - 940. * out, 40., 900., 1000.);
+    // As high as what is in it; it grows as more come.
+    let (row, head) = (124., 112.);
+    let tall = g.glide("sources tall", 0, (head + 24. + row * (tv.sources.len() as f32).max(2.)).clamp(420., 1000.), 3.);
+    let to = rect(W - 940. * out, (H - tall) / 2., 900., tall);
     g.glass(to, Glass { menu: true, radius: 52., ..Default::default() });
     g.text("Sources", to.x + 48., to.y + 62., font(40., 700));
     let say = match (tv.sources.len(), tv.loading) {
@@ -257,7 +270,7 @@ pub fn draw(tv: &Tv, g: &mut Gfx) {
         busy(g, to.cx(), to.cy());
         return;
     }
-    let (row, top) = (124., to.y + 112.);
+    let top = to.y + head;
     let tall = to.h - 136.;
     let most = (tv.sources.len() as f32 * row - tall).max(0.);
     let slide = g.glide("source slide", 0, (tv.source as f32 * row - tall / 2. + row / 2.).clamp(0., most), 2.6);
@@ -279,13 +292,13 @@ pub fn draw(tv: &Tv, g: &mut Gfx) {
         let name = if badges.plain || badges.quality.is_empty() { &source.words } else { &badges.quality };
         let mut at = x + g.text(name, x, y + 42., font(28., 700).within(300., 1).color(ink)) + 16.;
         for badge in badges.badges.iter().take(5) {
-            let face = font(19., 700).color(fade(ink, 0.86));
-            let wide = g.wide(badge, face) + 22.;
+            let face = font(21., 700).color(fade(ink, 0.86));
+            let wide = g.wide(badge, face) + 24.;
             if at + wide > to.x + to.w - 120. {
                 break;
             }
-            g.rect(rect(at, y + 26., wide, 33.), 9., fade(ink, 0.15));
-            g.text(badge, at + 11., y + 42.5, face);
+            g.rect(rect(at, y + 24.5, wide, 35.), 9., fade(ink, 0.15));
+            g.text(badge, at + 12., y + 42.5, face);
             at += wide + 9.;
         }
         g.text(&source.facts(), x, y + 84., font(23., 500).within(590., 1).color(fade(ink, 0.64)));

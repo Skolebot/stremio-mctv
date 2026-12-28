@@ -5,6 +5,7 @@ use crate::{
     core,
     draw::{self, face},
     env,
+    home::Home,
     keys::{Key, Keys},
     people_find::{self, Person},
     pictures::{self, Size},
@@ -38,8 +39,8 @@ pub struct Search {
     pub who: Option<Person>,
     /// What was typed before that.
     typed: String,
-    /// The title whose page their name was on, and the ones before that.
-    pub came: Option<(Item, Vec<Item>)>,
+    /// The title whose page their name was on, the ones before that, and the page of rows under it all.
+    came: Option<(Item, Vec<Item>, Tab, Home)>,
 }
 
 impl Default for Search {
@@ -187,7 +188,7 @@ impl Tv {
     pub fn search_person(&mut self, name: &str, picture: &str) {
         self.stop_trailer();
         let before = std::mem::take(&mut self.film);
-        let came = if self.page == Page::Title { Some((before.item(), before.trail)) } else { self.search.came.take() };
+        let came = if self.page == Page::Title { Some((before.item(), before.trail, self.tab, std::mem::take(&mut self.home))) } else { self.search.came.take() };
         self.page = Page::Rows;
         if self.tab != Tab::Search {
             self.tab = Tab::Search;
@@ -230,8 +231,9 @@ impl Tv {
         self.search.who = None;
         let typed = std::mem::take(&mut self.search.typed);
         match self.search.came.take() {
-            Some((item, trail)) => {
+            Some((item, trail, tab, home)) => {
                 self.search.words.clear();
+                (self.tab, self.home) = (tab, home);
                 self.show_title(&item, false, trail);
             }
             None => {
@@ -343,22 +345,24 @@ fn person(g: &mut Gfx, who: &Person, y: f32) {
 pub fn draw(tv: &Tv, g: &mut Gfx, scroll: f32) {
     let search = &tv.search;
     let y = 130. - scroll;
+    // (Going up, it is gone before it would be cut.)
+    let there = (1. - scroll / 130.).clamp(0., 1.);
     let on = tv.home.zone == Zone::Top && tv.side.is_none();
     if let Some(who) = &search.who {
         return person(g, who, 156. - scroll);
     }
     {
         let empty = search.words.is_empty();
-        let words = if empty { "Movies, TV Shows and People" } else { &search.words };
-        let wide = g.text(words, W / 2., y, font(57., 700).center().within(1500., 1).color(white(if empty { 0.36 } else { 1. })));
+        let words = if empty { "Movies, TV Shows, and People" } else { &search.words };
+        let wide = g.text(words, W / 2., y, (if empty { font(48., 600) } else { font(57., 700) }).center().within(1500., 1).color(white(if empty { 0.40 } else { 1. } * there)));
         if !empty && on && !search.low {
-            g.rect(rect(W / 2. + wide / 2. + 8., y - 30., 4., 60.), 2., white(0.9));
+            g.rect(rect(W / 2. + wide / 2. + 8., y - 30., 4., 60.), 2., white(0.9 * there));
         }
     }
     g.look();
-    search.keys.draw(g, y + 118., on && !search.low, 1.);
+    search.keys.draw(g, y + 118., on && !search.low, there);
     // What it could be.
-    let there = g.glide("ideas", 0, if search.ideas.is_empty() { 0. } else { 1. }, 2.6);
+    let there = there * g.glide("ideas", 0, if search.ideas.is_empty() { 0. } else { 1. }, 2.6);
     if there < 0.01 {
         return;
     }
