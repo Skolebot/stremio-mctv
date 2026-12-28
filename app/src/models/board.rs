@@ -513,6 +513,8 @@ pub fn sync(
 ) {
     // Which of them can go on at once, from the source they were last watched from.
     let mut can_play = vec![false; continue_watching.items.len()];
+    // A show that was seen to its end, until new episodes came: the first of those is what comes next.
+    let mut comes_next: Vec<Option<String>> = vec![None; continue_watching.items.len()];
     if let Ok(model) = runtime.model() {
         let show_warning = model
             .ctx
@@ -525,8 +527,13 @@ pub fn sync(
                 stremio_core::models::common::Loadable::Err(_)
             );
         ui.set_board_show_server_warning(show_warning);
-        for (item, can_play) in continue_watching.items.iter().zip(&mut can_play) {
+        for ((item, can_play), comes_next) in continue_watching.items.iter().zip(&mut can_play).zip(&mut comes_next) {
             let library_item = &item.library_item;
+            if library_item.state.time_offset == 0 {
+                let news = model.ctx.notifications.items.get(&library_item.id);
+                *comes_next = news.and_then(|news| news.values().min_by_key(|one| one.video_released)).map(|one| one.video_id.clone());
+                continue;
+            }
             *can_play = library_item.state.video_id.as_ref().is_some_and(|video_id| {
                 model.ctx.streams.items.contains_key(&StreamsItemKey {
                     meta_id: library_item.id.clone(),
@@ -549,6 +556,9 @@ pub fn sync(
         fingerprint.u64(library_item.progress().to_bits());
         fingerprint.usize(item.notifications);
     }
+    for next in &comes_next {
+        fingerprint.optional_str(next.as_deref());
+    }
     for addon in addons {
         fingerprint.str(addon.transport_url.as_str());
         for catalog in &addon.manifest.catalogs {
@@ -567,7 +577,7 @@ pub fn sync(
     let continue_watching_items: Vec<MediaCardItem> = {
         let _span = tracing::info_span!("sync_continue_watching").entered();
         let mut items = Vec::with_capacity(continue_watching.items.len());
-        for (item, can_play) in continue_watching.items.iter().zip(can_play) {
+        for ((item, can_play), comes_next) in continue_watching.items.iter().zip(can_play).zip(comes_next) {
             let library_item = &item.library_item;
             let prog = library_item.progress();
             let poster_url = library_item.poster.as_ref().map(Url::as_str).unwrap_or_default();
@@ -588,7 +598,9 @@ pub fn sync(
                 title: crate::live_guide::plain_name(&library_item.r#type, &library_item.name).as_ref().into(),
                 poster_url: poster_url.into(),
                 poster: image_cache::kept(Size::Card, poster_url),
-                description: {
+                description: if library_item.state.time_offset == 0 {
+                    progress_words(&library_item.r#type, comes_next.as_deref(), 0, 0)
+                } else {
                     let (at, whole) = crate::position::of_item(
                         library_item.state.time_offset,
                         library_item.state.duration,
