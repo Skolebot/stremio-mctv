@@ -437,3 +437,20 @@ mod tests {
         assert_eq!(gravatar_hash(&format!("http://gravatar.com/avatar/{hash}")), None);
     }
 }
+
+// As the PC app's parts ask for what is kept (`app/src/profiles.rs`), for those that are used here too. There is only one
+// place for everybody on a television: whose it is stands in the name.
+
+pub struct Here;
+
+pub async fn active_profile_id() -> Result<Here, std::convert::Infallible> {
+    Ok(Here)
+}
+
+pub async fn setting(_: &Here, key: &str) -> std::io::Result<Option<String>> {
+    Ok(crate::store::text(key))
+}
+
+pub async fn set_setting(_: &Here, key: &str, value: &str) -> std::io::Result<()> {
+    crate::store::put_text(key, value)
+}

@@ -4,16 +4,38 @@ mod app;
 mod core;
 mod draw;
 mod env;
+#[path = "../../app/src/filler_list.rs"]
+#[allow(dead_code)]
+mod filler_list;
+#[path = "../../app/src/friend_ratings.rs"]
+#[allow(dead_code)]
+mod friend_ratings;
+#[path = "../../app/src/people_find.rs"]
+#[allow(dead_code)]
+mod people_find;
 mod pictures;
 mod player;
+#[path = "../../app/src/player_habits.rs"]
+#[allow(dead_code)]
+mod player_habits;
 mod profile_card;
 mod profiles;
+mod store;
 #[path = "../../app/src/stream_badges.rs"]
 #[allow(dead_code)]
 mod stream_badges;
 mod subs;
+#[path = "../../app/src/theintrodb.rs"]
+#[allow(dead_code)]
+mod theintrodb;
+mod trailer_links;
 mod updates;
 mod who;
+#[path = "../../app/src/youtube.rs"]
+#[allow(dead_code)]
+mod youtube;
+
+pub(crate) use store::db;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -25,8 +47,9 @@ pub use player::install as install_player;
 pub fn begin(home: std::path::PathBuf) -> Box<dyn tvkit::App> {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(3).enable_all().build().expect("threads can be made");
     env::install(home, runtime.handle().clone());
-    // (It lives as long as the program.)
-    std::mem::forget(runtime);
+    // (It lives as long as the program, and work can be given to it from the screen's own thread.)
+    let runtime: &'static tokio::runtime::Runtime = Box::leak(Box::new(runtime));
+    std::mem::forget(runtime.enter());
     let tv = Tv::new();
     env::spawn(async {
         if !core::started()

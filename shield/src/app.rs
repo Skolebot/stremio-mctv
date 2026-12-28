@@ -1491,6 +1491,10 @@ impl Tv {
             at: self.film.at,
             audio: short(&self.set.audio).to_owned(),
             text: short(&self.words_language()).to_owned(),
+            live: false,
+            rate: true,
+            voices: false,
+            night: false,
         });
     }
 
@@ -1687,7 +1691,7 @@ impl Tv {
                     self.pause(true);
                 }
             }
-            Said::Kept { .. } | Said::Key { .. } | Said::Open { .. } => {}
+            _ => {}
         }
     }
 

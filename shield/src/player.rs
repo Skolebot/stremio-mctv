@@ -7,18 +7,33 @@ use std::{collections::HashMap, sync::OnceLock};
 #[derive(Debug, Serialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Order {
-    Load { url: String, headers: HashMap<String, String>, at: u64, audio: String, text: String },
+    /// `live`: it has no end, and begins where it is now. `rate`: the television may change to as many pictures a second as
+    /// the film has.
+    Load { url: String, headers: HashMap<String, String>, at: u64, audio: String, text: String, live: bool, rate: bool, voices: bool, night: bool },
     Play,
     Pause,
     Seek { ms: u64 },
+    /// While it's on, places come quickly one after the other: the nearest whole picture is enough.
+    Scrub { on: bool },
     Speed { to: f32 },
     Audio { id: String },
     /// An empty one: none.
     Text { id: String },
+    /// The film's own subtitles: so many milliseconds later than they are (below zero: earlier), and how large (1 is usual).
+    Words { late: i64, size: f32 },
+    /// Louder voices; loud things quieter and quiet ones louder.
+    Sound { voices: bool, night: bool },
     /// The buttons came or went: the film's own subtitles make room. `on`: small copies of the
     /// film's picture are wanted, for the glass over it.
     Frames { on: bool, out: bool },
+    /// Ends whatever plays, a trailer too.
     Stop,
+    /// A trailer below the page, over all of the screen. `audio` is empty when it's in `video`; without `sound` nobody hears it.
+    Trailer { video: String, audio: String, sound: bool },
+    /// One picture of the film, a small Matroska file with only that in it: it comes back drawn (`app::peeked`).
+    Peek { file: String, id: u64 },
+    /// Somebody wants to speak instead of typing.
+    Listen,
     /// A new version of the app: Android asks, and puts it in.
     Install { file: String },
     /// Back to the television's own home.
@@ -56,9 +71,20 @@ pub enum Said {
     State { playing: bool, waiting: bool },
     Pos { ms: u64, len: u64, ready: u64 },
     Tracks { audio: Vec<Track>, text: Vec<Track> },
+    /// What the picture is: how large, "HDR10", "HLG", "Dolby Vision" or nothing, and how many a second.
+    Picture { w: u32, h: u32, hdr: String, rate: f32 },
     Ended,
     Failed { why: String },
+    /// A trailer's first picture is there; or it's over, or didn't come.
+    Trailer { on: bool },
+    /// Of a remote or the Assistant: playpause play pause stop forward rewind next previous channelup channeldown captions info guide search
     Key { name: String },
+    /// The Assistant was told where to go.
+    Seek { ms: u64 },
+    /// Whether this television can listen at all. (Said once, at the start.)
+    Mic { there: bool },
+    /// What was said into the remote; empty if nothing was.
+    Spoken { words: String },
     /// One of those was chosen on the home screen.
     Open { kind: String, id: String },
     /// Android didn't put the new version in.
