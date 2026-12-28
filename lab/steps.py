@@ -9,6 +9,8 @@ c = sqlite3.connect(os.path.join(DATA, 'stremio.db'))
 c.execute("INSERT INTO profile_settings(profile_id,key,value) VALUES(?,?,?)", (pid, 'stremio-profiles', json.dumps(dict(main='lab', room=6, profiles=[dict(id=i, name=n, has_pin=p, manages_addons=True, locked=False, avatar=a, gravatar=None) for i, n, p, a in (('lab', 'Alex', False, 0), ('b', 'Robin', True, 1), ('c', 'Sam', True, 4), ('d', 'Kim', True, 6), ('e', 'Noor', False, 9))])))); c.execute("INSERT INTO profile_settings(profile_id,key,value) VALUES(?,?,?)", (pid, 'friend-links', json.dumps({'lab': dict(follows=['dave', 'davidehrlich'], at=1000)}))); c.commit(); c.close()
 B = (0, 0, 1700, 1000)
 start(); time.sleep(12); place(1700, 1000); time.sleep(2); key(0x25); [key(0x25) or time.sleep(.3) for _ in range(5)]; time.sleep(1); key(0x0D); time.sleep(7); shot('w0', B, 1300, 75)
+time.sleep(12); u.SetCursorPos(900, 700); wheel(-1, 7); time.sleep(4); shot('f0', B, 1300, 75); u.SetCursorPos(900, 600); wheel(1, 40); time.sleep(2)
+click(183, 973); time.sleep(3); shot('f2', B, 1300, 75); click(70, 133); time.sleep(5); shot('f3', B, 1300, 75); click(70, 73); time.sleep(3)
 click(420, 940); time.sleep(9); click(150, 830); time.sleep(16)
 def blue(box):
     move(850, 500); time.sleep(.2); move(860, 520); time.sleep(.7); im = ImageGrab.grab(box).convert('RGB'); rows = {}
