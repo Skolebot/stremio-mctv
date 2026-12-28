@@ -8,10 +8,16 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          gh run download 52201888581 -n Stremio-TV-setup -D win
-          find win -type f | xargs ls -la
-          mkdir out
-          [ "$(find win -name '*.exe' | wc -l)" = 1 ] && mv "$(find win -name '*.exe')" out/Stremio-TV-Windows.exe
-          file out/*
-          (cd out && sha256sum * | tee SHA256SUMS.txt)
-          gh release create v1.5.2 out/* --target 8e53a210156a5c18f3b4283f28560a72c5634b25 --title "Stremio TV 1.5.2" --notes-file notes.md --latest
+          mkdir tv pc
+          gh run download 52280994540 -n StremioTV-Shield -D apk
+          [ "$(find apk -name '*.apk' | wc -l)" = 1 ] && mv "$(find apk -name '*.apk')" tv/Stremio-TV-Shield.apk
+          "$(ls -d $ANDROID_HOME/build-tools/* | tail -1)/aapt" dump badging tv/Stremio-TV-Shield.apk | grep -E "^package|native-code" | tee about.txt
+          grep -q "versionName='1.5.3'" about.txt
+          cp film/Stremio-TV-Shield-video.mp4 tv/
+          (cd tv && sha256sum *.apk | tee SHA256SUMS.txt)
+          gh run download 52270547282 -n Stremio-TV-setup -D win
+          [ "$(find win -name '*.exe' | wc -l)" = 1 ] && mv "$(find win -name '*.exe')" pc/Stremio-TV-Windows.exe
+          file pc/*
+          (cd pc && sha256sum * | tee SHA256SUMS.txt)
+          gh release create shield-v1.5.3 tv/* --target 5b5f79a7dd4ab0fc14f7b160dcf8593a5ef750ac --title "Stremio TV 1.5.3 for NVIDIA Shield" --notes-file shield-notes.md --latest=false
+          gh release create v1.5.3 pc/* --target d9926d155e84c67d22a86f9f1445404b822b2d82 --title "Stremio TV 1.5.3" --notes-file notes.md --latest

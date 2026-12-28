@@ -2,6 +2,13 @@
 
 **New here, or on an older version?** Download `Stremio-TV-Windows.exe` below and run it. Your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
+### New in 1.5.3
+
+- **Live TV without a programme guide** is calm now: your favourites first, then sports, then country by country. Channels go by their plain names, everywhere in the app, and closing a channel takes you back to the channels. In Continue Watching a channel says LIVE.
+- **Continue Watching says when new episodes are out**, and which one is next.
+- **From Your Friends:** names and stars stand below the posters, so the titles can be read.
+- **Clearer words:** the player's sound choices are called Enhance Dialogue and Reduce Loud Sounds, and a long movie is "2h 26m" instead of "146 min".
+
 ### New in 1.5.2
 
 - **What your friends wrote:** a movie's page shows your friends' Letterboxd reviews, each on a card. Click one to read it. A review that gives something away says so first and stays hidden until you want to read it.
@@ -40,7 +47,7 @@
 - It comes without movies and shows: like Stremio, it only shows what your own add-ons find.
 - To find new versions, the app asks GitHub when it starts and every six hours. You can turn that off: Settings > General > Update automatically.
 - New in what it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's and Trakt's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
-- For the NVIDIA Shield there is [a version of its own](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v0.3.0).
+- For the NVIDIA Shield there is [a version of its own](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v1.5.3).
 
 `SHA256SUMS.txt` lets you check that the download is complete.
 
