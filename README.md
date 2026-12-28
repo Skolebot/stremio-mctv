@@ -23,7 +23,7 @@ It installs beside the normal Stremio and keeps its own data, so you can try it 
 </tr>
 <tr>
 <td><img src=".github/pictures/library.webp" alt="The Library, with a preview over one of the posters"><br><b>Library with previews.</b> Rest the pointer on a poster to see its trailer.</td>
-<td><img src=".github/pictures/calendar.webp" alt="The Calendar"><br><b>Calendar.</b> When the next episodes of your shows come out.</td>
+<td><img src=".github/pictures/friends.webp" alt="Home, with the row From Your Friends: posters with a friend's name and stars below"><br><b>From Your Friends.</b> What they liked, with their stars, and what they wrote on the movie's page.</td>
 </tr>
 </table>
 
@@ -37,8 +37,9 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 
 ### More to find
 
-- **From Your Friends:** link Letterboxd or Trakt, and Home shows what your friends liked, with their stars. The other profiles on your account count as friends too.
+- **From Your Friends:** link Letterboxd or Trakt. The other profiles on your account count as friends too.
 - **Live TV** with a guide, sports coming up, favourites and reminders, for add-ons with channels.
+- **Calendar:** when the next episodes of your shows come out.
 - **Playlists**, Surprise Me, and people in the search.
 - **Home your way:** move, rename and hide its rows.
 - **Offline Mode** and whole seasons downloaded with one button.
@@ -58,7 +59,7 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 - **Skip Intro** and **Up Next**, with the next episode ready before this one ends.
 - **Discord** can show what you're watching. You can turn it off.
 
-<sub>The movies, shows and names in these pictures are made up. The pictures are drawn from the app's own interface.</sub>
+<sub>The movies in these pictures are the free films of [Blender Studio](https://studio.blender.org/films/), (CC) Blender Foundation; the posters were made for this page from frames of them ([credits](.github/pictures/CREDITS.md)). The cats are Stremio's own profile pictures, and the friends are made up.</sub>
 
 ## Download
 
@@ -69,9 +70,20 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 
 ## NVIDIA Shield
 
-<a href="https://github.com/Skolebot/stremio-mctv/releases/download/shield-v0.3.0/Stremio-TV-Shield-video.mp4"><img src=".github/pictures/shield.webp" width="900" alt="Who's Watching? on the television, with a picture of glass for each profile"></a>
+<a href="https://github.com/Skolebot/stremio-mctv/releases/download/shield-v1.5.3/Stremio-TV-Shield-video.mp4"><img src=".github/pictures/shield.webp" width="900" alt="Home on the television: a large picture, Play, and Continue Watching"></a>
 
-The same look for the television, made for the remote: glass, profiles with PINs, cards that lean where you go, and Android's own player for the films. **[Watch the video](https://github.com/Skolebot/stremio-mctv/releases/download/shield-v0.3.0/Stremio-TV-Shield-video.mp4)**, or **[download it](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v0.3.0)** and see how to install it.
+The same look for the television, made for the remote. **[Watch the video](https://github.com/Skolebot/stremio-mctv/releases/download/shield-v1.5.3/Stremio-TV-Shield-video.mp4)**, or **[download it](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v1.5.3)** and see how to install it.
+
+<table>
+<tr>
+<td width="50%"><img src=".github/pictures/shield-film.webp" alt="A movie's page with the friends' reviews"><br><b>Your friends' stars and reviews</b> on a movie's page.</td>
+<td width="50%"><img src=".github/pictures/shield-player.webp" alt="The player with its chapters open"><br><b>A player like Apple's,</b> with chapters, episodes, Skip Intro and the next episode by itself.</td>
+</tr>
+<tr>
+<td><img src=".github/pictures/shield-live.webp" alt="Live TV: what is on now"><br><b>Live TV</b> with a guide, for add-ons with channels.</td>
+<td><img src=".github/pictures/shield-who.webp" alt="Who's Watching? with a cat for each profile"><br><b>Your Stremio profiles,</b> with their PINs.</td>
+</tr>
+</table>
 
 It's an early version for Android 9 or newer, tried on an emulator and not yet on a real Shield. The code is on the [`shield`](https://github.com/Skolebot/stremio-mctv/tree/shield) branch.
 
