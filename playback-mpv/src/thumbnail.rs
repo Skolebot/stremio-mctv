@@ -583,8 +583,8 @@ struct Film {
     running: Vec<usize>,
     asked: Option<Asked>,
     ahead: Vec<usize>,
-    /// Pictures somebody wants a copy of: their number, and which keyframe.
-    copies: Vec<(usize, usize)>,
+    /// Pictures somebody wants a copy of: their number, and the keyframes that would do, the best one first.
+    copies: Vec<(usize, VecDeque<usize>)>,
     /// The right size and colours were set, once a picture told what they are.
     scaled: bool,
 }
@@ -696,15 +696,10 @@ fn handle_control(
                 && let Some(film) = source.film.as_mut()
             {
                 film.copies.clear();
-                for (number, seconds) in seconds.into_iter().enumerate() {
-                    // (A chapter begins black as often as not.)
-                    let index = film.keyframes.at((seconds + 4.0).min(film.keyframes.duration));
-                    match state.cache.get(CacheKey { generation, bucket: index as i64 }) {
-                        Some(CachedFrame { width, height, rgba, .. }) => {
-                            sink(ThumbnailEvent::Picture { generation, number, width, height, rgba });
-                        }
-                        None => film.copies.push((number, index)),
-                    }
+                for (number, start) in seconds.iter().enumerate() {
+                    let end = seconds.get(number + 1).copied().unwrap_or(film.keyframes.duration);
+                    let places = moments(*start, end).map(|at| film.keyframes.at(at.min(film.keyframes.duration)));
+                    hand_out(&mut state.cache, sink, film, generation, number, places.into());
                 }
                 fetch_next(shared, config, film);
             }
@@ -846,13 +841,51 @@ fn spread(keyframes: &Keyframes) -> Vec<usize> {
     all
 }
 
+/// What a chapter looks like: a little into it, as it begins black as often as not, or else further in.
+fn moments(start: f64, end: f64) -> [f64; 3] {
+    let long = (end - start).max(0.0);
+    [start + (long / 2.0).min(4.0), start + long / 3.0, start + long * 2.0 / 3.0]
+}
+
+/// Nothing to be seen but perhaps a few letters.
+fn is_black(rgba: &[u8]) -> bool {
+    let (mut sum, mut many) = (0_u64, 0_u64);
+    for pixel in rgba.chunks_exact(4).step_by(7) {
+        sum += u64::from(pixel[0].max(pixel[1]).max(pixel[2]));
+        many += 1;
+    }
+    sum < many * 14
+}
+
+/// Gives a copy of the first of these pictures that isn't black, or waits for it.
+fn hand_out(
+    cache: &mut FrameCache,
+    sink: &Arc<dyn Fn(ThumbnailEvent) + Send + Sync>,
+    film: &mut Film,
+    generation: u64,
+    number: usize,
+    mut places: VecDeque<usize>,
+) {
+    while let Some(index) = places.front().copied() {
+        let Some(CachedFrame { width, height, rgba, .. }) = cache.get(CacheKey { generation, bucket: index as i64 }) else {
+            film.copies.push((number, places));
+            return;
+        };
+        if places.len() == 1 || !is_black(&rgba) {
+            sink(ThumbnailEvent::Picture { generation, number, width, height, rgba });
+            return;
+        }
+        places.pop_front();
+    }
+}
+
 /// Fetches what is asked for if there's a place free, else the next one ahead of time.
 fn fetch_next(shared: &Arc<SharedMailbox>, config: &ThumbnailConfig, film: &mut Film) {
     let Some(fetch) = config.fetch.clone() else { return };
     let index = match film.asked.as_ref() {
         Some(asked) if film.running.contains(&asked.index) => return,
         Some(asked) => asked.index,
-        None if film.running.is_empty() => match film.copies.first().map(|(_, index)| *index).or_else(|| film.ahead.pop()) {
+        None if film.running.is_empty() => match film.copies.first().and_then(|(_, places)| places.front().copied()).or_else(|| film.ahead.pop()) {
             Some(index) => index,
             None => return,
         },
@@ -911,8 +944,8 @@ fn handle_arrived(
     };
     let index = arrived.index;
     film.running.retain(|running| *running != index);
-    let copies: Vec<usize> = film.copies.iter().filter(|(_, of)| *of == index).map(|(number, _)| *number).collect();
-    film.copies.retain(|(_, of)| *of != index);
+    let (copies, others): (Vec<_>, Vec<_>) = std::mem::take(&mut film.copies).into_iter().partition(|(_, places)| places.front() == Some(&index));
+    film.copies = others;
     // The next one can be on its way while this one is drawn.
     let mine = film.asked.as_ref().is_some_and(|asked| asked.index == index);
     if !mine {
@@ -926,8 +959,8 @@ fn handle_arrived(
         Ok(Some((width, height, rgba))) => {
             let frame = CachedFrame { decoded_seconds: film.keyframes.seconds(index), width, height, rgba };
             state.cache.insert(CacheKey { generation, bucket: index as i64 }, frame.clone());
-            for number in copies {
-                sink(ThumbnailEvent::Picture { generation, number, width: frame.width, height: frame.height, rgba: frame.rgba.clone() });
+            for (number, places) in copies {
+                hand_out(&mut state.cache, sink, film, generation, number, places);
             }
             if let Some(asked) = film.asked.as_mut() {
                 let off = (asked.request.request.seconds - frame.decoded_seconds).abs();
@@ -2037,6 +2070,19 @@ mod tests {
 
     fn pixel(value: u8) -> [u8; 4] {
         [value, 0, 0, 255]
+    }
+
+    #[test]
+    fn a_chapter_that_begins_in_the_dark() {
+        assert_eq!(super::moments(0.0, 60.0), [4.0, 20.0, 40.0]);
+        assert_eq!(super::moments(10.0, 13.0), [11.5, 11.0, 12.0]);
+        assert_eq!(super::moments(10.0, 5.0), [10.0; 3]);
+        let mut picture = vec![2_u8; 160 * 90 * 4];
+        assert!(super::is_black(&picture));
+        // A title in the middle of it, still nothing to be seen.
+        picture[160 * 40 * 4..160 * 42 * 4].fill(255);
+        assert!(super::is_black(&picture));
+        assert!(!super::is_black(&[40; 160 * 90 * 4]));
     }
 
     #[test]

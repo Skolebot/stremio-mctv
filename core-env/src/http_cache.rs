@@ -25,6 +25,7 @@ const TOUCH_AFTER_SECONDS: i64 = 24 * 60 * 60;
 /// The internet is quicker than a disk that takes this long.
 const READ_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
 const CATALOG_MAX_RETRIES: usize = 3;
+const PATIENT_RETRIES: usize = 9;
 const CATALOG_RETRY_BASE_DELAY_MS: u64 = 250;
 
 static REVALIDATING: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
@@ -59,6 +60,8 @@ pub(crate) struct CacheRequest {
     resource_kind: ResourceKind,
     url: String,
     headers: HeaderMap,
+    /// Whether new episodes are out: what was said the last time is the one answer that doesn't help.
+    only_new: bool,
 }
 
 impl CacheRequest {
@@ -82,6 +85,7 @@ impl CacheRequest {
         Some(Self {
             cache_key,
             resource_kind,
+            only_new: canonical_url.contains("/lastVideosIds="),
             url: canonical_url,
             headers: parts.headers.clone(),
         })
@@ -137,9 +141,13 @@ where
     for<'de> OUT: Deserialize<'de> + Send + 'static,
 {
     let now = chrono::Utc::now().timestamp();
-    let kept = tokio::time::timeout(READ_PATIENCE, read_entry(&request.cache_key))
-        .await
-        .unwrap_or_else(|_| Err("no answer in time".to_owned()));
+    let kept = if request.only_new {
+        Ok(None)
+    } else {
+        tokio::time::timeout(READ_PATIENCE, read_entry(&request.cache_key))
+            .await
+            .unwrap_or_else(|_| Err("no answer in time".to_owned()))
+    };
     match kept {
         Ok(Some(entry))
             if entry.resource_kind == request.resource_kind.as_str()
@@ -179,7 +187,7 @@ where
     let value = serde_json::from_slice::<OUT>(&response.body)
         .map_err(|error| EnvError::Fetch(error.to_string()))?;
 
-    if response_is_storable(&response) {
+    if response_is_storable(&response) && !request.only_new {
         let stored_at = chrono::Utc::now().timestamp();
         spawn_on_runtime(async move {
             if let Err(error) = write_response(&request, response, stored_at).await {
@@ -265,6 +273,8 @@ async fn send_request_with_retry(
     validators: Option<&Validators>,
 ) -> Result<NetworkResponse, EnvError> {
     let max_retries = match request.resource_kind {
+        // (The core asks for it every six hours, whether an answer came or not. Nobody waits for it: two minutes are fine.)
+        _ if request.only_new => PATIENT_RETRIES,
         ResourceKind::Catalog | ResourceKind::LegacyCatalog => CATALOG_MAX_RETRIES,
         _ => 0,
     };
@@ -287,7 +297,7 @@ async fn send_request_with_retry(
             Err(error) => return Err(error),
         }
 
-        tokio::time::sleep(catalog_retry_delay(retries)).await;
+        tokio::time::sleep(catalog_retry_delay(retries, max_retries)).await;
     }
 }
 
@@ -295,8 +305,8 @@ fn is_transient_http_status(status: u16) -> bool {
     matches!(status, 408 | 429 | 500..=599)
 }
 
-fn catalog_retry_delay(retry: usize) -> std::time::Duration {
-    let multiplier = 1_u64 << retry.saturating_sub(1).min(CATALOG_MAX_RETRIES - 1);
+fn catalog_retry_delay(retry: usize, most: usize) -> std::time::Duration {
+    let multiplier = 1_u64 << retry.saturating_sub(1).min(most - 1);
     std::time::Duration::from_millis(CATALOG_RETRY_BASE_DELAY_MS * multiplier)
 }
 
@@ -778,6 +788,17 @@ mod tests {
     }
 
     #[test]
+    fn new_episodes_are_never_told_from_memory() {
+        let only_new = |link: &str| {
+            let (parts, ()) = Request::get(link).body(()).expect("valid request").into_parts();
+            CacheRequest::classify(&parts).expect("a catalog").only_new
+        };
+        assert!(only_new("https://example.com/catalog/series/last-videos/lastVideosIds=tt1%2Ctt2.json"));
+        assert!(!only_new("https://example.com/catalog/series/calendar-videos/calendarVideosIds=tt1.json"));
+        assert!(!only_new("https://example.com/catalog/movie/top.json"));
+    }
+
+    #[test]
     fn authenticated_requests_bypass_cache() {
         let (parts, ()) = Request::get("https://example.com/catalog/movie/top.json")
             .header(http::header::AUTHORIZATION, "Bearer private")
@@ -816,9 +837,9 @@ mod tests {
         assert!(!is_transient_http_status(400));
         assert!(!is_transient_http_status(404));
         assert!(!is_transient_http_status(200));
-        assert_eq!(catalog_retry_delay(1).as_millis(), 250);
-        assert_eq!(catalog_retry_delay(2).as_millis(), 500);
-        assert_eq!(catalog_retry_delay(3).as_millis(), 1_000);
+        assert_eq!(catalog_retry_delay(1, CATALOG_MAX_RETRIES).as_millis(), 250);
+        assert_eq!(catalog_retry_delay(2, CATALOG_MAX_RETRIES).as_millis(), 500);
+        assert_eq!(catalog_retry_delay(3, CATALOG_MAX_RETRIES).as_millis(), 1_000);
         assert_eq!(http_status_message(504), "HTTP 504 Gateway Timeout");
     }
 
@@ -855,6 +876,7 @@ mod tests {
             cache_key: "retry-test".to_owned(),
             resource_kind: ResourceKind::Catalog,
             url: format!("http://{address}/catalog/movie/top.json"),
+            only_new: false,
             headers: http::HeaderMap::new(),
         };
 
