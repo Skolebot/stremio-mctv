@@ -2,6 +2,10 @@
 
 **New here, or on an older version?** Download `Stremio-TV-Windows.exe` below and run it. Your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
+### New in 1.5.2
+
+- **What your friends wrote:** a movie's page shows your friends' Letterboxd reviews, each on a card. Click one to read it. A review that gives something away says so first and stays hidden until you want to read it.
+
 ### New in 1.5.1
 
 - **Trakt in From Your Friends:** type your Trakt name in Settings > Friends. Everybody you follow there comes along by itself; your profile and theirs have to be public. Nobody signs in for it. (Trakt gives apps the 25 newest movies and shows each person rated.)

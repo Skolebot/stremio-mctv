@@ -8,10 +8,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: |
-          gh run download 52193324811 -n Stremio-TV-setup -D win
+          gh run download 52201888581 -n Stremio-TV-setup -D win
           find win -type f | xargs ls -la
           mkdir out
           [ "$(find win -name '*.exe' | wc -l)" = 1 ] && mv "$(find win -name '*.exe')" out/Stremio-TV-Windows.exe
           file out/*
           (cd out && sha256sum * | tee SHA256SUMS.txt)
-          gh release create v1.5.1 out/* --target 57e98f9cea7c6a48ef956791d51daeb6174316f6 --title "Stremio TV 1.5.1" --notes-file notes.md --latest
+          gh release create v1.5.2 out/* --target 8e53a210156a5c18f3b4283f28560a72c5634b25 --title "Stremio TV 1.5.2" --notes-file notes.md --latest
