@@ -6,7 +6,7 @@ use tvkit::android::{
     jni::{
         JNIEnv,
         objects::{JByteBuffer, JObject, JString},
-        sys::jint,
+        sys::{jint, jlong},
     },
 };
 
@@ -36,6 +36,22 @@ extern "system" fn Java_io_github_skolebot_stremiotv_Tv_frame(env: JNIEnv, _: JO
     // SAFETY: Java filled at least `many` bytes and waits until this returns.
     let bytes = unsafe { std::slice::from_raw_parts(from, many) };
     app::frame(w as u32, h as u32, bytes.to_vec());
+}
+
+/// A single picture, drawn; `w` is 0 if it couldn't be.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_skolebot_stremiotv_Tv_peeked(env: JNIEnv, _: JObject, pixels: JByteBuffer, w: jint, h: jint, id: jlong) {
+    let many = (w * h * 4) as usize;
+    let mut bytes = Vec::new();
+    if many > 0
+        && let (Ok(from), Ok(has)) = (env.get_direct_buffer_address(&pixels), env.get_direct_buffer_capacity(&pixels))
+        && has >= many
+    {
+        // SAFETY: Java filled at least `many` bytes and waits until this returns.
+        bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(from, many) });
+    }
+    let (w, h) = if bytes.is_empty() { (0, 0) } else { (w as u32, h as u32) };
+    app::peeked(id as u64, w, h, bytes);
 }
 
 /// What the app says about itself, in Android's log.

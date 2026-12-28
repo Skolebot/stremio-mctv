@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.speech.RecognizerIntent;
 import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -25,21 +26,27 @@ import android.widget.FrameLayout;
 
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.ColorInfo;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.common.TrackGroup;
 import androidx.media3.common.TrackSelectionOverride;
+import androidx.media3.common.TrackSelectionParameters;
 import androidx.media3.common.Tracks;
 import androidx.media3.common.VideoSize;
 import androidx.media3.common.text.CueGroup;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.DecoderReuseEvaluation;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.exoplayer.video.VideoFrameMetadataListener;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.SubtitleView;
@@ -55,6 +62,8 @@ import java.io.FileInputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
@@ -64,20 +73,47 @@ import java.util.Map;
  * Rust side draws. Here are only the lower two; what to do is told in JSON (src/player.rs).
  */
 @UnstableApi
-public class Tv extends GameActivity implements Player.Listener {
+public class Tv extends GameActivity implements Player.Listener, AnalyticsListener {
     static { System.loadLibrary("stremio_tv"); }
 
     private static final String TAG = "StremioTV";
     private static final int SMALL_W = 480, SMALL_H = 270;
+    private static final int LISTEN = 1;
+    /** So many pictures' times tell how many there are a second; to tell 59.94 from 60 takes more. */
+    private static final int TIMED = 49, TIMED_FAST = 145;
 
     private native void said(String words);
     private native void frame(ByteBuffer pixels, int w, int h);
+    /** From `Peek`'s thread; `w` is 0 if there is no picture. */
+    native void peeked(ByteBuffer pixels, int w, int h, long id);
+
+    /** The one there is: what the Rust side tells goes to it, also if Android has made the app anew. */
+    private static Tv current;
 
     private final Handler here = new Handler(Looper.getMainLooper());
     private FrameLayout stage;
     private SurfaceView film;
     private SubtitleView words;
     private ExoPlayer player;
+    private Trailer trailer;
+    private Pace pace;
+    private Session session;
+    private Peek peek;
+
+    /** What was last loaded, for a player made anew. */
+    private JSONObject last;
+    private boolean live, rate;
+    private final Loud loud = new Loud();
+    private volatile long lateUs;
+    private boolean scrubbing;
+    private long scrubbed = -1;
+    /** The film waits for the television; `resume`: whether it goes on after that. */
+    private boolean held, resume;
+    private Format shape;
+    private float fps;
+    private boolean paced;
+    private String picture = "";
+    private VideoFrameMetadataListener timer;
 
     private boolean frames, copying;
     private Handler copier;
@@ -89,7 +125,10 @@ public class Tv extends GameActivity implements Player.Listener {
     protected void onCreate(Bundle state) {
         // (What the Rust side had is gone after a restart by Android, so nothing old is put back.)
         super.onCreate(null);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        current = this;
+        pace = new Pace(this, here, this::go);
+        session = new Session(this, here, this);
+        peek = new Peek(this);
         HandlerThread thread = new HandlerThread("copies");
         thread.start();
         copier = new Handler(thread.getLooper());
@@ -97,7 +136,10 @@ public class Tv extends GameActivity implements Player.Listener {
         whole = Bitmap.createBitmap(SMALL_W, SMALL_H, Bitmap.Config.ARGB_8888);
         pixels = ByteBuffer.allocateDirect(SMALL_W * SMALL_H * 4).order(ByteOrder.nativeOrder());
         full();
-        wanted(getIntent());
+        // (Opened again from the list of recent apps, it isn't asked for the same title again.)
+        if ((getIntent().getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) wanted(getIntent());
+        boolean mic = getPackageManager().resolveActivity(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0) != null;
+        here.postDelayed(() -> say("mic", "there", mic), 300);
     }
 
     @Override
@@ -141,6 +183,13 @@ public class Tv extends GameActivity implements Player.Listener {
             case KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> "forward";
             case KeyEvent.KEYCODE_MEDIA_REWIND -> "rewind";
             case KeyEvent.KEYCODE_MEDIA_NEXT -> "next";
+            case KeyEvent.KEYCODE_MEDIA_PREVIOUS -> "previous";
+            case KeyEvent.KEYCODE_CHANNEL_UP -> "channelup";
+            case KeyEvent.KEYCODE_CHANNEL_DOWN -> "channeldown";
+            case KeyEvent.KEYCODE_CAPTIONS -> "captions";
+            case KeyEvent.KEYCODE_INFO -> "info";
+            case KeyEvent.KEYCODE_GUIDE -> "guide";
+            case KeyEvent.KEYCODE_SEARCH -> "search";
             default -> null;
         };
         if (name == null) return super.dispatchKeyEvent(event);
@@ -154,8 +203,10 @@ public class Tv extends GameActivity implements Player.Listener {
     @SuppressWarnings("unused")
     public void told(String order) {
         here.post(() -> {
+            Tv tv = current;
+            if (tv == null) return;
             try {
-                follow(new JSONObject(order));
+                tv.follow(new JSONObject(order));
             } catch (JSONException e) {
                 Log.e(TAG, "an order that can't be read", e);
             }
@@ -164,26 +215,94 @@ public class Tv extends GameActivity implements Player.Listener {
 
     private void follow(JSONObject order) throws JSONException {
         String what = order.getString("do");
-        if (what.equals("load")) { load(order); return; }
-        if (what.equals("going")) { copier.post(() -> going(order.optJSONArray("all"))); return; }
-        if (what.equals("install")) { copier.post(() -> install(new File(order.optString("file")))); return; }
-        if (what.equals("leave")) { moveTaskToBack(true); return; }
-        if (what.equals("frames")) {
-            frames = order.getBoolean("on");
-            words.animate().translationY(order.getBoolean("out") ? -0.17f * words.getHeight() : 0).setDuration(260).start();
-            copy();
-            return;
-        }
-        if (player == null) return;
         switch (what) {
-            case "play" -> player.play();
-            case "pause" -> player.pause();
-            case "seek" -> player.seekTo(order.getLong("ms"));
-            case "speed" -> player.setPlaybackSpeed((float) order.getDouble("to"));
+            case "load" -> load(order);
+            case "stop" -> stop();
+            case "trailer" -> trailer(order.getString("video"), order.getString("audio"), order.getBoolean("sound"));
+            case "going" -> copier.post(() -> going(order.optJSONArray("all")));
+            case "install" -> copier.post(() -> install(new File(order.optString("file"))));
+            case "leave" -> moveTaskToBack(true);
+            case "peek" -> peek.add(order.getString("file"), order.getLong("id"));
+            case "listen" -> listen();
+            case "words" -> words(order.getLong("late"), (float) order.getDouble("size"));
+            case "sound" -> sound(order.getBoolean("voices"), order.getBoolean("night"));
+            case "frames" -> {
+                frames = order.getBoolean("on");
+                words.animate().translationY(order.getBoolean("out") ? -0.17f * words.getHeight() : 0).setDuration(260).start();
+                copy();
+            }
+            default -> control(what, order);
+        }
+    }
+
+    /** What is done to whatever plays. */
+    private void control(String what, JSONObject order) throws JSONException {
+        ExoPlayer one = playing();
+        if (one == null) return;
+        switch (what) {
+            case "play", "pause" -> {
+                if (held) resume = what.equals("play");
+                else one.setPlayWhenReady(what.equals("play"));
+                changed();
+            }
+            case "seek" -> {
+                long ms = order.getLong("ms");
+                if (scrubbing) scrubbed = ms;
+                one.seekTo(ms);
+            }
+            case "scrub" -> scrub(one, order.getBoolean("on"));
+            case "speed" -> one.setPlaybackSpeed((float) order.getDouble("to"));
             case "audio" -> choose(C.TRACK_TYPE_AUDIO, order.getString("id"));
             case "text" -> choose(C.TRACK_TYPE_TEXT, order.getString("id"));
-            case "stop" -> stop();
         }
+    }
+
+    private ExoPlayer playing() {
+        return player != null ? player : trailer != null ? trailer.player : null;
+    }
+
+    /** While places come quickly one after the other the nearest whole picture will do; the last one is then gone to exactly. */
+    private void scrub(ExoPlayer one, boolean on) {
+        if (on == scrubbing) return;
+        scrubbing = on;
+        one.setSeekParameters(on ? SeekParameters.CLOSEST_SYNC : SeekParameters.DEFAULT);
+        one.setScrubbingModeEnabled(on);
+        if (!on && scrubbed >= 0) one.seekTo(scrubbed);
+        scrubbed = -1;
+    }
+
+    private void words(long late, float size) {
+        lateUs = late * 1000;
+        if (size > 0) {
+            words.setFractionalTextSize(0.047f * size);
+            // (Some subtitles bring their own size, which would win over ours.)
+            words.setApplyEmbeddedFontSizes(size == 1);
+        }
+    }
+
+    private void sound(boolean voices, boolean night) {
+        boolean was = loud.on();
+        loud.voices = voices;
+        loud.night = night;
+        if (player != null && was != loud.on()) anew();
+    }
+
+    private void listen() {
+        try {
+            startActivityForResult(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM), LISTEN);
+        } catch (Exception e) {
+            Log.i(TAG, "nothing listens: " + e.getClass().getSimpleName());
+            say("spoken", "words", "");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != LISTEN) return;
+        ArrayList<String> heard = data == null ? null : data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+        say("spoken", "words", result == RESULT_OK && heard != null && !heard.isEmpty() ? heard.get(0) : "");
     }
 
     /** Android's list of what is being watched, which home screens show. Only this app's own rows are touched. */
@@ -221,10 +340,11 @@ public class Tv extends GameActivity implements Player.Listener {
     /** Hands a new version of this app to Android, which asks whether it may go in. */
     private void install(File file) {
         PackageInstaller all = getPackageManager().getPackageInstaller();
+        int id = -1;
         try {
             var how = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
             how.setAppPackageName(getPackageName());
-            int id = all.createSession(how);
+            id = all.createSession(how);
             try (PackageInstaller.Session session = all.openSession(id)) {
                 try (OutputStream to = session.openWrite("app", 0, file.length()); FileInputStream from = new FileInputStream(file)) {
                     byte[] part = new byte[1 << 16];
@@ -237,6 +357,9 @@ public class Tv extends GameActivity implements Player.Listener {
             }
         } catch (Exception e) {
             Log.w(TAG, "the new version can't be put in: " + e.getClass().getSimpleName());
+            try {
+                if (id >= 0) all.abandonSession(id);
+            } catch (Exception ignored) { }
             say("kept", "why", "The new version couldn’t be put in.");
         }
     }
@@ -270,10 +393,22 @@ public class Tv extends GameActivity implements Player.Listener {
     private int slow;
 
     private void load(JSONObject order) throws JSONException {
-        stop();
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                .setEnableDecoderFallback(true);
+        end();
+        last = order;
+        slow = 0;
+        lateUs = 0;
+        live = order.optBoolean("live");
+        rate = order.optBoolean("rate");
+        loud.voices = order.optBoolean("voices");
+        loud.night = order.optBoolean("night");
+        // (Otherwise the television stays as it is until the new film's pace is known.)
+        if (!rate) pace.leave(film.getHolder().getSurface());
+        open(live ? C.TIME_UNSET : order.getLong("at"), true, null);
+    }
+
+    /** A player for what was last loaded. */
+    private void open(long at, boolean play, TrackSelectionParameters chosen) throws JSONException {
+        JSONObject order = last;
         Map<String, String> headers = new HashMap<>();
         JSONObject given = order.getJSONObject("headers");
         String agent = "Stremio";
@@ -289,56 +424,228 @@ public class Tv extends GameActivity implements Player.Listener {
         DefaultLoadControl.Builder load = new DefaultLoadControl.Builder()
                 .setBufferDurationsMs(20000, 90000, 1200, 3000)
                 .setTargetBufferBytes(140 << 20).setBackBuffer(10000, true);
-        player = new ExoPlayer.Builder(this, renderers)
+        ExoPlayer.Builder how = new ExoPlayer.Builder(this, new Renderers(this, () -> lateUs, loud))
                 .setMediaSourceFactory(new DefaultMediaSourceFactory(web, new DefaultExtractorsFactory()))
                 .setLoadControl(load.build())
                 .setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA)
-                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-                .build();
-        String audio = order.getString("audio"), text = order.getString("text");
-        var wanted = player.getTrackSelectionParameters().buildUpon()
-                .setPreferredAudioLanguage(audio.isEmpty() ? null : audio)
-                .setPreferredTextLanguage(text.isEmpty() ? null : text);
-        // Without a wanted language only what the film insists on (signs in a foreign language).
-        if (text.isEmpty()) wanted.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
-        player.setTrackSelectionParameters(wanted.build());
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true);
+        if (rate) how.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF);
+        player = how.build();
+        if (chosen != null) {
+            player.setTrackSelectionParameters(chosen);
+        } else {
+            String audio = order.getString("audio"), text = order.getString("text");
+            var wanted = player.getTrackSelectionParameters().buildUpon()
+                    .setPreferredAudioLanguage(audio.isEmpty() ? null : audio)
+                    .setPreferredTextLanguage(text.isEmpty() ? null : text);
+            // Without a wanted language only what the film insists on (signs in a foreign language).
+            if (text.isEmpty()) wanted.setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT);
+            player.setTrackSelectionParameters(wanted.build());
+        }
         player.addListener(this);
+        player.addAnalyticsListener(this);
         player.setVideoSurfaceView(film);
         stage.setVisibility(View.VISIBLE);
-        player.setMediaItem(MediaItem.fromUri(order.getString("url")), order.getLong("at"));
-        player.setPlayWhenReady(true);
+        MediaItem item = MediaItem.fromUri(order.getString("url"));
+        // A channel begins where it is now.
+        if (at == C.TIME_UNSET) player.setMediaItem(item);
+        else player.setMediaItem(item, at);
+        player.setPlayWhenReady(play);
         player.prepare();
+        session.active(true);
+        changed();
         here.removeCallbacks(tell);
         here.post(tell);
     }
 
-    private void stop() {
+    /** The same film at the same place in a new player, which hears the sound another way. */
+    private void anew() {
+        long at = live ? C.TIME_UNSET : player.getCurrentPosition();
+        boolean play = held ? resume : player.getPlayWhenReady();
+        TrackSelectionParameters chosen = player.getTrackSelectionParameters();
+        var speed = player.getPlaybackParameters();
+        release();
+        try {
+            open(at, play, chosen);
+            player.setPlaybackParameters(speed);
+        } catch (JSONException e) {
+            Log.e(TAG, "couldn't go on", e);
+        }
+    }
+
+    private void release() {
         here.removeCallbacks(tell);
-        frames = false;
+        pace.drop();
+        held = false;
+        scrubbing = false;
+        scrubbed = -1;
+        shape = null;
+        timer = null;
+        fps = 0;
+        paced = false;
+        picture = "";
         if (player != null) {
             player.removeListener(this);
+            player.removeAnalyticsListener(this);
             player.release();
             player = null;
         }
         words.setCues(null);
+    }
+
+    /** Whatever plays is over. */
+    private void end() {
+        release();
+        if (trailer != null) {
+            trailer.release();
+            trailer = null;
+        }
+        session.active(false);
+        frames = false;
         words.setTranslationY(0);
+        keepOn();
+    }
+
+    private void stop() {
+        end();
+        pace.leave(film.getHolder().getSurface());
         stage.setVisibility(View.INVISIBLE);
     }
 
+    private void trailer(String video, String audio, boolean sound) {
+        boolean glass = frames;
+        end();
+        frames = glass;
+        pace.leave(film.getHolder().getSurface());
+        stage.setVisibility(View.VISIBLE);
+        try {
+            trailer = new Trailer(this, this, film, video, audio, sound);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "a trailer can't be played: " + e.getClass().getSimpleName());
+            stage.setVisibility(View.INVISIBLE);
+            say("trailer", "on", false);
+            return;
+        }
+        changed();
+        if (sound) here.post(tell);
+    }
+
+    void trailerShows(Trailer one) {
+        if (one != trailer) return;
+        say("trailer", "on", true);
+        copy();
+    }
+
+    /** It ended, or didn't play. */
+    void trailerOver(Trailer one) {
+        if (one != trailer) return;
+        // (Not from within its own call.)
+        here.post(() -> {
+            if (one != trailer) return;
+            stop();
+            say("trailer", "on", false);
+        });
+    }
+
     private void choose(int type, String id) {
+        if (player == null) return;
         var to = player.getTrackSelectionParameters().buildUpon()
                 .clearOverridesOfType(type).setTrackTypeDisabled(type, id.isEmpty());
         if (!id.isEmpty()) {
             String[] place = id.split(":");
-            TrackGroup group = player.getCurrentTracks().getGroups().get(Integer.parseInt(place[0])).getMediaTrackGroup();
-            to.addOverride(new TrackSelectionOverride(group, Integer.parseInt(place[1])));
+            var groups = player.getCurrentTracks().getGroups();
+            int g = Integer.parseInt(place[0]), i = Integer.parseInt(place[1]);
+            // (The order may be about the film before.)
+            if (g >= groups.size() || i >= groups.get(g).length) return;
+            TrackGroup group = groups.get(g).getMediaTrackGroup();
+            to.addOverride(new TrackSelectionOverride(group, i));
         }
         player.setTrackSelectionParameters(to.build());
     }
 
+    // ---------------------------------------------------------------- the picture and its pace
+
+    @Override
+    public void onVideoInputFormatChanged(AnalyticsListener.EventTime when, Format format, DecoderReuseEvaluation reuse) {
+        if (player == null) return;
+        shape = format;
+        if (format.frameRate > 0) fps = Rate.tidy(format.frameRate);
+        picture();
+        if (fps > 0) {
+            if (!paced) pace(fps);
+        } else if (timer == null) {
+            time();
+        }
+    }
+
+    /** The file doesn't say how many pictures it has a second (Matroska often): their times do. */
+    private void time() {
+        timer = new VideoFrameMetadataListener() {
+            private final long[] times = new long[TIMED_FAST];
+            private int many;
+
+            @Override
+            public void onVideoFrameAboutToBeRendered(long us, long releaseNs, Format format, android.media.MediaFormat more) {
+                if (many >= TIMED_FAST) return;
+                times[many++] = us;
+                if (many != TIMED && many != TIMED_FAST) return;
+                float found = Rate.measured(Arrays.copyOf(times, many));
+                if (many == TIMED && found > 55) return;
+                many = TIMED_FAST;
+                VideoFrameMetadataListener self = this;
+                here.post(() -> timed(self, found));
+            }
+        };
+        player.setVideoFrameMetadataListener(timer);
+    }
+
+    private void timed(VideoFrameMetadataListener from, float found) {
+        if (player == null || from != timer) return;
+        player.clearVideoFrameMetadataListener(from);
+        if (found > 0) {
+            fps = found;
+            picture();
+            if (!paced) pace(found);
+        } else if (rate) {
+            pace.leave(film.getHolder().getSurface());
+        }
+    }
+
+    private void picture() {
+        if (shape == null || shape.width <= 0 || shape.height <= 0) return;
+        ColorInfo colour = shape.colorInfo;
+        String hdr = "";
+        if (MimeTypes.VIDEO_DOLBY_VISION.equals(shape.sampleMimeType)) hdr = "Dolby Vision";
+        else if (colour != null && colour.colorTransfer == C.COLOR_TRANSFER_HLG) hdr = "HLG";
+        else if (colour != null && colour.colorTransfer == C.COLOR_TRANSFER_ST2084 && colour.colorSpace == C.COLOR_SPACE_BT2020) hdr = "HDR10";
+        String now = shape.width + " " + shape.height + " " + hdr + " " + fps;
+        if (now.equals(picture)) return;
+        picture = now;
+        say("picture", "w", shape.width, "h", shape.height, "hdr", hdr, "rate", fps);
+    }
+
+    private void pace(float fps) {
+        paced = true;
+        if (!rate || !pace.want(fps, film.getHolder().getSurface())) return;
+        if (!held) {
+            resume = player.getPlayWhenReady();
+            held = true;
+            player.setPlayWhenReady(false);
+        }
+        changed();
+    }
+
+    /** The television is ready. */
+    private void go() {
+        if (!held) return;
+        held = false;
+        if (player != null) player.setPlayWhenReady(resume);
+        changed();
+    }
+
     // ---------------------------------------------------------------- what is said
 
-    private void say(String what, Object... more) {
+    void say(String what, Object... more) {
         try {
             JSONObject words = new JSONObject().put("t", what);
             for (int i = 0; i < more.length; i += 2) words.put((String) more[i], more[i + 1]);
@@ -351,33 +658,74 @@ public class Tv extends GameActivity implements Player.Listener {
     private final Runnable tell = new Runnable() {
         @Override
         public void run() {
-            if (player == null) return;
-            long len = player.getDuration();
-            if (len != C.TIME_UNSET)
-                say("pos", "ms", Math.max(0, player.getCurrentPosition()), "len", len, "ready", player.getBufferedPosition());
+            ExoPlayer one = player != null ? player : trailer != null && trailer.sound ? trailer.player : null;
+            if (one == null) return;
+            long len = one.getDuration();
+            boolean channel = player != null && live;
+            // (A channel has no end, whatever the piece of it at hand is long.)
+            if (channel || len != C.TIME_UNSET)
+                say("pos", "ms", Math.max(0, one.getCurrentPosition()), "len", channel ? 0 : len, "ready", Math.max(0, one.getBufferedPosition()));
             here.postDelayed(this, 500);
         }
     };
 
-    private void state() {
+    void tellNow() {
+        here.removeCallbacks(tell);
+        here.post(tell);
+        session();
+    }
+
+    /** Something about playing or not: it is said, and the screen and Android are told. */
+    void changed() {
+        keepOn();
+        session();
+        ExoPlayer one = player != null ? player : trailer != null && trailer.sound ? trailer.player : null;
+        if (one == null) return;
+        int state = one.getPlaybackState();
+        // While the television changes, the film is as good as fetching.
+        say("state", "playing", held ? resume : one.getPlayWhenReady(),
+                "waiting", held || state == Player.STATE_BUFFERING || state == Player.STATE_IDLE);
+    }
+
+    private void session() {
         if (player == null) return;
-        int state = player.getPlaybackState();
-        say("state", "playing", player.getPlayWhenReady(), "waiting", state == Player.STATE_BUFFERING || state == Player.STATE_IDLE);
+        session.show(held ? resume : player.getPlayWhenReady(), held || player.getPlaybackState() != Player.STATE_READY,
+                Math.max(0, player.getCurrentPosition()), player.getPlaybackParameters().speed);
+    }
+
+    /** The screen is kept awake only while something is seen playing. */
+    private void keepOn() {
+        ExoPlayer one = player != null ? player : trailer != null && trailer.sound ? trailer.player : null;
+        boolean on = false;
+        if (one != null) {
+            int state = one.getPlaybackState();
+            on = held ? resume : one.getPlayWhenReady() && (state == Player.STATE_BUFFERING || state == Player.STATE_READY);
+        }
+        if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override
     public void onPlaybackStateChanged(int state) {
-        if (state == Player.STATE_ENDED) say("ended"); else state();
+        if (state == Player.STATE_ENDED) {
+            keepOn();
+            say("ended");
+        } else {
+            changed();
+        }
     }
 
     @Override
-    public void onPlayWhenReadyChanged(boolean play, int why) { state(); }
+    public void onPlayWhenReadyChanged(boolean play, int why) { changed(); }
 
     @Override
-    public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int why) {
-        here.removeCallbacks(tell);
-        here.post(tell);
-    }
+    public void onPlaybackParametersChanged(androidx.media3.common.PlaybackParameters parameters) { session(); }
+
+    @Override
+    public void onPositionDiscontinuity(Player.PositionInfo from, Player.PositionInfo to, int why) { tellNow(); }
+
+    @Override
+    public void onRenderedFirstFrame() { copy(); }
 
     @Override
     public void onPlayerError(PlaybackException error) {
@@ -385,6 +733,12 @@ public class Tv extends GameActivity implements Player.Listener {
         // Android was slow to take or give the screen: nothing is wrong with the source, and it stays where it was.
         if (error.errorCode == PlaybackException.ERROR_CODE_TIMEOUT && slow++ < 3) {
             Log.i(TAG, "the screen was slow; the same source goes on");
+            player.prepare();
+            return;
+        }
+        // A channel ran on past what was at hand.
+        if (live && error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            player.seekToDefaultPosition();
             player.prepare();
             return;
         }
@@ -396,12 +750,15 @@ public class Tv extends GameActivity implements Player.Listener {
     public void onCues(CueGroup group) { words.setCues(group.cues); }
 
     @Override
-    public void onVideoSizeChanged(VideoSize size) {
+    public void onVideoSizeChanged(VideoSize size) { fit(size, false); }
+
+    /** The surface takes the picture's shape: all of it within the screen, or, for a trailer, the screen full. */
+    void fit(VideoSize size, boolean full) {
         if (size.width == 0 || size.height == 0) return;
         View whole = getWindow().getDecorView();
         float wide = size.width * size.pixelWidthHeightRatio / size.height;
         int w = whole.getWidth(), h = whole.getHeight();
-        if (wide > (float) w / h) h = Math.round(w / wide); else w = Math.round(h * wide);
+        if (wide > (float) w / h != full) h = Math.round(w / wide); else w = Math.round(h * wide);
         film.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
     }
 
@@ -434,11 +791,12 @@ public class Tv extends GameActivity implements Player.Listener {
     // ---------------------------------------------------------------- small copies for the glass
 
     private void copy() {
-        if (!frames || copying || player == null || !film.getHolder().getSurface().isValid()) return;
+        if (!frames || copying || playing() == null || !film.getHolder().getSurface().isValid()) return;
         copying = true;
         View all = getWindow().getDecorView();
-        int w = Math.max(2, Math.min(SMALL_W, SMALL_W * film.getWidth() / Math.max(1, all.getWidth())));
-        int h = Math.max(2, Math.min(SMALL_H, SMALL_H * film.getHeight() / Math.max(1, all.getHeight())));
+        // (A trailer is larger than the screen; what is beyond its edges is left off.)
+        int w = Math.max(2, Math.min(2 * SMALL_W, SMALL_W * film.getWidth() / Math.max(1, all.getWidth())));
+        int h = Math.max(2, Math.min(2 * SMALL_H, SMALL_H * film.getHeight() / Math.max(1, all.getHeight())));
         if (small.getWidth() != w || small.getHeight() != h) small = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         try {
             PixelCopy.request(film, small, result -> {
@@ -458,14 +816,32 @@ public class Tv extends GameActivity implements Player.Listener {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (player != null) session.active(true);
+    }
+
+    @Override
     protected void onStop() {
         super.onStop();
+        // Nothing plays unseen, and nothing outside can start it.
+        session.active(false);
+        if (trailer != null && trailer.sound) trailer.player.pause();
+        else if (trailer != null) {
+            stop();
+            say("trailer", "on", false);
+        }
         say("away");
     }
 
     @Override
     protected void onDestroy() {
         stop();
+        if (current == this) current = null;
+        here.removeCallbacksAndMessages(null);
+        session.release();
+        peek.close();
+        copier.getLooper().quitSafely();
         super.onDestroy();
     }
 }

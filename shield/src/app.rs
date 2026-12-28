@@ -300,6 +300,8 @@ pub fn frame(w: u32, h: u32, bytes: Vec<u8>) {
     });
 }
 
+pub fn peeked(_id: u64, _w: u32, _h: u32, _bytes: Vec<u8>) {}
+
 fn addons() -> Vec<String> {
     core::read(|tv| tv.ctx.profile.addons.iter().map(|addon| addon.transport_url.to_string()).collect()).unwrap_or_default()
 }
