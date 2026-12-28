@@ -720,7 +720,7 @@ fn about_and_facts(player: &Player) -> (String, String) {
         None => meta.preview.release_info.clone(),
     };
     let kinds = meta.preview.links.iter().filter(|link| link.category.eq_ignore_ascii_case("genres")).map(|link| link.name.clone()).take(2);
-    let facts = year.into_iter().chain(meta.preview.runtime.clone()).chain(kinds).filter(|fact| !fact.is_empty()).collect::<Vec<_>>();
+    let facts = year.into_iter().chain(meta.preview.runtime.as_deref().map(crate::how_long::short)).chain(kinds).filter(|fact| !fact.is_empty()).collect::<Vec<_>>();
     (about, facts.join("  ·  "))
 }
 
@@ -835,7 +835,7 @@ fn player_episode_selector_projection(
                 .unwrap_or_default();
             let released = video
                 .released
-                .map(|date| date.format("%b %d, %Y").to_string())
+                .map(|date| date.format("%b %-d, %Y").to_string())
                 .unwrap_or_default();
             let thumbnail_url = video
                 .thumbnail
@@ -3911,7 +3911,7 @@ fn film_length(model: &AppModel) -> f64 {
             .as_ref()
             .and_then(|resource| resource.content.as_ref().and_then(Loadable::ready))
             .and_then(|meta_item| meta_item.preview.runtime.as_deref())
-            .map_or(0.0, position::of_runtime)
+            .map_or(0.0, crate::how_long::of_runtime)
     })
 }
 

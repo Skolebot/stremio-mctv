@@ -384,11 +384,7 @@ fn progress_words(media_type: &str, video_id: Option<&str>, offset_ms: u64, dura
     }
     let left = duration_ms.saturating_sub(offset_ms).div_ceil(60_000);
     if duration_ms > 0 && left > 0 {
-        words.push(match (left / 60, left % 60) {
-            (0, minutes) => format!("{minutes} min left"),
-            (hours, 0) => format!("{hours} h left"),
-            (hours, minutes) => format!("{hours} h {minutes} min left"),
-        });
+        words.push(format!("{} left", crate::how_long::in_words(left)));
     }
     words.join(" · ")
 }
@@ -431,7 +427,7 @@ fn featured_items(
                         .find(|link| link.category == "Genres")
                         .map(|link| link.name.clone()),
                     item.release_info.clone().filter(|info| !info.is_empty()),
-                    item.runtime.clone().filter(|runtime| !runtime.is_empty()),
+                    item.runtime.as_deref().filter(|runtime| !runtime.is_empty()).map(crate::how_long::short),
                 ]
                 .into_iter()
                 .flatten()
@@ -734,9 +730,9 @@ mod tests {
         );
         assert_eq!(
             progress_words("movie", Some("tt0133093"), minutes(4), minutes(136)),
-            "2 h 12 min left"
+            "2 hr 12 min left"
         );
-        assert_eq!(progress_words("movie", None, minutes(0), minutes(120)), "2 h left");
+        assert_eq!(progress_words("movie", None, minutes(0), minutes(120)), "2 hr left");
         assert_eq!(progress_words("series", Some("kitsu:12:3"), 0, 0), "E3");
         assert_eq!(progress_words("movie", None, 5, 0), "");
     }

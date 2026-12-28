@@ -935,7 +935,7 @@ impl<'a> Facts<'a> {
         ui.set_detail_title(self.title.as_ref().into());
         ui.set_detail_description(self.description.into());
         ui.set_detail_year(self.year.as_ref().into());
-        ui.set_detail_runtime(self.runtime.into());
+        ui.set_detail_runtime(crate::how_long::short(self.runtime).into());
         ui.set_detail_rating(self.rating.into());
         ui.set_detail_poster_url(self.poster.into());
         // (Only for the player's screen while it loads: whichever size is there.)
@@ -1381,7 +1381,7 @@ pub fn sync(
                 let title = &video.title;
                 let released_str = video
                     .released
-                    .map(|dt| dt.format("%b %d, %Y").to_string())
+                    .map(|dt| dt.format("%b %-d, %Y").to_string())
                     .unwrap_or_default();
 
                 if !search_query.is_empty() {

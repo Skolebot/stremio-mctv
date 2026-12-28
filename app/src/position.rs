@@ -34,24 +34,6 @@ pub fn resume(offset: u64, duration: u64) -> Option<f64> {
     (at >= 1.0 && (whole <= 0.0 || at < whole * 0.97)).then_some(at)
 }
 
-/// Minutes and hours as the add-ons write them ("49 min", "1h 32min"), in seconds.
-pub fn of_runtime(text: &str) -> f64 {
-    let mut seconds = 0.0;
-    let mut number = String::new();
-    for letter in text.chars() {
-        if letter.is_ascii_digit() {
-            number.push(letter);
-        } else if letter == 'h' || letter == 'm' {
-            let count = number.parse::<f64>().unwrap_or_default();
-            number.clear();
-            seconds += count * if letter == 'h' { 3_600.0 } else { 60.0 };
-        } else if !letter.is_whitespace() {
-            number.clear();
-        }
-    }
-    seconds
-}
-
 /// An add-on that can't give the film plays a short one that says why. That
 /// isn't how far you are, and its end isn't the film's.
 pub fn is_a_message(length: f64, film: f64) -> bool {
@@ -84,14 +66,6 @@ mod tests {
         assert_eq!(resume(1, 2_700_000), None);
         assert_eq!(resume(0, 0), None);
         assert_eq!(resume(600_000, 0), Some(600.0));
-    }
-
-    #[test]
-    fn lengths_are_read_as_add_ons_write_them() {
-        assert_eq!(of_runtime("49 min"), 2_940.0);
-        assert_eq!(of_runtime("1h 32min"), 5_520.0);
-        assert_eq!(of_runtime("2h"), 7_200.0);
-        assert_eq!(of_runtime(""), 0.0);
     }
 
     #[test]
