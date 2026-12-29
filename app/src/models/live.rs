@@ -100,8 +100,88 @@ fn load(weak: &slint::Weak<MainWindow>, quietly: bool) {
                 }
             }
         }
-        let _ = weak.upgrade_in_event_loop(|ui| show(&ui));
+        let _ = weak.upgrade_in_event_loop(|ui| {
+            show(&ui);
+            found(&ui);
+        });
     });
+}
+
+thread_local! {
+    /// What is searched for.
+    static SOUGHT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Channels, and what is on them today, by their names.
+pub fn look_for(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, query: &str) {
+    SOUGHT.set(super::search::plain(query));
+    if !query.is_empty() {
+        opened(ui, runtime);
+    }
+    found(ui);
+}
+
+fn found(ui: &MainWindow) {
+    let query = SOUGHT.with_borrow(Clone::clone);
+    let live = ui.global::<crate::Live>();
+    let now = Utc::now();
+    let mut all: Vec<((bool, u8, DateTime<Utc>), LiveCard)> = Vec::new();
+    if query.chars().count() > 1 {
+        let state = state();
+        for channel in &state.channels {
+            let named = super::search::answers(&channel.name, &query);
+            let on = channel.shows.iter().find(|show| show.from <= now && show.to > now);
+            let mut seen = HashSet::new();
+            let hits = channel
+                .shows
+                .iter()
+                .filter(|show| show.to > now && show.from < now + Duration::hours(30))
+                .filter_map(|show| super::search::answers(&show.title, &query).map(|rank| (rank, Some(show))))
+                // (A programme that comes again and again is told of once.)
+                .filter(|(_, show)| show.is_some_and(|show| seen.insert(show.title.clone())))
+                .take(3);
+            let hits: Vec<_> = named.map(|rank| (rank, on)).into_iter().chain(hits.filter(|(_, show)| named.is_none() || show.is_some_and(|show| show.from > now))).collect();
+            for (rank, show) in hits {
+                all.push(((show.is_some_and(|show| show.from > now), rank, show.map_or(now, |show| show.from.max(now))), found_card(channel, show, now)));
+            }
+        }
+    }
+    all.sort_by_key(|(order, _)| *order);
+    let cards = all.into_iter().take(MOST_CARDS).map(|(_, card)| card).collect();
+    if let Some(new) = keep(&live.get_found(), cards) {
+        live.set_found(new);
+    }
+}
+
+fn found_card(channel: &Channel, show: Option<&Show>, now: DateTime<Utc>) -> LiveCard {
+    let logo = if channel.own_logo { channel.logo.as_str() } else { "" };
+    let mut card = LiveCard {
+        channel_id: channel.id.as_str().into(),
+        media_type: channel.kind.as_str().into(),
+        channel: channel.name.as_str().into(),
+        title: channel.name.as_str().into(),
+        note: "Live".into(),
+        live: true,
+        logo: image_cache::wanted(image_cache::Size::Icon, logo),
+        logo_url: logo.into(),
+        ..Default::default()
+    };
+    if let Some(show) = show {
+        let picture = super::channel::picture_of(show);
+        card.live = show.from <= now;
+        card.title = show.title.as_str().into();
+        card.begins = show.from.to_rfc3339().into();
+        card.note = if card.live { remaining((show.to - now).num_minutes()) } else { when(show.from, now) }.into();
+        card.part = if card.live { (now - show.from).num_seconds() as f32 / (show.to - show.from).num_seconds().max(1) as f32 } else { 0. };
+        card.reminded = !card.live && crate::live_kept::is_reminded(&channel.id, show.from);
+        card.picture = image_cache::wanted(image_cache::Size::Wide, &picture);
+        card.picture_url = picture.into();
+        (card.a, card.b) = sides(show);
+        if !card.a.name.is_empty() {
+            card.title = format!("{} – {}", card.a.name, card.b.name).into();
+        }
+    }
+    card
 }
 
 /// The page is opened, or the add-ons are others now.
@@ -322,8 +402,14 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
     found.retain(|(_, show, pair)| told.insert((pair.clone(), show.from)));
     let mine = |pair: &(String, String)| crate::live_kept::follows(&pair.0) || crate::live_kept::follows(&pair.1);
     crate::live_kept::expect(found.iter().filter(|(_, _, pair)| mine(pair)).map(|(channel, show, _)| crate::live_kept::Reminder { channel: channel.id.clone(), kind: channel.kind.clone(), name: channel.name.clone(), title: show.title.clone(), from: show.from }).collect());
+    if crate::config::load_config().live_scores {
+        let basketball = |channel: &Channel, show: &Show| show.genres.iter().chain(&channel.genres).chain([&show.title, &channel.name]).any(|word| ["basket", "nba"].iter().any(|sport| word.to_lowercase().contains(sport)));
+        ask_scores(ui, found.iter().filter(|(_, show, _)| show.from <= now).map(|(channel, show, pair)| crate::scores::Wanted { a: pair.0.clone(), b: pair.1.clone(), from: show.from, to: show.to, basketball: basketball(channel, show) }).collect());
+    }
+    let score = |show: &Show, pair: &(String, String)| (show.from <= now).then(|| crate::scores::of(&pair.0, &pair.1, show.from)).flatten().filter(|_| crate::config::load_config().live_scores);
     let one = |(channel, show, pair): &(&Channel, &Show, (String, String))| {
         let on = show.from <= now;
+        let score = score(show, pair);
         let (a, b) = against(&pair.0, &pair.1);
         LiveMatch {
             a,
@@ -333,7 +419,8 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
             channel: channel.name.as_str().into(),
             title: show.title.as_str().into(),
             begins: show.from.to_rfc3339().into(),
-            time: if on { "LIVE".into() } else { when(show.from, now).into() },
+            score: score.as_ref().map(|score| format!("{} – {}", score.a, score.b)).unwrap_or_default().into(),
+            time: if let Some(score) = &score { score.part.as_str().into() } else if on { "LIVE".into() } else { when(show.from, now).into() },
             note: if on { remaining((show.to - now).num_minutes()) } else { show.genres.first().cloned().unwrap_or_default() }.into(),
             live: on,
             reminded: crate::live_kept::is_reminded(&channel.id, show.from),
@@ -341,6 +428,19 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
     };
     let main = found.iter().position(|(_, show, pair)| show.from <= now && mine(pair)).or_else(|| found.iter().position(|(_, show, _)| show.from <= now)).or(if found.is_empty() { None } else { Some(0) });
     let first = main.map(|at| found.remove(at));
+    live.set_scored(first.iter().chain(&found).any(|(_, show, pair)| score(show, pair).is_some()));
+    if let Some((_, show, pair)) = &first
+        && let Some(new) = score(show, pair)
+    {
+        // (Baskets are too many to celebrate.)
+        let old = STOOD.replace(Some((pair.clone(), new.a, new.b)));
+        if let Some((_, a, b)) = old.filter(|(old, ..)| old == pair && !new.basketball)
+            && (new.a > a || new.b > b)
+        {
+            live.set_goal_of(i32::from(new.a <= a));
+            live.set_goal(live.get_goal() + 1);
+        }
+    }
     live.set_main(first.as_ref().map(&one).unwrap_or_default());
     let (own, others): (Vec<_>, Vec<_>) = found.iter().partition(|(_, _, pair)| mine(pair));
     if let Some(new) = keep(&live.get_own(), own.into_iter().take(20).map(&one).collect()) {
@@ -367,6 +467,26 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
         live.set_teams(new);
     }
 }
+
+thread_local! {
+    /// How the match at the top stood last.
+    static STOOD: RefCell<Option<((String, String), u16, u16)>> = const { RefCell::new(None) };
+}
+
+/// (Only for somebody who looks at the matches.)
+fn ask_scores(ui: &MainWindow, wanted: Vec<crate::scores::Wanted>) {
+    if wanted.is_empty() || ui.get_active_tab() != PAGE || ui.get_show_player() || ui.global::<crate::Live>().get_part() != 2 || ui.global::<crate::Shown>().get_away() {
+        return;
+    }
+    let weak = ui.as_weak();
+    tokio::spawn(async move {
+        if crate::scores::ask(wanted).await {
+            let _ = weak.upgrade_in_event_loop(|ui| refresh(&ui));
+        }
+    });
+}
+
+thread_local! { static TICKS: slint::Timer = slint::Timer::default(); }
 
 /// Something more is known: the page shows it, if it's open.
 pub fn refresh(ui: &MainWindow) {
@@ -691,6 +811,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
             let id = id.to_string();
             OPENED.set(id.clone());
             if let Some(ui) = weak.upgrade() {
+                super::several::peek_over(&ui);
                 open_details_route(&ui, &runtime, &navigation, &id);
                 // One click is enough: the best source starts as soon as there is one.
                 ui.set_detail_asked(true);
@@ -699,7 +820,30 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
             load_meta_details_for_video(&runtime, id.clone(), Some(kind.to_string()), Some(id));
         }
     });
+    // What is on goes on while the page is looked at.
+    TICKS.with(|ticks| {
+        let weak = weak.clone();
+        ticks.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(20), move || {
+            if let Some(ui) = weak.upgrade().filter(|ui| !ui.get_show_player() && !ui.get_show_details() && !ui.global::<crate::Shown>().get_away()) {
+                refresh(&ui);
+            }
+        });
+    });
     let live = ui.global::<crate::Live>();
+    live.on_scores_site(|| drop(open::that("https://sportscore.com/")));
+    live.on_peek({
+        let weak = weak.clone();
+        move |id, kind| {
+            let base = { let state = state(); state.sources.get(state.at).map(|source| source.base.clone()) };
+            if let (Some(ui), Some(base)) = (weak.upgrade(), base) {
+                super::several::peek(&ui, base, &id, &kind);
+            }
+        }
+    });
+    live.on_peek_over({
+        let weak = weak.clone();
+        move || drop(weak.upgrade().map(|ui| super::several::peek_over(&ui)))
+    });
     live.on_want(|picture| {
         image_cache::wanted(image_cache::Size::Broad, &picture);
     });
@@ -845,6 +989,7 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
             if let Some(ui) = weak.upgrade() {
                 super::channel::show(&ui);
                 show(&ui);
+                found(&ui);
             }
         }
     });

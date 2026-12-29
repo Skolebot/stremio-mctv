@@ -4,6 +4,7 @@ import { Motion, Page, Lift, Extras } from "../components/motion.slint";
 import { Tv, TvHeading, TvRow } from "../components/cinema.slint";
 import { EmptyState } from "../components/feedback.slint";
 import { BoardSection } from "board.slint";
+import { Live, GlowRow } from "live.slint";
 
 export component SearchPage inherits Page {
     width: 1280px;
@@ -25,6 +26,10 @@ export component SearchPage inherits Page {
     background: transparent;
 
     callback genre-selected(string);
+    callback watch(string, string);
+    // What is on TV comes first.
+    private property <bool> on-air: root.query != "" && Live.found.length > 0;
+    private property <length> on-air-tall: root.on-air ? 230 * u : 0px;
     private property <length> u: root.unit / 14;
 
     // What the Apple TV app shows before you type: things to browse.
@@ -69,7 +74,7 @@ export component SearchPage inherits Page {
 
     // Nothing has come yet: what's coming looks like this.
     if (root.query != "" && root.loading && root.sections.length == 0) : VerticalLayout {
-        padding-top: 12 * u + root.list-top;
+        padding-top: 12 * u + root.list-top + root.on-air-tall;
         alignment: start;
         for title in [@tr("Movies"), @tr("TV Shows")] : TvRow {
             width: root.width;
@@ -81,7 +86,7 @@ export component SearchPage inherits Page {
         }
     }
 
-    if (root.query != "" && !root.loading && root.sections.length == 0) : EmptyState {
+    if (root.query != "" && !root.loading && root.sections.length == 0 && !root.on-air) : EmptyState {
         x: root.unit;
         width: max(0px, root.width - 2 * root.unit);
         height: root.height * 0.7;
@@ -112,21 +117,24 @@ export component SearchPage inherits Page {
         Text { x: 104 * u; y: 47 * u; width: parent.width - self.x; text: Extras.person-note; color: Tv.second; font-family: Tv.text-font; font-size: 13.5 * u; overflow: elide; }
     }
 
+    if (root.on-air && root.sections.length == 0) : GlowRow { y: root.list-top + 12 * u; width: root.width; unit: root.unit; title: @tr("Live TV"); items: Live.found; watch(id, kind) => { root.watch(id, kind); } }
     if (root.query != "" && root.sections.length > 0) : ListView {
         y: root.list-top;
         height: root.height - root.list-top;
         horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
         changed viewport-y => { Motion.moved(); }
 
-        for section in root.sections : Rectangle {
+        for section[at] in root.sections : Rectangle {
             width: root.width;
-            height: line.tall + 12 * u;
+            private property <length> over: at == 0 ? root.on-air-tall : 0px;
+            height: line.tall + 12 * u + self.over;
+            if (at == 0 && root.on-air) : GlowRow { y: 12 * u; width: root.width; unit: root.unit; title: @tr("Live TV"); items: Live.found; watch(id, kind) => { root.watch(id, kind); } }
             private property <int> catalog: section.catalog-index;
             init => { if (self.catalog >= 0) { root.catalog-visible(self.catalog); } }
             changed catalog => { if (self.catalog >= 0) { root.catalog-visible(self.catalog); } }
 
             line := TvRow {
-                y: 12 * u;
+                y: 12 * u + parent.over;
                 width: parent.width;
                 unit: root.unit;
                 title: section.title;

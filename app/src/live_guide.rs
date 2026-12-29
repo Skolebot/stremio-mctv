@@ -116,7 +116,7 @@ pub fn is_sport<'a>(words: impl IntoIterator<Item = &'a String>) -> bool {
 pub fn teams(title: &str) -> Option<(String, String)> {
     let title = title.split(['(', '[']).next().unwrap_or_default();
     // (What it is comes before, when and where after.)
-    let (first, second) = title.rsplit([':', '|', '•']).find_map(|part| [" – ", " — ", " - ", " vs. ", " vs ", " v ", " mod "].iter().find_map(|between| part.split_once(between)))?;
+    let (first, second) = title.rsplit([':', '|', '•']).find_map(|part| [" – ", " — ", " - ", " vs. ", " vs ", " v ", " mod ", " @ ", " at "].iter().find_map(|between| part.split_once(between)))?;
     let (first, second) = (first.trim(), second.split(',').next().unwrap_or_default().trim());
     let fits = |name: &str| (2..=28).contains(&name.chars().count()) && name.split_whitespace().count() <= 4 && name.chars().any(char::is_alphabetic) && !is_sport([&name.to_owned()]);
     (fits(first) && fits(second) && first != second).then(|| (first.to_owned(), second.to_owned()))
@@ -124,7 +124,10 @@ pub fn teams(title: &str) -> Option<(String, String)> {
 
 /// A team's colour: its own, for the ones that everybody knows, else one that it always has here.
 pub fn team_colour(name: &str) -> [u8; 3] {
-    const KNOWN: [(&str, [u8; 3]); 46] = [
+    const KNOWN: [(&str, [u8; 3]); 74] = [
+        ("lakers", [98, 50, 150]), ("celtics", [0, 122, 51]), ("warriors", [29, 80, 165]), ("bulls", [206, 17, 48]), ("miami heat", [152, 0, 46]), ("knicks", [245, 132, 38]), ("76ers", [0, 107, 182]), ("raptors", [190, 17, 55]), ("bucks", [0, 90, 45]), ("cavaliers", [134, 0, 56]),
+        ("mavericks", [0, 83, 188]), ("nuggets", [30, 60, 120]), ("suns", [229, 95, 32]), ("clippers", [200, 16, 46]), ("hawks", [225, 58, 52]), ("hornets", [0, 120, 140]), ("orlando magic", [0, 119, 192]), ("pistons", [200, 16, 46]), ("pacers", [240, 175, 30]), ("timberwolves", [40, 90, 140]),
+        ("thunder", [0, 125, 195]), ("san antonio", [100, 104, 112]), ("trail blazers", [224, 58, 62]), ("sacramento", [91, 43, 130]), ("grizzlies", [80, 105, 160]), ("pelicans", [20, 60, 110]), ("rockets", [206, 17, 55]), ("brooklyn", [60, 60, 66]),
         ("brøndby", [250, 200, 0]), ("københavn", [32, 74, 160]), ("copenhagen", [32, 74, 160]), ("midtjylland", [40, 40, 46]), ("aarhus", [40, 110, 200]), ("agf", [40, 110, 200]),
         ("nordsjælland", [200, 30, 44]), ("silkeborg", [214, 36, 48]), ("viborg", [22, 128, 74]), ("aab", [206, 26, 50]), ("aalborg", [206, 26, 50]), ("randers", [60, 140, 220]), ("odense", [36, 84, 176]), ("ob", [36, 84, 176]), ("vejle", [200, 24, 40]), ("lyngby", [30, 70, 160]), ("sønderjyske", [90, 170, 226]),
         ("arsenal", [222, 20, 36]), ("liverpool", [200, 16, 46]), ("chelsea", [3, 70, 160]), ("manchester city", [108, 173, 223]), ("manchester united", [218, 32, 32]), ("tottenham", [30, 40, 90]), ("newcastle", [44, 44, 48]), ("everton", [0, 60, 150]), ("aston villa", [120, 20, 60]),
@@ -883,6 +886,8 @@ mod tests {
         assert_eq!(found("Fodbold: Brøndby IF – FC København (K)").as_deref(), Some("Brøndby IF|FC København"));
         assert_eq!(found("Superliga - runde 18: AGF - OB, direkte").as_deref(), Some("AGF|OB"));
         assert_eq!(found("Arsenal v Chelsea").as_deref(), Some("Arsenal|Chelsea"));
+        assert_eq!(found("NBA: Lakers @ Celtics").as_deref(), Some("Lakers|Celtics"));
+        assert_eq!(found("NBA Basketball: Boston Celtics at Miami Heat").as_deref(), Some("Boston Celtics|Miami Heat"));
         assert_eq!(found("Håndbold: Danmark mod Norge, 2. halvleg").as_deref(), Some("Danmark|Norge"));
         for none in ["Sportsnyhederne", "Tour de France - Fodbold", "Sport - studio", "a - b"] {
             assert_eq!(found(none), None, "{none}");

@@ -129,6 +129,7 @@ fn is_link(query: &str) -> bool {
 /// Back to the kinds of film to browse.
 fn clear(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>) {
     ui.set_search_asked("".into());
+    crate::models::live::look_for(ui, runtime, "");
     ui.set_search_sections(ModelRc::default());
     ui.set_search_loading(false);
     clear_sync_fingerprint(&LAST_RESULTS_SYNC_STATE);
@@ -150,6 +151,7 @@ fn search(
             query: query.to_owned(),
         },
     );
+    crate::models::live::look_for(ui, runtime, query);
     if ui.get_search_asked() == query {
         return;
     }
@@ -188,7 +190,7 @@ fn open_details(
 }
 
 /// Letters and digits only, without case or accents, so that "ødegård" finds "Odegard".
-fn plain(text: &str) -> String {
+pub(crate) fn plain(text: &str) -> String {
     text.chars()
         .flat_map(char::to_lowercase)
         .filter_map(|letter| match letter {
@@ -212,7 +214,7 @@ fn plain(text: &str) -> String {
 }
 
 /// How well a title answers: its start, then a word's start, then anywhere.
-fn answers(title: &str, query: &str) -> Option<u8> {
+pub(crate) fn answers(title: &str, query: &str) -> Option<u8> {
     let title = plain(title);
     if title.starts_with(query) {
         Some(0)

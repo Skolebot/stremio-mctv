@@ -113,6 +113,7 @@ mod gamepad;
 mod offline;
 mod live_guide;
 mod live_kept;
+mod scores;
 mod subtitle_match;
 mod people;
 mod people_find;

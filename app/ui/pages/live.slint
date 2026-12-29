@@ -1,7 +1,7 @@
 // Live TV: what is on now, the sports that come next, and the guide of a day.
 import { ListView } from "std-widgets.slint";
 import { Theme } from "../theme.slint";
-import { Motion, Page, Lift, Shown } from "../components/motion.slint";
+import { Motion, Page, Lift, Shown, Behind } from "../components/motion.slint";
 import { Tv, TvHeading, TvStrip, TvPill, EdgeFade, RoundButton, Badge, BigTitle } from "../components/cinema.slint";
 import { ButtonSurface } from "../components/button.slint";
 import { MenuPanel, MenuRow, MenuLine } from "../components/menu.slint";
@@ -27,6 +27,8 @@ export struct LiveMatch {
     begins: string,
     time: string,
     note: string,
+    // How it stands, if that is known.
+    score: string,
     live: bool,
     reminded: bool,
 }
@@ -144,6 +146,19 @@ export global Live {
     callback light(string);
     // Sports: the match at the top, those of one's own teams, the others, and whom one can follow.
     in-out property <LiveMatch> main;
+    // A goal in that match (counted, so that each is seen), and whose: 0 the first, 1 the second.
+    in-out property <int> goal;
+    in-out property <int> goal-of;
+    // Some score is shown: then it says whose numbers they are.
+    in-out property <bool> scored;
+    callback scores-site();
+    // The banner shows what is on, without sound.
+    in-out property <image> peek-frame;
+    in-out property <bool> peek-showing;
+    callback peek(string, string);
+    callback peek-over();
+    // What the search finds on TV.
+    in-out property <[LiveCard]> found;
     in-out property <[LiveMatch]> own;
     in-out property <[LiveMatch]> others;
     in-out property <[LiveTeam]> teams;
@@ -903,7 +918,7 @@ component GlowCard inherits Rectangle {
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
 }
 
-component GlowRow inherits Rectangle {
+export component GlowRow inherits Rectangle {
     in property <length> unit;
     in property <string> title;
     in property <[LiveCard]> items;
@@ -1133,10 +1148,20 @@ component LiveBanner inherits Rectangle {
     animate risen { duration: root.takes; easing: cubic-bezier(0.2, 0.8, 0.2, 1); }
     rises := Timer { interval: 60ms; running: false; triggered => { self.running = false; root.takes = 700ms; root.risen = 1; } }
     timer := Timer {
-        interval: 11s;
+        // (One that plays may stay longer.)
+        interval: root.plays ? 28s : 11s;
         running: root.items.length > 1 && !area.has-hover && root.scrolled < root.height / 2 && !Shown.away;
         triggered => { root.show(mod(root.at + 1, root.items.length)); }
     }
+    // Whoever stays sees what is on: quietly, behind the words.
+    private property <string> peeks;
+    private property <bool> plays: root.peeks != "" && root.peeks == root.now.channel-id && Live.peek-showing;
+    private property <bool> stays: root.items.length > 0 && root.scrolled < 60 * u && !Shown.away && Behind.on && Live.part == 0;
+    private property <string> shows: root.now.channel-id;
+    changed stays => { root.leave(); }
+    changed shows => { root.leave(); }
+    function leave() { if (root.peeks != "") { root.peeks = ""; Live.peek-over(); } }
+    Timer { interval: 2.4s; running: root.stays && root.peeks == ""; triggered => { root.peeks = root.now.channel-id; Live.peek(root.now.channel-id, root.now.media-type); } }
     area := TouchArea { clicked => { root.watch(root.now.channel-id, root.now.media-type); } }
     for item[i] in root.items : Image {
         private property <bool> seen: i == root.at;
@@ -1151,6 +1176,17 @@ component LiveBanner inherits Rectangle {
         transform-scale: self.seen ? 1 : 1.05;
         animate opacity { duration: 800ms; easing: ease-in-out; }
         animate transform-scale { duration: 1300ms; easing: Motion.glide; }
+    }
+    Image {
+        y: root.scrolled * 0.38;
+        width: root.width;
+        height: root.height;
+        source: Live.peek-frame;
+        image-fit: cover;
+        vertical-alignment: top;
+        opacity: root.plays ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 900ms; easing: ease-in-out; }
     }
     Rectangle { background: black; opacity: root.gone * 0.5; visible: root.gone > 0; }
     Rectangle { background: @linear-gradient(90deg, #000000b8 0%, #00000080 28%, #00000000 66%); }
@@ -1276,23 +1312,35 @@ component MainMatch inherits Rectangle {
     callback clicked;
     private property <float> when;
     private property <float> meets: hit.has-hover ? (0.5 - hit.mouse-x / max(1px, hit.width)) * -0.34 : 0.03 * sin(root.when * 720deg);
-    private property <float> felt: root.meets;
+    private property <float> felt: root.burst ? (Live.goal-of == 0 ? 0.62 : -0.62) : root.meets;
+    // A goal: for a moment everything is that team's.
+    private property <int> goals: Live.goal;
+    private property <bool> burst;
+    changed goals => { root.burst = true; calm.running = true; calm.restart(); }
+    calm := Timer { interval: 3600ms; running: false; triggered => { self.running = false; root.burst = false; } }
     animate felt { duration: 900ms; easing: Motion.spring; }
-    private property <float> bright: hit.pressed ? 0.5 : hit.has-hover ? 0.12 : 0;
+    private property <float> bright: hit.pressed ? 0.5 : root.burst ? 0.42 : hit.has-hover ? 0.12 : 0;
     animate bright { duration: 380ms; easing: ease-out; }
     private property <float> tick: root.when * 65535;
     Timer { interval: 33ms; running: !Shown.away; triggered => { root.when = mod(animation-tick() / 1ms, 66000) / 66000; } }
     height: 212 * u;
     Rectangle {
         border-radius: 26 * u;
-        background: @linear-gradient(1234deg, rgb(floor(root.tick / 256), mod(root.tick, 256), (root.felt + 1) * 127.5) 0%, rgb(12, 255 * root.bright, 255 * (hit.has-hover ? 0.12 : 0)) 1%, root.match.a.colour 2%, root.match.b.colour 100%);
+        background: @linear-gradient(1234deg, rgb(floor(root.tick / 256), mod(root.tick, 256), (root.felt + 1) * 127.5) 0%, rgb(12, 255 * root.bright, 255 * (root.burst ? 0.7 : hit.has-hover ? 0.12 : 0)) 1%, root.match.a.colour 2%, root.match.b.colour 100%);
     }
     for side[i] in [root.match.a, root.match.b] : VerticalLayout {
         x: i == 0 ? 0 : root.width - self.width;
         width: root.width * 0.3;
         alignment: center;
         spacing: 11 * u;
-        HorizontalLayout { alignment: center; Crest { size: 64 * u; team: side; pale: true; } }
+        HorizontalLayout {
+            alignment: center;
+            Crest {
+                size: 64 * u; team: side; pale: true;
+                transform-scale: root.burst && Live.goal-of == i ? 1.22 : 1;
+                animate transform-scale { duration: 520ms; easing: Motion.spring; }
+            }
+        }
         Text { text: side.name; color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; horizontal-alignment: center; overflow: elide; }
     }
     VerticalLayout {
@@ -1306,8 +1354,8 @@ component MainMatch inherits Rectangle {
             if (root.match.live) : VerticalLayout { alignment: center; Badge { u: root.u; live: true; } }
             if (!root.match.live) : Text { text: @tr("Next Match"); color: #ffffffd9; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; }
         }
-        Text { text: root.match.live ? @tr("Watch Live") : root.match.time; color: white; font-family: Tv.font; font-size: 38 * u; font-weight: 700; letter-spacing: -0.8 * u; horizontal-alignment: center; overflow: elide; }
-        Text { text: root.match.channel + (root.match.note != "" ? "  ·  " + root.match.note : ""); color: #ffffffe0; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; horizontal-alignment: center; overflow: elide; }
+        Text { text: root.burst ? @tr("GOAL!") : root.match.score != "" ? root.match.score : root.match.live ? @tr("Watch Live") : root.match.time; color: white; font-family: Tv.font; font-size: (root.match.score != "" ? 54 : 38) * u; font-weight: 700; letter-spacing: -0.8 * u; horizontal-alignment: center; overflow: elide; }
+        Text { text: (root.match.score != "" ? root.match.time + "  ·  " : "") + root.match.channel + (root.match.note != "" ? "  ·  " + root.match.note : ""); color: #ffffffe0; font-family: Tv.text-font; font-size: 13 * u; font-weight: 600; horizontal-alignment: center; overflow: elide; }
         if (!root.match.live) : HorizontalLayout { alignment: center; Image { width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/bell.svg"); colorize: root.match.reminded ? #ffd60a : #ffffffa6; } }
     }
     accessible-role: button;
@@ -1332,9 +1380,10 @@ component MatchRow inherits Rectangle {
     Text { x: 60 * u; width: root.half - 66 * u; text: root.match.a.name; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 600; overflow: elide; }
     VerticalLayout {
         x: root.half; width: root.middle; alignment: center; spacing: 2 * u;
-        if (root.match.live) : HorizontalLayout { alignment: center; Badge { u: root.u; live: true; height: 17 * u; border-radius: 4 * u; } }
+        if (root.match.live && root.match.score == "") : HorizontalLayout { alignment: center; Badge { u: root.u; live: true; height: 17 * u; border-radius: 4 * u; } }
+        if (root.match.score != "") : Text { text: root.match.score; color: white; font-family: Tv.font; font-size: 20 * u; font-weight: 800; horizontal-alignment: center; }
         if (!root.match.live) : Text { text: root.match.time; color: white; font-family: Tv.font; font-size: 16 * u; font-weight: 700; horizontal-alignment: center; }
-        Text { text: root.match.channel; color: Tv.second; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; horizontal-alignment: center; overflow: elide; }
+        Text { text: (root.match.score != "" ? root.match.time + "  ·  " : "") + root.match.channel; color: Tv.second; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; horizontal-alignment: center; overflow: elide; }
     }
     Text { x: root.half + root.middle; width: root.half - 48 * u; text: root.match.b.name; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 600; horizontal-alignment: right; overflow: elide; }
     Crest { x: root.width - 52 * u - self.width; size: 30 * u; team: root.match.b; }
@@ -1430,6 +1479,13 @@ component SportView inherits Rectangle {
             own := Matches { x: 38 * u; y: 8 * u + body.main-h + body.teams-h; width: root.width - 64 * u; u: root.u; title: @tr("My Teams"); items: Live.own; watch(id, kind) => { root.watch(id, kind); } }
             others := Matches { x: 38 * u; y: own.y + own.height; width: root.width - 64 * u; u: root.u; title: @tr("All Matches"); items: Live.others; watch(id, kind) => { root.watch(id, kind); } }
             if (Live.more.length > 0) : GlowRow { y: others.y + others.height; unit: root.unit; title: @tr("More Sports"); items: Live.more; watch(id, kind) => { root.watch(id, kind); } }
+            if (Live.scored) : Text {
+                x: root.width - 28 * u - self.width; y: own.y + 3 * u; height: 20 * u; vertical-alignment: center;
+                text: @tr("Powered by SportScore");
+                color: from-them.has-hover ? white : Tv.second;
+                font-family: Tv.text-font; font-size: 12 * u; font-weight: 500;
+                from-them := TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: @tr("Powered by SportScore"); accessible-action-default => { Live.scores-site(); } clicked => { Live.scores-site(); } }
+            }
         }
     }
     if (!root.some && Live.more.length == 0) : VerticalLayout {

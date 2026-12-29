@@ -2094,6 +2094,7 @@ export component MainWindow inherits Window {
                     }
 
                     if (root.effective-active-tab == 6) : SearchPage {
+                        watch(id, kind) => { root.live-watch(id, kind); }
                         genre-selected(genre) => {
                             root.genre-tries = 0;
                             root.wanted-genre = genre;

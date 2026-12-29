@@ -29,6 +29,8 @@ struct Extra {
 
 thread_local! { static EXTRAS: RefCell<Vec<Extra>> = const { RefCell::new(Vec::new()) }; }
 
+thread_local! { static PEEK: RefCell<(u64, Option<PreviewRuntime>)> = const { RefCell::new((0, None)) }; }
+
 /// There are several now.
 pub fn on(ui: &MainWindow) -> bool {
     ui.global::<crate::Live>().get_cells().row_count() > 0
@@ -81,6 +83,63 @@ pub fn add(ui: &MainWindow, base: String, id: &str, kind: &str, name: &str) {
             None => change(&ui, turn, |cell| cell.failed = true),
         });
     });
+}
+
+/// What a channel shows, in the banner of the Watch page: large, and without sound.
+pub fn peek(ui: &MainWindow, base: String, id: &str, kind: &str) {
+    peek_over(ui);
+    let fits = |ui: &MainWindow| ui.get_active_tab() == super::live::PAGE && !ui.get_show_player() && !ui.get_show_details() && !ui.get_live_corner();
+    if !fits(ui) {
+        return;
+    }
+    let turn = PEEK.with_borrow(|(turn, _)| *turn);
+    let link = format!("{base}/stream/{kind}/{}.json", super::live::part(id));
+    let weak = ui.as_weak();
+    tokio::spawn(async move {
+        let Some(url) = ask(&link).await else { return };
+        let _ = weak.clone().upgrade_in_event_loop(move |ui| {
+            if PEEK.with_borrow(|(now, _)| *now != turn) || !fits(&ui) {
+                return;
+            }
+            let shown = Arc::new(AtomicBool::new(true));
+            let player = PreviewRuntime::start(PreviewConfig { hardware_decoding: true, frame_interval: Duration::from_millis(33), ..PreviewConfig::default() }, move |event| {
+                let PreviewEvent::Frame(frame) = event else { return };
+                if !shown.swap(false, Ordering::AcqRel) {
+                    return;
+                }
+                let shown = shown.clone();
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    shown.store(true, Ordering::Release);
+                    if PEEK.with_borrow(|(now, _)| *now != turn) {
+                        return;
+                    }
+                    // (Somewhere else now: it ends by itself.)
+                    if !fits(&ui) {
+                        return peek_over(&ui);
+                    }
+                    let live = ui.global::<crate::Live>();
+                    live.set_peek_frame(slint::Image::from_rgba8(SharedPixelBuffer::clone_from_slice(frame.rgba.as_ref(), frame.width, frame.height)));
+                    live.set_peek_showing(true);
+                });
+            });
+            let Ok(player) = player else { return };
+            let started = player.controller().play(source(turn, url, true)).is_ok();
+            let old = PEEK.with_borrow_mut(|(_, there)| there.replace(player));
+            end(old);
+            if !started {
+                peek_over(&ui);
+            }
+        });
+    });
+}
+
+pub fn peek_over(ui: &MainWindow) {
+    let gone = PEEK.with_borrow_mut(|(turn, player)| {
+        *turn = turn.wrapping_add(1);
+        player.take()
+    });
+    end(gone);
+    ui.global::<crate::Live>().set_peek_showing(false);
 }
 
 /// The first of the channel's sources that is a plain address.
