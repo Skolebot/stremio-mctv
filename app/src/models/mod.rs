@@ -14,6 +14,7 @@ pub mod pagination;
 pub(crate) mod related;
 pub mod search;
 pub mod settings;
+pub mod several;
 
 use crate::image_cache::{self, Size};
 use crate::{

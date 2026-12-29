@@ -182,6 +182,16 @@ impl PreviewController {
         Ok(())
     }
 
+    /// How loud it is, in percent.
+    pub fn set_volume(&self, volume: f64) -> Result<(), MpvError> {
+        let mut mailbox = lock_mailbox(&self.shared);
+        ensure_open(&mailbox)?;
+        mailbox.controls.push_back(Control::Volume(volume));
+        drop(mailbox);
+        self.shared.condvar.notify_one();
+        Ok(())
+    }
+
     /// Tears the current source down without stopping the worker.
     pub fn stop(&self) -> Result<(), MpvError> {
         let mut mailbox = lock_mailbox(&self.shared);
@@ -295,6 +305,7 @@ struct Mailbox {
 enum Control {
     Play(u64, PreviewSource),
     Mute(bool),
+    Volume(f64),
     Stop(u64),
     Shutdown,
 }
@@ -381,6 +392,8 @@ fn configure_client(client: &MpvClient, config: &PreviewConfig) -> Result<(), Mp
         ("demuxer-max-bytes", "16777216"),
         ("demuxer-max-back-bytes", "8388608"),
         ("sws-scaler", "fast-bilinear"),
+        // (With several of these at once, zimg went down over a picture. This one is as fast here.)
+        ("sws-allow-zimg", "no"),
         ("loop-file", if config.loop_playback { "inf" } else { "no" }),
     ];
     for (name, value) in options {
@@ -539,6 +552,12 @@ fn handle_control(
                 && let Err(error) = client.set_flag("mute", muted)
             {
                 tracing::debug!(%error, "hover preview mute change was rejected");
+            }
+            true
+        }
+        Control::Volume(volume) => {
+            if let Err(error) = client.set_double("volume", volume) {
+                tracing::debug!(%error, "preview volume change was rejected");
             }
             true
         }

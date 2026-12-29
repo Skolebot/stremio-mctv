@@ -31,6 +31,15 @@ export struct LiveMatch {
     reminded: bool,
 }
 
+// One of several channels at once.
+export struct LiveCell {
+    id: string,
+    kind: string,
+    name: string,
+    frame: image,
+    failed: bool,
+}
+
 export struct LiveCard {
     channel-id: string,
     media-type: string,
@@ -159,6 +168,18 @@ export global Live {
     in-out property <image> told-logo;
     // The channel plays on in the corner.
     callback corner-back();
+    // The channels beside the player's own, and whose sound is heard (0 is its own).
+    in-out property <[LiveCell]> cells;
+    in-out property <int> heard;
+    // The guide in the player is out to choose another one of them.
+    in-out property <bool> adding;
+    callback add-shown();
+    callback cell-heard(int);
+    callback cell-closed(int);
+    callback only(int);
+    // What is on can be seen from its beginning: its number at the add-on.
+    in-out property <string> again;
+    callback start-over();
     // Another part is looked at.
     callback turned();
     // Channel and beginning.
@@ -932,6 +953,7 @@ export component MiniGuide inherits Rectangle {
             value: Live.mini-kind;
             chosen(name) => { Live.mini-chosen(name); }
         }
+        if (Live.adding) : Text { x: parent.width - self.width - 40 * u; y: 42 * u; text: @tr("Choose a channel to watch beside this one"); color: #ffffffbf; font-family: Tv.text-font; font-size: 13 * u; font-weight: 500; }
         strip := TvStrip {
             private property <int> chosen: Live.mini-at;
             y: 72 * u;
@@ -956,6 +978,110 @@ export component MiniGuide inherits Rectangle {
             }
         }
         if (Live.mini-cards.length == 0) : Text { y: 120 * u; text: @tr("Nothing here yet"); color: #ffffff99; font-family: Tv.text-font; font-size: 14 * u; }
+    }
+}
+
+component SeveralCell inherits Rectangle {
+    in property <length> u;
+    in property <image> frame;
+    in property <string> name;
+    in property <bool> heard;
+    in property <bool> alone;
+    in property <bool> waits;
+    in property <bool> failed;
+    callback clicked;
+    callback closed;
+    callback opened;
+    callback moved;
+    private property <bool> over: hit.has-hover || shut.has-hover;
+    animate x, y, width, height { duration: 460ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    Rectangle {
+        border-radius: 16 * u;
+        clip: true;
+        background: #1c1c1e;
+        Image { width: 100%; height: 100%; source: root.frame; image-fit: cover; }
+        if (root.failed || root.waits) : Text { text: root.failed ? @tr("This channel can’t be shown here") : root.name; color: #ffffff99; font-family: Tv.text-font; font-size: 14 * u; font-weight: 500; }
+        Rectangle { y: parent.height - self.height; height: min(80 * u, parent.height); opacity: root.over || root.heard ? 1 : 0; animate opacity { duration: 200ms; } background: @linear-gradient(0deg, #000000a6 0%, #00000000 100%); }
+        HorizontalLayout {
+            x: 16 * u; y: parent.height - 38 * u; width: parent.width - 32 * u; height: 24 * u; spacing: 8 * u;
+            opacity: root.over || root.heard ? 1 : 0;
+            animate opacity { duration: 200ms; }
+            if (root.heard) : VerticalLayout { alignment: center; Image { width: 16 * u; height: 16 * u; source: @image-url("../assets/images/icons/tv/volume-2.svg"); colorize: white; } }
+            Text { horizontal-stretch: 1; text: root.name; color: white; font-family: Tv.font; font-size: 15 * u; font-weight: 700; vertical-alignment: center; overflow: elide; }
+        }
+    }
+    Rectangle { border-radius: 16 * u; border-width: root.heard ? 2.5 * u : 1px; border-color: root.heard ? white : #ffffff26; animate border-color { duration: 200ms; } }
+    hit := TouchArea {
+        accessible-role: button;
+        accessible-label: root.name;
+        accessible-action-default => { root.clicked(); }
+        clicked => { root.clicked(); }
+        double-clicked => { root.opened(); }
+        moved => { root.moved(); }
+    }
+    shut := RoundButton {
+        x: 12 * u; y: 12 * u; width: 30 * u; height: 30 * u; u: root.u; icon-size: 14 * u;
+        visible: !root.alone;
+        opacity: root.over ? 1 : 0;
+        background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
+        icon: @image-url("../assets/images/icons/close.svg");
+        accessible-name: @tr("Close {}", root.name);
+        clicked => { root.closed(); }
+    }
+}
+
+// Several channels at once. The one that is heard is the large one when there are three.
+export component Several inherits Rectangle {
+    in property <length> u;
+    in property <image> frame;
+    in property <string> name;
+    in property <bool> controls;
+    callback moved;
+    private property <int> many: Live.cells.length + 1;
+    private property <length> gap: 10 * u;
+    private property <length> top: 58 * u;
+    private property <length> w: root.width - 40 * u;
+    private property <length> h: root.height - root.top - 26 * u;
+    private property <length> wide: root.many == 3
+        ? min((root.w - root.gap * 0.11) / 1.5, root.h * 16 / 9)
+        : root.many == 2 ? min((root.w - root.gap) / 2, root.h * 16 / 9)
+        : min((root.w - root.gap) / 2, (root.h - root.gap) / 2 * 16 / 9);
+    private property <length> tall: root.wide * 9 / 16;
+    private property <length> small: root.many == 3 ? (root.tall - root.gap) / 2 : root.tall;
+    private property <length> all-w: root.many == 3 ? root.wide + root.gap + root.small * 16 / 9 : root.wide * 2 + root.gap;
+    private property <length> all-h: root.many == 4 ? root.tall * 2 + root.gap : root.tall;
+    private property <length> left-x: (root.width - root.all-w) / 2;
+    private property <length> top-y: root.top + (root.h - root.all-h) / 2;
+    // With three, the heard one is first.
+    pure function place(i: int) -> int { return root.many != 3 ? i : i == Live.heard ? 0 : i < Live.heard ? i + 1 : i; }
+    pure function cell-x(at: int) -> length { return root.left-x + (root.many == 3 ? (at == 0 ? 0px : root.wide + root.gap) : mod(at, 2) * (root.wide + root.gap)); }
+    pure function cell-y(at: int) -> length { return root.top-y + (root.many == 3 ? (at == 2 ? root.small + root.gap : 0px) : floor(at / 2) * (root.tall + root.gap)); }
+    pure function cell-h(at: int) -> length { return root.many == 3 && at > 0 ? root.small : root.tall; }
+    background: black;
+    TouchArea { moved => { root.moved(); } }
+    SeveralCell {
+        private property <int> at: root.place(0);
+        x: root.cell-x(self.at); y: root.cell-y(self.at); height: root.cell-h(self.at); width: root.cell-h(self.at) * 16 / 9;
+        u: root.u; frame: root.frame; name: root.name; alone: true; heard: Live.heard == 0;
+        clicked => { Live.cell-heard(0); }
+        opened => { Live.only(0); }
+        moved => { root.moved(); }
+    }
+    for cell[i] in Live.cells : SeveralCell {
+        private property <int> at: root.place(i + 1);
+        x: root.cell-x(self.at); y: root.cell-y(self.at); height: root.cell-h(self.at); width: root.cell-h(self.at) * 16 / 9;
+        u: root.u; frame: cell.frame; name: cell.name; heard: Live.heard == i + 1; failed: cell.failed; waits: cell.frame.width == 0;
+        clicked => { Live.cell-heard(i + 1); }
+        opened => { Live.only(i + 1); }
+        closed => { Live.cell-closed(i); }
+        moved => { root.moved(); }
+    }
+    if (root.controls && root.many < 4 && !Live.mini) : TvPill {
+        y: root.height - self.height - 14 * u;
+        u: root.u;
+        background: self.has-hover ? Tv.glass-dark-lit : Tv.glass-dark;
+        label: @tr("Add a Channel");
+        clicked => { Live.add-shown(); }
     }
 }
 

@@ -1,0 +1,214 @@
+//! More than one channel at once: the first is the player's own, each other one has a small player of its own.
+
+use std::{
+    cell::RefCell,
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    time::Duration,
+};
+
+use playback_mpv::{PreviewConfig, PreviewEvent, PreviewRuntime, PreviewSource};
+use slint::{ComponentHandle, Model, ModelRc, SharedPixelBuffer, VecModel};
+use stremio_core::types::resource::{Stream, StreamSource};
+
+use crate::{LiveCell, MainWindow};
+
+/// Beside the first.
+const MOST: usize = 3;
+
+struct Extra {
+    /// Its own number: the same channel can come twice after another.
+    turn: u64,
+    player: Option<PreviewRuntime>,
+}
+
+thread_local! { static EXTRAS: RefCell<Vec<Extra>> = const { RefCell::new(Vec::new()) }; }
+
+/// There are several now.
+pub fn on(ui: &MainWindow) -> bool {
+    ui.global::<crate::Live>().get_cells().row_count() > 0
+}
+
+fn cells(ui: &MainWindow) -> Vec<LiveCell> {
+    ui.global::<crate::Live>().get_cells().iter().collect()
+}
+
+fn put(ui: &MainWindow, cells: Vec<LiveCell>) {
+    ui.global::<crate::Live>().set_cells(ModelRc::new(VecModel::from(cells)));
+}
+
+fn change(ui: &MainWindow, turn: u64, with: impl FnOnce(&mut LiveCell)) {
+    let Some(at) = EXTRAS.with_borrow(|extras| extras.iter().position(|extra| extra.turn == turn)) else { return };
+    let cells = ui.global::<crate::Live>().get_cells();
+    if let Some(mut cell) = cells.row_data(at) {
+        with(&mut cell);
+        cells.set_row_data(at, cell);
+    }
+}
+
+/// Another channel beside those that are there.
+pub fn add(ui: &MainWindow, base: String, id: &str, kind: &str, name: &str) {
+    let mut all = cells(ui);
+    if all.len() >= MOST || all.iter().any(|cell| cell.id == id) {
+        return;
+    }
+    static TURN: AtomicU64 = AtomicU64::new(1);
+    let turn = TURN.fetch_add(1, Ordering::Relaxed);
+    EXTRAS.with_borrow_mut(|extras| extras.push(Extra { turn, player: None }));
+    all.push(LiveCell { id: id.into(), kind: kind.into(), name: name.into(), ..Default::default() });
+    put(ui, all);
+    let link = format!("{base}/stream/{kind}/{}.json", super::live::part(id));
+    let weak = ui.as_weak();
+    tokio::spawn(async move {
+        let url = ask(&link).await;
+        let _ = weak.upgrade_in_event_loop(move |ui| match url.and_then(|url| start(&ui, turn, url)) {
+            Some(player) => {
+                let mut player = Some(player);
+                EXTRAS.with_borrow_mut(|extras| {
+                    if let Some(extra) = extras.iter_mut().find(|extra| extra.turn == turn) {
+                        extra.player = player.take();
+                    }
+                });
+                // (Closed in the meantime.)
+                end(player);
+            }
+            None => change(&ui, turn, |cell| cell.failed = true),
+        });
+    });
+}
+
+/// The first of the channel's sources that is a plain address.
+async fn ask(link: &str) -> Option<String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    let client = CLIENT.get_or_init(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().unwrap_or_default());
+    let answer: serde_json::Value = client.get(link).send().await.ok()?.json().await.ok()?;
+    first(&answer)
+}
+
+fn first(answer: &serde_json::Value) -> Option<String> {
+    answer["streams"].as_array()?.iter().filter_map(|stream| serde_json::from_value::<Stream>(stream.clone()).ok()).find_map(|stream| match stream.source {
+        StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => Some(url.to_string()),
+        _ => None,
+    })
+}
+
+fn start(ui: &MainWindow, turn: u64, url: String) -> Option<PreviewRuntime> {
+    let config = PreviewConfig { hardware_decoding: true, cut_bars: false, frame_interval: Duration::from_millis(33), ..PreviewConfig::default() };
+    let weak = ui.as_weak();
+    // (A picture that isn't shown yet: the next one waits for it, so that they never pile up.)
+    let shown = Arc::new(AtomicBool::new(true));
+    let player = PreviewRuntime::start(config, move |event| match event {
+        PreviewEvent::Frame(frame) => {
+            if !shown.swap(false, Ordering::AcqRel) {
+                return;
+            }
+            let shown = shown.clone();
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                let picture = SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(frame.rgba.as_ref(), frame.width, frame.height);
+                change(&ui, turn, |cell| cell.frame = slint::Image::from_rgba8(picture));
+                shown.store(true, Ordering::Release);
+            });
+        }
+        PreviewEvent::Unavailable { .. } | PreviewEvent::Finished { .. } => {
+            let _ = weak.upgrade_in_event_loop(move |ui| change(&ui, turn, |cell| cell.failed = true));
+        }
+        _ => {}
+    })
+    .inspect_err(|error| tracing::warn!(%error, "no player for another channel"))
+    .ok()?;
+    let controller = player.controller();
+    let _ = controller.set_volume(volume_of(ui));
+    let source = PreviewSource { generation: turn, url, audio_url: None, start_seconds: 0.0, muted: true, large: true };
+    controller.play(source).ok()?;
+    Some(player)
+}
+
+fn volume_of(ui: &MainWindow) -> f64 {
+    f64::from(ui.get_player_volume()).clamp(0.0, 2.0) * 100.0
+}
+
+/// (It may take a moment to stop: not on the window's own thread.)
+fn end(player: Option<PreviewRuntime>) {
+    if let Some(player) = player {
+        std::thread::spawn(move || drop(player));
+    }
+}
+
+/// Whose sound is heard: 0 is the player's own.
+pub fn hear(ui: &MainWindow, which: usize) {
+    let which = which.min(cells(ui).len());
+    ui.global::<crate::Live>().set_heard(which as i32);
+    EXTRAS.with_borrow(|extras| {
+        for (at, extra) in extras.iter().enumerate() {
+            if let Some(player) = &extra.player {
+                let _ = player.controller().set_muted(at + 1 != which);
+            }
+        }
+    });
+    // (While there are several it follows what is heard.)
+    ui.invoke_player_toggle_mute();
+}
+
+/// The volume was turned. Returns whether it is another one's than the player's own that is heard.
+pub fn volume(ui: &MainWindow) -> bool {
+    if !on(ui) {
+        return false;
+    }
+    EXTRAS.with_borrow(|extras| {
+        for extra in extras {
+            if let Some(player) = &extra.player {
+                let _ = player.controller().set_volume(volume_of(ui));
+            }
+        }
+    });
+    ui.global::<crate::Live>().get_heard() > 0
+}
+
+/// One of the others goes.
+pub fn remove(ui: &MainWindow, at: usize) {
+    let mut all = cells(ui);
+    if at >= all.len() {
+        return;
+    }
+    let heard = ui.global::<crate::Live>().get_heard() as usize;
+    all.remove(at);
+    let gone = EXTRAS.with_borrow_mut(|extras| extras.remove(at));
+    end(gone.player);
+    put(ui, all);
+    match heard {
+        heard if heard == at + 1 => hear(ui, 0),
+        heard if heard > at + 1 => ui.global::<crate::Live>().set_heard(heard as i32 - 1),
+        _ => {}
+    }
+}
+
+/// Only the player's own is left.
+pub fn clear(ui: &MainWindow) {
+    if !on(ui) {
+        return;
+    }
+    if ui.global::<crate::Live>().get_heard() > 0 {
+        hear(ui, 0);
+    }
+    put(ui, Vec::new());
+    for extra in EXTRAS.take() {
+        end(extra.player);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_first_plain_address_is_taken() {
+        let answer = serde_json::json!({"streams": [
+            {"externalUrl": "https://example.com/page"},
+            {"infoHash": "0123456789012345678901234567890123456789"},
+            {"url": "https://example.com/live.m3u8", "name": "HD"},
+            {"url": "https://example.com/other.m3u8"},
+        ]});
+        assert_eq!(super::first(&answer).as_deref(), Some("https://example.com/live.m3u8"));
+        assert_eq!(super::first(&serde_json::json!({"streams": []})), None);
+    }
+}

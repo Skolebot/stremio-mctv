@@ -9,7 +9,7 @@ import { EpisodeItem, StreamLink, SourceRow, EpisodeMark } from "details.slint";
 import { MenuHead, MenuLine, MenuRow, MenuPanel } from "../components/menu.slint";
 import { ChapterItem, ChapterStrip, PauseScreen, StillWatching } from "../components/player_extras.slint";
 import { Menus } from "../components/menu_state.slint";
-import { Live, MiniGuide, ChannelSign } from "live.slint";
+import { Live, MiniGuide, ChannelSign, Several } from "live.slint";
 
 export struct CastDevice {
     id: string,
@@ -719,7 +719,7 @@ export component PlayerPage inherits Rectangle {
             volume-osd-timer.restart();
         }
     }
-    changed muted => { root.volume-osd-visible = true; volume-osd-timer.restart(); }
+    changed muted => { if (Live.cells.length > 0) { return; } root.volume-osd-visible = true; volume-osd-timer.restart(); }
 
     // `restart()` only re-arms a timer that has already been started, so a
     // `running: false` literal leaves it dead and the OSD never dismissed.
@@ -1094,7 +1094,7 @@ export component PlayerPage inherits Rectangle {
                     width: 140 * Tv.p;
                     height: 32 * Tv.p;
                     volume: root.volume;
-                    muted: root.muted;
+                    muted: root.muted && Live.cells.length == 0;
                     chosen(value) => { root.set-volume(value); root.activity(); }
                     busy => { root.activity(); }
                     turned(by) => { root.turn-volume(by); root.activity(); }
@@ -1103,7 +1103,7 @@ export component PlayerPage inherits Rectangle {
                 // (Pushed along when the line gives way.)
                 Rectangle { width: max(0px, volume-bar.given); }
                 PlayerIconButton {
-                    icon-source: (muted || volume == 0.0)
+                    icon-source: ((muted && Live.cells.length == 0) || volume == 0.0)
                         ? @image-url("../assets/images/icons/tv/volume-x.svg")
                         : (volume < 0.7
                             ? @image-url("../assets/images/icons/tv/volume-1.svg")
@@ -1116,7 +1116,7 @@ export component PlayerPage inherits Rectangle {
     }
 
     // The three round buttons in the middle.
-    if (controls-visible && !pip-active && has-video-frame && error-message == "" && !(root.live && Live.mini)) : HorizontalLayout {
+    if (controls-visible && !pip-active && has-video-frame && error-message == "" && !(root.live && (Live.mini || Live.cells.length > 0))) : HorizontalLayout {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: self.preferred-width;
@@ -1264,9 +1264,14 @@ export component PlayerPage inherits Rectangle {
     // Official web control-bar geometry: a 10rem fade, a 2.5rem seek row and
     // a 4rem button row with 2rem page gutters. Explicit anchors keep the
     // timeline and right-side controls full-width on every Slint renderer.
+    if (root.live && !pip-active && Live.cells.length > 0) : Several {
+        width: parent.width; height: parent.height; u: Tv.p; z: 149;
+        frame: root.video-frame; name: root.heading; controls: root.controls-visible;
+        moved => { root.controls-visible = true; root.activity(); }
+    }
     if (root.live && !pip-active) : MiniGuide { x: 0; y: parent.height - self.height; width: parent.width; u: Tv.p; z: 170; }
     if (root.live && !pip-active) : ChannelSign { x: (parent.width - self.width) / 2; u: Tv.p; z: 172; }
-    if (controls-visible && !pip-active && !(root.live && Live.mini)) : Rectangle {
+    if (controls-visible && !pip-active && !(root.live && (Live.mini || Live.cells.length > 0))) : Rectangle {
         y: parent.height - (160 * Tv.p);
         width: 100%;
         height: (160 * Tv.p);
@@ -1505,15 +1510,17 @@ export component PlayerPage inherits Rectangle {
                 }
             }
             if (root.live && Live.mini-kinds.length > 0) : Capsule {
-                width: (134 * Tv.p);
+                width: (Live.again != "" ? 194 : 164) * Tv.p;
                 HorizontalLayout {
                 padding: 1px;
                 padding-left: (6 * Tv.p);
                 padding-right: (6 * Tv.p);
+                if (Live.again != "") : PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/rotate-ccw.svg"); tooltip: @tr("Start Over"); clicked => { Live.start-over(); } }
                 PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/chevron-up.svg"); tooltip: @tr("Previous Channel"); clicked => { Live.flip(-1); } }
                 PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/chevron-down.svg"); tooltip: @tr("Next Channel"); clicked => { Live.flip(1); } }
                 PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/history.svg"); tooltip: @tr("Last Channel"); clicked => { Live.last(); } }
                 PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/list-video.svg"); tooltip: @tr("What’s On"); clicked => { root.only-menu(""); Live.mini-shown(true); } }
+                PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/grid-2x2.svg"); tooltip: @tr("Several Channels at Once"); clicked => { root.only-menu(""); Live.add-shown(); } }
                 }
             }
             if (is-series) : Capsule {
@@ -1643,7 +1650,7 @@ export component PlayerPage inherits Rectangle {
     // The sound, while the controls are away: Golden Gate's strip of glass at the top right.
     if (!pip-active) : Rectangle {
         private property <float> out: root.volume-osd-visible && !controls-visible ? 1 : 0;
-        private property <float> level: root.muted ? 0 : root.volume-osd-value;
+        private property <float> level: root.muted && Live.cells.length == 0 ? 0 : root.volume-osd-value;
         animate out { duration: 300ms; easing: cubic-bezier(0.2, 1.05, 0.4, 1); }
         visible: self.out > 0.001;
         x: parent.width - self.width - 14 * Tv.p;

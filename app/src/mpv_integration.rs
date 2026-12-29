@@ -1909,8 +1909,14 @@ impl NativePlaybackBridge {
         ui.on_player_change_volume({
             let controller = self.controller.clone();
             let state = self.state.clone();
+            let weak = ui.as_weak();
             move |volume| {
                 turned_to(volume);
+                // (Another channel's sound is what is heard.)
+                if weak.upgrade().is_some_and(|ui| crate::models::several::volume(&ui)) {
+                    log_command(controller.send(PlaybackCommand::SetVolume(f64::from(volume))));
+                    return;
+                }
                 if volume > 0.0 && read_state(&state).muted {
                     log_command(controller.send(PlaybackCommand::SetMuted(false)));
                 }
@@ -1921,8 +1927,11 @@ impl NativePlaybackBridge {
         ui.on_player_toggle_mute({
             let controller = self.controller.clone();
             let state = self.state.clone();
+            let weak = ui.as_weak();
             move || {
-                let muted = !read_state(&state).muted;
+                // (Of several channels only one is heard, however fast it goes from one to the other.)
+                let several = weak.upgrade().filter(crate::models::several::on).map(|ui| ui.global::<crate::Live>().get_heard() > 0);
+                let muted = several.unwrap_or_else(|| !read_state(&state).muted);
                 log_command(controller.send(PlaybackCommand::SetMuted(muted)));
             }
         });
@@ -2969,6 +2978,9 @@ impl NativePlaybackBridge {
             let thumbnails = self.thumbnails.clone();
             let pip_controller = pip_controller.clone();
             move || {
+                if let Some(ui) = weak.upgrade() {
+                    crate::models::several::clear(&ui);
+                }
                 // A channel plays on in the corner, until that is closed too.
                 if let Some(ui) = weak.upgrade()
                     && navigation.is_player_visible()
@@ -3735,8 +3747,12 @@ fn handle_event(
                         }
                         if more {
                             ui.invoke_player_next_episode();
-                        } else if ui.get_show_player() {
+                        } else if ui.get_show_player() || ui.get_live_corner() {
                             ui.invoke_player_close();
+                            // (What is over doesn't go on in the corner.)
+                            if ui.get_live_corner() {
+                                ui.invoke_player_close();
+                            }
                         }
                     });
                 }
@@ -3755,6 +3771,12 @@ fn handle_event(
                         let refused = refused(session);
                         let why = why_not(error.as_deref().unwrap_or_default(), refused);
                         another_source(ui, why, refused);
+                        let ui = ui.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui.upgrade().filter(|ui| ui.get_live_corner()) {
+                                ui.invoke_player_close();
+                            }
+                        });
                     }
                 }
             }

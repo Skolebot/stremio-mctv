@@ -14,7 +14,7 @@ use core_env::DesktopEnv;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Instant,
 };
@@ -708,6 +708,51 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |id, kind| drop(weak.upgrade().map(|ui| tune(&ui, &id, &kind)))
     });
+    live.on_add_shown({
+        let weak = weak.clone();
+        move || drop(weak.upgrade().map(|ui| more(&ui)))
+    });
+    live.on_cell_heard({
+        let weak = weak.clone();
+        move |which| drop(weak.upgrade().map(|ui| super::several::hear(&ui, usize::try_from(which).unwrap_or(0))))
+    });
+    live.on_cell_closed({
+        let weak = weak.clone();
+        move |at| drop(weak.upgrade().map(|ui| super::several::remove(&ui, usize::try_from(at).unwrap_or(usize::MAX))))
+    });
+    live.on_only({
+        let weak = weak.clone();
+        move |which| drop(weak.upgrade().map(|ui| only(&ui, which)))
+    });
+    live.on_start_over({
+        let (weak, runtime, navigation) = (weak.clone(), runtime.clone(), navigation.clone());
+        move || {
+            let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            let (Some(ui), Some(on)) = (weak.upgrade(), on) else { return };
+            let again = ui.global::<crate::Live>().get_again();
+            let kind = state().channels.iter().find(|channel| channel.id == on).map(|channel| channel.kind.clone());
+            if let Some(kind) = kind.filter(|_| !again.is_empty()) {
+                crate::models::details::instead(&ui, &runtime, &navigation, &on, &kind, Some(&again));
+                FLIPPING.with_borrow_mut(|flipping| flipping.again = again.to_string());
+                let weak = weak.clone();
+                // (Many guides number their programmes, but only some add-ons keep them.)
+                slint::Timer::single_shot(std::time::Duration::from_secs(9), move || {
+                    let missed = FLIPPING.with_borrow_mut(|flipping| {
+                        let missed = flipping.again == again.as_str();
+                        if missed {
+                            flipping.never.insert(std::mem::take(&mut flipping.again));
+                        }
+                        missed
+                    });
+                    if let Some(ui) = weak.upgrade().filter(|ui| missed && ui.get_show_player()) {
+                        ui.set_detail_asked(false);
+                        programme(&ui);
+                        say(&ui, "This Programme Can’t Be Started Over".to_owned());
+                    }
+                });
+            }
+        }
+    });
     live.on_mini_shown({
         let weak = weak.clone();
         move |out| drop(weak.upgrade().map(|ui| mini(&ui, out)))
@@ -855,6 +900,9 @@ struct Flipping {
     timer: slint::Timer,
     /// The one whose picture is there.
     played: String,
+    /// The programme that is asked for from its beginning, and those that aren't to be had.
+    again: String,
+    never: HashSet<String>,
     /// What the guide in the player shows.
     kind: String,
     at: usize,
@@ -889,6 +937,20 @@ fn last(ui: &MainWindow) {
 
 /// Another channel in the same player. It says at once which one it is; it is asked for as soon as the keys rest.
 fn tune(ui: &MainWindow, id: &str, kind: &str) {
+    let live = ui.global::<crate::Live>();
+    if live.get_adding() {
+        mini(ui, false);
+        let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let found = {
+            let state = state();
+            let base = state.sources.get(state.at).map(|source| source.base.clone());
+            base.zip(state.channels.iter().find(|channel| channel.id == id).map(|channel| channel.name.clone()))
+        };
+        if let Some((base, name)) = found.filter(|_| on.as_deref() != Some(id)) {
+            super::several::add(ui, base, id, kind, &name);
+        }
+        return;
+    }
     let same = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_deref() == Some(id);
     mini(ui, false);
     if same {
@@ -918,7 +980,7 @@ fn tune(ui: &MainWindow, id: &str, kind: &str) {
             let (Some(ui), Some((id, kind)), Some((runtime, navigation))) = (weak.upgrade(), to, controls) else { return };
             if ui.get_show_player() {
                 OPENED.set(id.clone());
-                crate::models::details::instead(&ui, &runtime, &navigation, &id, &kind);
+                crate::models::details::instead(&ui, &runtime, &navigation, &id, &kind, None);
                 stays_away(&ui, id);
             }
         });
@@ -945,14 +1007,19 @@ fn stays_away(ui: &MainWindow, id: String) {
         ui.set_player_heading(there.as_str().into());
         ui.set_player_title(there.into());
         programme(&ui);
-        let words: slint::SharedString = format!("{gone} Isn’t Sending Right Now").into();
-        ui.set_player_status_message(words.clone());
-        let weak = ui.as_weak();
-        slint::Timer::single_shot(std::time::Duration::from_secs(4), move || {
-            if let Some(ui) = weak.upgrade().filter(|ui| ui.get_player_status_message() == words) {
-                ui.set_player_status_message("".into());
-            }
-        });
+        say(&ui, format!("{gone} Isn’t Sending Right Now"));
+    });
+}
+
+/// A few words over the picture, for a moment.
+fn say(ui: &MainWindow, words: String) {
+    let words: slint::SharedString = words.into();
+    ui.set_player_status_message(words.clone());
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_secs(4), move || {
+        if let Some(ui) = weak.upgrade().filter(|ui| ui.get_player_status_message() == words) {
+            ui.set_player_status_message("".into());
+        }
     });
 }
 
@@ -962,6 +1029,8 @@ pub fn mini(ui: &MainWindow, out: bool) {
     if out {
         FLIPPING.with_borrow_mut(|flipping| flipping.kind.clear());
         fill(ui, true);
+    } else {
+        live.set_adding(false);
     }
     if live.get_mini() != out {
         live.set_mini(out);
@@ -1058,6 +1127,43 @@ fn go(ui: &MainWindow, by: i64) {
     live.set_mini_at(at as i32);
 }
 
+/// The guide comes out to choose a channel beside this one.
+fn more(ui: &MainWindow) {
+    mini(ui, true);
+    ui.global::<crate::Live>().set_adding(true);
+}
+
+/// Only this one of the several is left, and fills the screen.
+fn only(ui: &MainWindow, which: i32) {
+    let cell = usize::try_from(which - 1).ok().and_then(|at| ui.global::<crate::Live>().get_cells().row_data(at));
+    super::several::clear(ui);
+    if let Some(cell) = cell {
+        tune(ui, &cell.id, &cell.kind);
+    }
+}
+
+/// The keys while there are several channels at once.
+fn among(ui: &MainWindow, key: &str, down: bool) -> bool {
+    let live = ui.global::<crate::Live>();
+    let (many, heard) = (live.get_cells().row_count() as i32 + 1, live.get_heard());
+    let to = |by: i32| super::several::hear(ui, (heard + by).rem_euclid(many) as usize);
+    let ours = matches!(key, "arrow-left" | "arrow-right" | "arrow-up" | "arrow-down" | "enter" | "escape" | "backspace" | "delete" | "g" | "v" | "page-up" | "page-down" | "m");
+    if !ours || !down {
+        return ours;
+    }
+    match key {
+        "arrow-left" => to(-1),
+        "arrow-right" => to(1),
+        "arrow-up" => to(if many == 4 { -2 } else { -1 }),
+        "arrow-down" => to(if many == 4 { 2 } else { 1 }),
+        "enter" | "escape" => only(ui, heard),
+        "backspace" | "delete" if heard > 0 => super::several::remove(ui, heard as usize - 1),
+        "g" | "v" if many < 4 => more(ui),
+        _ => {}
+    }
+    true
+}
+
 /// The keys of somebody who watches a channel. Returns whether it was one of them.
 pub fn key(ui: &MainWindow, key: &str, down: bool) -> bool {
     if !ui.get_player_live() || ui.get_player_pip_active() || row().1.is_none() {
@@ -1065,8 +1171,11 @@ pub fn key(ui: &MainWindow, key: &str, down: bool) -> bool {
     }
     let live = ui.global::<crate::Live>();
     let open = live.get_mini();
+    if !open && super::several::on(ui) {
+        return among(ui, key, down);
+    }
     let ours = match key {
-        "arrow-up" | "arrow-down" | "page-up" | "page-down" | "backspace" | "g" => true,
+        "arrow-up" | "arrow-down" | "page-up" | "page-down" | "backspace" | "g" | "v" => true,
         "arrow-left" | "arrow-right" | "enter" | "escape" => open,
         _ => false,
     };
@@ -1075,6 +1184,7 @@ pub fn key(ui: &MainWindow, key: &str, down: bool) -> bool {
     }
     match key {
         "g" => mini(ui, !open),
+        "v" => more(ui),
         "arrow-left" => go(ui, -1),
         "arrow-right" => go(ui, 1),
         "enter" => {
@@ -1096,6 +1206,13 @@ static ON: Mutex<Option<String>> = Mutex::new(None);
 
 /// Something else plays now: a channel, or not.
 pub fn playing(ui: &MainWindow, channel: Option<&str>) {
+    super::several::clear(ui);
+    FLIPPING.with_borrow_mut(|flipping| flipping.again.clear());
+    // (A programme from its beginning is a film like any other.)
+    let channel = channel.filter(|id| {
+        let state = state();
+        state.channels.iter().any(|channel| channel.id == *id) || !state.channels.iter().any(|channel| channel.shows.iter().any(|show| show.id == *id))
+    });
     *ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = channel.map(str::to_owned);
     ui.set_player_live(channel.is_some());
     if let Some(channel) = channel {
@@ -1120,6 +1237,9 @@ fn programme(ui: &MainWindow) {
     let is_on = |show: &Show| show.from <= now && show.to > now;
     // (Opened from elsewhere, its own page knows.)
     let show = shows_of(&on).into_iter().find(is_on).or_else(|| super::channel::shows_of(&on).into_iter().find(is_on));
+    // (Only an add-on that keeps its programmes gives them numbers of their own.)
+    let again = show.as_ref().map(|show| show.id.clone()).filter(|id| *id != on && !FLIPPING.with_borrow(|flipping| flipping.never.contains(id))).unwrap_or_default();
+    ui.global::<crate::Live>().set_again(again.into());
     let (title, from, to, part) = show.map_or_else(Default::default, |show| {
         let part = (now - show.from).num_seconds() as f32 / (show.to - show.from).num_seconds().max(1) as f32;
         (show.title, clock(show.from), clock(show.to), part)
