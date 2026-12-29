@@ -1774,7 +1774,8 @@ impl NativePlaybackBridge {
                 session.begin_subtitle_source();
                 session.came = false;
                 session.by_itself = chosen.is_some_and(|(_, by_itself)| by_itself);
-                let start_at = session.stream_switch_position.take().or(resume_at);
+                // (A channel is wherever it is now, not where it was left.)
+                let start_at = session.stream_switch_position.take().or(resume_at).filter(|_| !crate::models::live::is_on());
                 session.start_at = start_at;
                 session.a_message = false;
                 let opened = crate::film_link::for_mpv(&url);
@@ -3355,7 +3356,7 @@ fn turned_to(volume: f32) {
 
 fn goes_on_at(last_time: u64, was_on: bool) -> Option<f64> {
     let at = if was_on { last_time.saturating_sub(3) } else { last_time };
-    (at > 0).then_some(at as f64)
+    (at > 0 && !crate::models::live::is_on()).then_some(at as f64)
 }
 
 /// "Too many requests": less asking is what helps.
@@ -3644,6 +3645,7 @@ fn handle_event(
                         ui.invoke_player_close();
                     } else {
                         tracing::info!("the channel stopped sending again: its next source");
+                        crate::models::live::starts_anew();
                         ui.invoke_player_source_failed("The channel stopped sending.".into(), false);
                     }
                 });

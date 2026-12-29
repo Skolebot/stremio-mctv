@@ -1274,9 +1274,16 @@ fn look_at_it(ui: &MainWindow) {
     }
 }
 
+/// When the channel's source stopped last.
+static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Another source has its own first time.
+pub fn starts_anew() {
+    *LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+}
+
 /// The channel that is watched stopped. How long the same source lasted since the last time, if there was one.
 pub fn lasted() -> Option<std::time::Duration> {
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).replace(Instant::now()).map(|last| last.elapsed())
 }
 
