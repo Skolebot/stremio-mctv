@@ -119,6 +119,20 @@ fn kinds() -> std::sync::MutexGuard<'static, HashMap<String, String>> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// Another title's page takes this one's place, without going anywhere: under the player, when the channel is changed.
+pub fn instead(ui: &MainWindow, rt: &Arc<Runtime<DesktopEnv, AppModel>>, navigation: &NavigationController, id: &str, kind: &str) {
+    navigation.instead(id);
+    show_page(ui, rt, navigation, id);
+    load_meta_details_for_video(rt, id.to_owned(), Some(kind.to_owned()), Some(id.to_owned()));
+    // (A page that becomes another title's puts away what it was at: first that, then this.)
+    let (weak, id) = (ui.as_weak(), id.to_owned());
+    slint::Timer::single_shot(std::time::Duration::from_millis(40), move || {
+        if let Some(ui) = weak.upgrade().filter(|ui| ui.get_detail_id() == id.as_str()) {
+            ui.set_detail_asked(true);
+        }
+    });
+}
+
 fn show_page(
     ui: &MainWindow,
     rt: &Arc<Runtime<DesktopEnv, AppModel>>,

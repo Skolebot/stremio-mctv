@@ -2969,16 +2969,48 @@ impl NativePlaybackBridge {
             let thumbnails = self.thumbnails.clone();
             let pip_controller = pip_controller.clone();
             move || {
+                // A channel plays on in the corner, until that is closed too.
+                if let Some(ui) = weak.upgrade()
+                    && navigation.is_player_visible()
+                    && ui.get_player_live()
+                    && ui.get_player_has_video_frame()
+                    && !ui.get_player_pip_active()
+                    && crate::models::live::opened_here(navigation.snapshot().open_title().filter(|_| crate::config::load_config().live_corner))
+                {
+                    if let Some(handle) = lock_autohide_task(&autohide_task).take() {
+                        handle.abort();
+                    }
+                    crate::models::live::mini(&ui, false);
+                    navigation.dispatch_and_project(&ui, NavigationIntent::Back);
+                    ui.invoke_close_player_menus();
+                    set_player_cursor_hidden(&ui, false);
+                    if crate::window_controls::is_fullscreen(&ui) {
+                        crate::window_controls::set_fullscreen(&ui, false);
+                        ui.set_is_fullscreen(false);
+                    }
+                    ui.set_live_corner(true);
+                    ui.invoke_navigation_back();
+                    return;
+                }
+                let cornered = weak.upgrade().is_some_and(|ui| {
+                    let cornered = ui.get_live_corner() && !navigation.is_player_visible();
+                    if cornered {
+                        ui.set_live_corner(false);
+                        ui.set_player_has_video_frame(false);
+                        ui.set_player_video_frame(slint::Image::default());
+                    }
+                    cornered
+                });
                 crate::playlists::closed();
                 // Release the OS media controls and wake lock up front, so an exit
                 // that emits no further playback state can't strand either.
                 media_session.clear();
                 crate::taskbar_media::set_state(crate::taskbar_media::ButtonState::Hidden);
                 let mut was_channel = false;
-                if let Some(ui) = weak.upgrade() {
-                    if !navigation.is_player_visible() {
-                        return;
-                    }
+                if !navigation.is_player_visible() && !cornered {
+                    return;
+                }
+                if !cornered && let Some(ui) = weak.upgrade() {
                     was_channel = ui.get_player_has_video_frame();
                     let _ = ui.window().with_winit_window(|window| {
                         pip_controller.borrow_mut().exit(window, false);
@@ -5190,7 +5222,7 @@ fn install_renderer(
                     let Some(ui) = window_weak.upgrade() else {
                         return;
                     };
-                    let player_visible = ui.get_show_player();
+                    let player_visible = ui.get_show_player() || ui.get_live_corner();
                     if last_player_visible != Some(player_visible) {
                         last_player_visible = Some(player_visible);
                         tracing::info!(player_visible, "player render visibility changed");
@@ -5399,7 +5431,7 @@ fn create_render_context(
         let redraw_weak = redraw_weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = redraw_weak.upgrade()
-                && ui.get_show_player()
+                && (ui.get_show_player() || ui.get_live_corner())
             {
                 ui.window().request_redraw();
             }

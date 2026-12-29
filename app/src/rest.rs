@@ -66,6 +66,10 @@ fn look(ui: &MainWindow) -> bool {
     let shown = ui.global::<Shown>();
     if shown.get_away() != away {
         shown.set_away(away);
+        // (Nobody sees the corner then, and nobody asked for only its sound.)
+        if away && ui.get_live_corner() {
+            ui.invoke_player_close();
+        }
         let stop = ui.get_settings_pause_on_minimize() || !ui.get_settings_play_in_background();
         if away && stop {
             pause(ui);

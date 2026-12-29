@@ -139,6 +139,26 @@ export global Live {
     in-out property <[LiveMatch]> others;
     in-out property <[LiveTeam]> teams;
     callback follow(string);
+    // While a channel plays: the guide at the foot of the picture, what it's of, and which card is chosen.
+    in-out property <bool> mini;
+    in-out property <[string]> mini-kinds;
+    in-out property <string> mini-kind;
+    in-out property <[LiveCard]> mini-cards;
+    in-out property <int> mini-at;
+    // The channel that plays.
+    in-out property <string> current;
+    callback mini-shown(bool);
+    callback mini-chosen(string);
+    callback flip(int);
+    callback last();
+    callback tune(string, string);
+    // Which channel it is now, for a moment. (Counted, so that each one is seen.)
+    in-out property <int> told;
+    in-out property <string> told-channel;
+    in-out property <string> told-title;
+    in-out property <image> told-logo;
+    // The channel plays on in the corner.
+    callback corner-back();
     // Another part is looked at.
     callback turned();
     // Channel and beginning.
@@ -563,16 +583,16 @@ component GuideView inherits Rectangle {
             u: root.u;
             radius: 14 * u;
             under: @linear-gradient(170deg, #4a4a4f 0%, #2c2c2e 100%);
-            picture: parent.pick.show.picture;
+            picture: pick.show.picture;
             hovered: into.has-hover;
             pressed: into.pressed;
             grow: 0.02;
             px: into.mouse-x / max(1px, into.width);
             py: into.mouse-y / max(1px, into.height);
-            if (parent.pick.show.a.name != "") : Sides { a: parent.pick.show.a; b: parent.pick.show.b; }
-            if (parent.pick.show.a.name != "") : Crest { x: parent.width * 0.23 - self.width / 2; size: 60 * u; team: parent.pick.show.a; pale: true; }
-            if (parent.pick.show.a.name != "") : Crest { x: parent.width * 0.77 - self.width / 2; size: 60 * u; team: parent.pick.show.b; pale: true; }
-            if (parent.pick.show.a.name == "" && parent.pick.show.picture.width == 0) : Sign { u: root.u; logo: pick.logo; name: pick.channel; size: 22 * u; width: parent.width * 0.6; height: parent.height * 0.5; }
+            if (pick.show.a.name != "") : Sides { a: pick.show.a; b: pick.show.b; }
+            if (pick.show.a.name != "") : Crest { x: parent.width * 0.23 - self.width / 2; size: 60 * u; team: pick.show.a; pale: true; }
+            if (pick.show.a.name != "") : Crest { x: parent.width * 0.77 - self.width / 2; size: 60 * u; team: pick.show.b; pale: true; }
+            if (pick.show.a.name == "" && pick.show.picture.width == 0) : Sign { u: root.u; logo: pick.logo; name: pick.channel; size: 22 * u; width: parent.width * 0.6; height: parent.height * 0.5; }
         }
         into := TouchArea { x: 0; width: shown.width; enabled: parent.pick.show.live; mouse-cursor: parent.pick.show.live ? pointer : default; clicked => { root.watch(parent.pick.channel-id, parent.pick.media-type); } }
         VerticalLayout {
@@ -800,9 +820,12 @@ component GlowCard inherits Rectangle {
     in property <length> u;
     in property <LiveCard> item;
     callback clicked;
+    // Chosen with the keys, and the one that plays.
+    in property <bool> chosen;
+    in property <bool> plays;
     private property <bool> match: root.item.a.name != "";
     private property <bool> over: hit.has-hover && !Motion.scrolling;
-    private property <float> rise: hit.pressed ? 0.2 : root.over ? 1 : 0;
+    private property <float> rise: hit.pressed ? 0.2 : root.over || root.chosen ? 1 : 0;
     animate rise { duration: 340ms; easing: Motion.spring; }
     private property <float> px: root.over ? clamp(hit.mouse-x / max(1px, hit.width), 0, 1) : 0.5;
     private property <float> py: root.over ? clamp(hit.mouse-y / max(1px, hit.height), 0, 1) : 0.5;
@@ -849,8 +872,9 @@ component GlowCard inherits Rectangle {
         Text { x: 15 * u; y: parent.height - (root.item.live ? 35 : 26) * u; width: parent.width - 30 * u; text: root.item.channel + ", " + (root.item.reminded ? @tr("You’ll be reminded") : root.item.note); color: #ffffffd9; font-family: Tv.text-font; font-size: 12 * u; font-weight: 500; overflow: elide; }
         if (root.item.live) : Rectangle {
             x: 15 * u; y: parent.height - 15 * u; width: parent.width - 30 * u; height: 3 * u; border-radius: 1.5 * u; background: #ffffff4d; clip: true;
-            Rectangle { x: 0; width: parent.width * clamp(root.item.part, 0, 1); background: white; }
+            Rectangle { x: 0; width: parent.width * clamp(root.item.part, 0, 1); background: root.plays ? #ff453a : white; }
         }
+        if (root.chosen) : Rectangle { x: -3 * u; y: -3 * u; width: parent.width + 6 * u; height: parent.height + 6 * u; border-radius: 21 * u; border-width: 2.5 * u; border-color: white; }
     }
     accessible-role: button;
     accessible-label: root.item.title + ", " + root.item.channel + ", " + root.item.note;
@@ -886,6 +910,77 @@ component GlowRow inherits Rectangle {
                 else { Live.remind(self.item.channel-id, self.item.media-type, self.item.channel, self.item.title, self.item.begins); }
             }
         }
+    }
+}
+
+// What the other channels show, over the foot of the picture.
+export component MiniGuide inherits Rectangle {
+    in property <length> u;
+    height: 262 * u;
+    private property <float> out: Live.mini ? 1 : 0;
+    animate out { duration: 420ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    visible: root.out > 0.002;
+    if (root.visible) : Rectangle {
+        y: (1 - root.out) * 200 * u;
+        height: root.height;
+        background: @linear-gradient(180deg, #00000000 0%, #0000008c 34%, #000000d9 100%);
+        TouchArea { }
+        GlassSwitch {
+            x: 40 * u; y: 34 * u; u: root.u; room: 14 * u; size: 12.5 * u; height: 32 * u;
+            options: Live.mini-kinds;
+            nameless: @tr("On Now");
+            value: Live.mini-kind;
+            chosen(name) => { Live.mini-chosen(name); }
+        }
+        strip := TvStrip {
+            private property <int> chosen: Live.mini-at;
+            y: 72 * u;
+            height: 176 * u;
+            unit: 14 * u;
+            edge: 40 * u;
+            card-width: 204 * u;
+            count: Live.mini-cards.length;
+            init => { self.reveal(Live.mini-at); }
+            changed chosen => { self.reveal(self.chosen); }
+            for slot in strip.slots : GlowCard {
+                private property <int> i: strip.at(slot);
+                x: strip.place(self.i);
+                y: 14 * u;
+                width: 204 * u;
+                height: 134 * u;
+                u: root.u;
+                item: Live.mini-cards[self.i];
+                chosen: self.i == Live.mini-at;
+                plays: self.item.channel-id == Live.current;
+                clicked => { Live.tune(self.item.channel-id, self.item.media-type); }
+            }
+        }
+        if (Live.mini-cards.length == 0) : Text { y: 120 * u; text: @tr("Nothing here yet"); color: #ffffff99; font-family: Tv.text-font; font-size: 14 * u; }
+    }
+}
+
+// Which channel it is now: for a moment, at the top.
+export component ChannelSign inherits Rectangle {
+    in property <length> u;
+    private property <int> told: Live.told;
+    private property <bool> here;
+    private property <float> out: root.here ? 1 : 0;
+    animate out { duration: 320ms; easing: cubic-bezier(0.2, 1.1, 0.4, 1); }
+    changed told => { if (self.told > 0) { root.here = true; rest.running = true; rest.restart(); } }
+    rest := Timer { interval: 2400ms; running: false; triggered => { self.running = false; root.here = false; } }
+    width: words.preferred-width + 44 * u;
+    height: 52 * u;
+    y: (16 - 22 * (1 - root.out)) * u;
+    visible: root.out > 0.002;
+    border-radius: 26 * u;
+    background: Tv.glass-panel;
+    opacity: clamp(root.out, 0, 1);
+    words := HorizontalLayout {
+        width: self.preferred-width;
+        spacing: 13 * u;
+        if (Live.told-logo.width > 0) : VerticalLayout { alignment: center; Image { width: 54 * u; height: 30 * u; source: Live.told-logo; image-fit: contain; } }
+        Text { text: Live.told-channel; color: white; font-family: Tv.font; font-size: 18 * u; font-weight: 700; vertical-alignment: center; }
+        if (Live.told-title != "") : Text { text: Live.told-title; color: #ffffffbf; font-family: Tv.text-font; font-size: 14 * u; font-weight: 500; vertical-alignment: center; }
     }
 }
 

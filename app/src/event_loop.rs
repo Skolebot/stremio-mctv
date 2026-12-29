@@ -309,6 +309,18 @@ pub fn install_hover_preview_callbacks(
     choices.set_mark_fillers(crate::config::load_config().mark_fillers);
     choices.set_find_tv_pictures(crate::config::load_config().find_tv_pictures);
     choices.set_race_sources(crate::config::load_config().race_sources);
+    choices.set_live_corner(crate::config::load_config().live_corner);
+    choices.on_change_live_corner({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_live_corner(on);
+            }
+            let mut config = crate::config::load_config();
+            config.live_corner = on;
+            crate::config::save_config(&config);
+        }
+    });
     choices.on_change_race_sources({
         let ui_weak = ui_weak.clone();
         move |on| {

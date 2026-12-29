@@ -223,6 +223,10 @@ impl PreviewPlayer {
 
     /// The trailer behind a title's page or the banner, once somebody stays there.
     pub fn begin_behind(&self, ui: &MainWindow, trailer: &TrailerPreview) {
+        // (Not beside a channel that plays on in the corner.)
+        if ui.get_live_corner() {
+            return;
+        }
         let Some(url) = trailer.stream_url.clone() else { return };
         let Some(controller) = self.controller() else { return };
         let source = {

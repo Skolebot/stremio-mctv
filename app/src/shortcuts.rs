@@ -449,6 +449,7 @@ fn normalized_key(key: &winit::keyboard::Key) -> Option<String> {
                 NamedKey::ArrowUp => "arrow-up",
                 NamedKey::ArrowDown => "arrow-down",
                 NamedKey::Backspace => "backspace",
+                NamedKey::Enter => "enter",
                 NamedKey::PageUp => "page-up",
                 NamedKey::PageDown => "page-down",
                 NamedKey::Home => "home",
@@ -925,6 +926,13 @@ pub fn install_platform_shortcuts(ui: &MainWindow, media_session: Arc<MediaSessi
                         return EventResult::PreventDefault;
                     }
                     return EventResult::Propagate;
+                }
+                if ui.get_show_player()
+                    && !ui.get_player_menu_open()
+                    && !(chord.ctrl || chord.alt || chord.shift || chord.meta)
+                    && crate::models::live::key(&ui, &chord.key, event.state == winit::event::ElementState::Pressed)
+                {
+                    return EventResult::PreventDefault;
                 }
                 let binding = dispatch_config
                     .read()

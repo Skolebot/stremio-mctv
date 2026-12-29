@@ -695,6 +695,45 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
     live.on_want(|picture| {
         image_cache::wanted(image_cache::Size::Broad, &picture);
     });
+    FLIPPING.with_borrow_mut(|flipping| flipping.controls = Some((runtime.clone(), navigation.clone())));
+    live.on_flip({
+        let weak = weak.clone();
+        move |by| drop(weak.upgrade().map(|ui| flip(&ui, by)))
+    });
+    live.on_last({
+        let weak = weak.clone();
+        move || drop(weak.upgrade().map(|ui| last(&ui)))
+    });
+    live.on_tune({
+        let weak = weak.clone();
+        move |id, kind| drop(weak.upgrade().map(|ui| tune(&ui, &id, &kind)))
+    });
+    live.on_mini_shown({
+        let weak = weak.clone();
+        move |out| drop(weak.upgrade().map(|ui| mini(&ui, out)))
+    });
+    live.on_mini_chosen({
+        let weak = weak.clone();
+        move |kind| {
+            FLIPPING.with_borrow_mut(|flipping| flipping.kind = kind.to_string());
+            if let Some(ui) = weak.upgrade() {
+                fill(&ui, true);
+            }
+        }
+    });
+    live.on_corner_back({
+        let (weak, navigation) = (weak.clone(), navigation.clone());
+        move || {
+            let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+            let (Some(ui), Some(on)) = (weak.upgrade(), on) else { return };
+            OPENED.set(on.clone());
+            ui.set_live_corner(false);
+            navigation.dispatch_and_project(&ui, crate::NavigationIntent::OpenDetails { media_id: on });
+            navigation.dispatch_and_project(&ui, crate::NavigationIntent::OpenPlayer);
+            ui.invoke_focus_app_shortcuts();
+            ui.invoke_player_activity();
+        }
+    });
     live.on_turned({
         let weak = weak.clone();
         // (What's on and the matches are of today, and of all channels.)
@@ -805,6 +844,253 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
     });
 }
 
+/// What changing channels needs to know.
+#[derive(Default)]
+struct Flipping {
+    controls: Option<(Arc<Runtime<DesktopEnv, AppModel>>, NavigationController)>,
+    /// The channels that were watched, the newest first. (The second is where "last channel" goes.)
+    recent: Vec<String>,
+    /// The one that was turned to, until it is asked for.
+    to: Option<(String, String)>,
+    timer: slint::Timer,
+    /// The one whose picture is there.
+    played: String,
+    /// What the guide in the player shows.
+    kind: String,
+    at: usize,
+}
+
+thread_local! { static FLIPPING: RefCell<Flipping> = RefCell::default(); }
+
+const RECENT: &str = "Recents";
+
+/// The channels in the order they are leafed through, and which of them is on.
+fn row() -> (Vec<(String, String)>, Option<usize>) {
+    let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let all: Vec<(String, String)> = state().channels.iter().map(|channel| (channel.id.clone(), channel.kind.clone())).collect();
+    let at = on.and_then(|on| all.iter().position(|(id, _)| *id == on));
+    (all, at)
+}
+
+pub fn flip(ui: &MainWindow, by: i32) {
+    let (all, Some(at)) = row() else { return };
+    let to = (at as i64 + i64::from(by)).rem_euclid(all.len() as i64) as usize;
+    tune(ui, &all[to].0, &all[to].1);
+}
+
+fn last(ui: &MainWindow) {
+    let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    let before = FLIPPING.with_borrow(|flipping| flipping.recent.iter().find(|id| Some(*id) != on.as_ref()).cloned());
+    let kind = before.as_ref().and_then(|before| state().channels.iter().find(|channel| channel.id == *before).map(|channel| channel.kind.clone()));
+    if let (Some(before), Some(kind)) = (before, kind) {
+        tune(ui, &before, &kind);
+    }
+}
+
+/// Another channel in the same player. It says at once which one it is; it is asked for as soon as the keys rest.
+fn tune(ui: &MainWindow, id: &str, kind: &str) {
+    let same = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_deref() == Some(id);
+    mini(ui, false);
+    if same {
+        return;
+    }
+    let now = Utc::now();
+    let found = state().channels.iter().find(|channel| channel.id == id).map(|channel| {
+        let title = channel.shows.iter().find(|show| show.from <= now && show.to > now).map(|show| show.title.clone()).unwrap_or_default();
+        (channel.name.clone(), if channel.own_logo { channel.logo.clone() } else { String::new() }, title)
+    });
+    let Some((name, logo, title)) = found else { return };
+    *ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(id.to_owned());
+    let live = ui.global::<crate::Live>();
+    live.set_current(id.into());
+    live.set_told_channel(name.as_str().into());
+    live.set_told_logo(image_cache::wanted(image_cache::Size::Icon, &logo));
+    live.set_told_title(title.into());
+    live.set_told(live.get_told() + 1);
+    ui.set_player_heading(name.as_str().into());
+    ui.set_player_title(name.into());
+    programme(ui);
+    let weak = ui.as_weak();
+    FLIPPING.with_borrow_mut(|flipping| {
+        flipping.to = Some((id.to_owned(), kind.to_owned()));
+        flipping.timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(260), move || {
+            let (to, controls) = FLIPPING.with_borrow_mut(|flipping| (flipping.to.take(), flipping.controls.clone()));
+            let (Some(ui), Some((id, kind)), Some((runtime, navigation))) = (weak.upgrade(), to, controls) else { return };
+            if ui.get_show_player() {
+                OPENED.set(id.clone());
+                crate::models::details::instead(&ui, &runtime, &navigation, &id, &kind);
+                stays_away(&ui, id);
+            }
+        });
+    });
+}
+
+/// Says so when a channel turns out to have nothing to play, and goes back to the one that is still there.
+fn stays_away(ui: &MainWindow, id: String) {
+    let weak = ui.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_secs(14), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        let (played, controls) = FLIPPING.with_borrow(|flipping| (flipping.played.clone(), flipping.controls.clone()));
+        if !ui.get_show_player() || on.as_ref() != Some(&id) || played == id {
+            return;
+        }
+        let name = |id: &str| state().channels.iter().find(|channel| channel.id == id).map(|channel| channel.name.clone());
+        let (Some(there), Some(gone), Some((_, navigation))) = (name(&played), name(&id), controls) else { return };
+        ui.set_detail_asked(false);
+        navigation.instead(&played);
+        OPENED.set(played.clone());
+        *ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(played.clone());
+        ui.global::<crate::Live>().set_current(played.into());
+        ui.set_player_heading(there.as_str().into());
+        ui.set_player_title(there.into());
+        programme(&ui);
+        let words: slint::SharedString = format!("{gone} Isn’t Sending Right Now").into();
+        ui.set_player_status_message(words.clone());
+        let weak = ui.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_secs(4), move || {
+            if let Some(ui) = weak.upgrade().filter(|ui| ui.get_player_status_message() == words) {
+                ui.set_player_status_message("".into());
+            }
+        });
+    });
+}
+
+/// The guide at the foot of the player comes or goes.
+pub fn mini(ui: &MainWindow, out: bool) {
+    let live = ui.global::<crate::Live>();
+    if out {
+        FLIPPING.with_borrow_mut(|flipping| flipping.kind.clear());
+        fill(ui, true);
+    }
+    if live.get_mini() != out {
+        live.set_mini(out);
+        ui.invoke_player_activity();
+    }
+}
+
+/// What it shows: what is on now on the channels of one kind.
+fn fill(ui: &MainWindow, anew: bool) {
+    let live = ui.global::<crate::Live>();
+    let (kind, recent) = FLIPPING.with_borrow(|flipping| (flipping.kind.clone(), flipping.recent.clone()));
+    let state = state();
+    let source = state.sources.get(state.at);
+    let mut kinds = if state.order.is_empty() { chips(source, &state.channels) } else { state.order.clone() };
+    kinds.truncate(14);
+    if state.channels.iter().any(|channel| crate::live_kept::is_favorite(&channel.id)) {
+        kinds.insert(0, FAVORITES.to_owned());
+    }
+    if recent.len() > 1 {
+        kinds.insert(0, RECENT.to_owned());
+    }
+    kinds.insert(0, String::new());
+    let now = Utc::now();
+    let mut seen: Vec<&Channel> = match kind.as_str() {
+        RECENT => recent.iter().filter_map(|id| state.channels.iter().find(|channel| channel.id == *id)).collect(),
+        FAVORITES => state.channels.iter().filter(|channel| crate::live_kept::is_favorite(&channel.id)).collect(),
+        "" => state.channels.iter().collect(),
+        kind => state.channels.iter().filter(|channel| of_genre(channel, kind)).collect(),
+    };
+    seen.truncate(400);
+    let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone().unwrap_or_default();
+    let cards: Vec<LiveCard> = seen
+        .iter()
+        .map(|channel| {
+            let logo = if channel.own_logo { channel.logo.as_str() } else { "" };
+            let mut card = LiveCard {
+                channel_id: channel.id.as_str().into(),
+                media_type: channel.kind.as_str().into(),
+                channel: channel.name.as_str().into(),
+                title: channel.name.as_str().into(),
+                note: "Live".into(),
+                live: true,
+                logo: image_cache::kept(image_cache::Size::Icon, logo),
+                logo_url: logo.into(),
+                ..Default::default()
+            };
+            if let Some(show) = channel.shows.iter().find(|show| show.from <= now && show.to > now) {
+                let picture = super::channel::picture_of(show);
+                card.title = show.title.as_str().into();
+                card.note = remaining((show.to - now).num_minutes()).into();
+                card.part = (now - show.from).num_seconds() as f32 / (show.to - show.from).num_seconds().max(1) as f32;
+                card.picture = image_cache::kept(image_cache::Size::Wide, &picture);
+                card.picture_url = picture.into();
+                (card.a, card.b) = sides(show);
+                if !card.a.name.is_empty() {
+                    card.title = format!("{} – {}", card.a.name, card.b.name).into();
+                }
+            }
+            card
+        })
+        .collect();
+    let at = cards.iter().position(|card| card.channel_id == on.as_str()).unwrap_or(0);
+    // (The pictures around it are asked for; the others when it gets there.)
+    drop(state);
+    if anew {
+        FLIPPING.with_borrow_mut(|flipping| flipping.at = at);
+    }
+    live.set_mini_kinds(list(kinds.into_iter().map(Into::into).collect()));
+    live.set_mini_kind(kind.into());
+    if let Some(new) = keep(&live.get_mini_cards(), cards) {
+        live.set_mini_cards(new);
+    }
+    go(ui, 0);
+}
+
+/// Another card is chosen with the keys.
+fn go(ui: &MainWindow, by: i64) {
+    let live = ui.global::<crate::Live>();
+    let cards = live.get_mini_cards();
+    let many = cards.row_count();
+    if many == 0 {
+        return;
+    }
+    let at = FLIPPING.with_borrow_mut(|flipping| {
+        flipping.at = (flipping.at as i64 + by).rem_euclid(many as i64) as usize;
+        flipping.at
+    });
+    for i in at.saturating_sub(7)..(at + 9).min(many) {
+        if let Some(card) = cards.row_data(i) {
+            image_cache::wanted(image_cache::Size::Wide, &card.picture_url);
+            image_cache::wanted(image_cache::Size::Icon, &card.logo_url);
+        }
+    }
+    live.set_mini_at(at as i32);
+}
+
+/// The keys of somebody who watches a channel. Returns whether it was one of them.
+pub fn key(ui: &MainWindow, key: &str, down: bool) -> bool {
+    if !ui.get_player_live() || ui.get_player_pip_active() || row().1.is_none() {
+        return false;
+    }
+    let live = ui.global::<crate::Live>();
+    let open = live.get_mini();
+    let ours = match key {
+        "arrow-up" | "arrow-down" | "page-up" | "page-down" | "backspace" | "g" => true,
+        "arrow-left" | "arrow-right" | "enter" | "escape" => open,
+        _ => false,
+    };
+    if !ours || !down {
+        return ours;
+    }
+    match key {
+        "g" => mini(ui, !open),
+        "arrow-left" => go(ui, -1),
+        "arrow-right" => go(ui, 1),
+        "enter" => {
+            if let Some(card) = usize::try_from(live.get_mini_at()).ok().and_then(|at| live.get_mini_cards().row_data(at)) {
+                tune(ui, &card.channel_id, &card.media_type);
+            }
+        }
+        _ if open => mini(ui, false),
+        "arrow-up" | "page-up" => flip(ui, -1),
+        "arrow-down" | "page-down" => flip(ui, 1),
+        "backspace" => last(ui),
+        _ => {}
+    }
+    true
+}
+
 /// The channel that is being watched, if it is one.
 static ON: Mutex<Option<String>> = Mutex::new(None);
 
@@ -812,6 +1098,17 @@ static ON: Mutex<Option<String>> = Mutex::new(None);
 pub fn playing(ui: &MainWindow, channel: Option<&str>) {
     *ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = channel.map(str::to_owned);
     ui.set_player_live(channel.is_some());
+    if let Some(channel) = channel {
+        FLIPPING.with_borrow_mut(|flipping| {
+            channel.clone_into(&mut flipping.played);
+            flipping.recent.retain(|id| id != channel);
+            flipping.recent.insert(0, channel.to_owned());
+            flipping.recent.truncate(12);
+        });
+        ui.global::<crate::Live>().set_current(channel.into());
+        // (Only a channel of the guide has others beside it.)
+        if row().1.is_some() { fill(ui, true) } else { ui.global::<crate::Live>().set_mini_kinds(ModelRc::default()) }
+    }
     programme(ui);
 }
 
@@ -859,7 +1156,7 @@ pub fn patch(ui: &MainWindow, wide: &HashMap<&str, slint::Image>, icons: &HashMa
         }
     }
     let live = ui.global::<crate::Live>();
-    for cards in [live.get_on(), live.get_sports(), live.get_more(), live.get_films(), live.get_soon()] {
+    for cards in [live.get_on(), live.get_sports(), live.get_more(), live.get_films(), live.get_soon(), live.get_mini_cards()] {
         for i in 0..cards.row_count() {
             let Some(mut card) = cards.row_data(i) else { continue };
             if let Some(picture) = wide.get(card.picture_url.as_str()) {

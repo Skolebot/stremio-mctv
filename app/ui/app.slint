@@ -1,7 +1,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Motion, Shown, Behind, Choices, Extras, Pad } from "components/motion.slint";
 import { Theme, IconData } from "theme.slint";
-import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait } from "components/cinema.slint";
+import { TvSidebar, TvTitleBar, Lights, TvEdges, FeaturedItem, Tv, Portrait, RoundButton } from "components/cinema.slint";
 import { MediaCardItem } from "components/media_card.slint";
 import { CardMenu, MenuPanel, MenuRow, MenuLine, MenuHead, Notice } from "components/menu.slint";
 import { Menus, MenuEntry } from "components/menu_state.slint";
@@ -496,6 +496,8 @@ export component MainWindow inherits Window {
     in property <string> player-clock;
     in property <string> player-ends;
     in-out property <bool> player-live;
+    // The channel plays on, small, in the corner of the pages.
+    in-out property <bool> live-corner;
     in property <string> player-live-from;
     in property <string> player-live-to;
     in property <float> player-live-part;
@@ -1357,6 +1359,7 @@ export component MainWindow inherits Window {
     }
 
     changed effective-show-player => {
+        if (root.effective-show-player) { root.live-corner = false; }
         Pad.ring = false;
         if (root.effective-show-player) {
             root.close-player-menus();
@@ -2387,6 +2390,37 @@ export component MainWindow inherits Window {
             x: parent.width - self.width - 22 * self.u;
             y: 62 * self.u;
             z: 1100;
+        }
+
+        if (root.live-corner && !root.effective-show-player) : corner := Rectangle {
+            private property <length> u: root.ui-unit / 14;
+            private property <float> out: 0;
+            init => { self.out = 1; }
+            animate out { duration: 420ms; easing: cubic-bezier(0.2, 1.1, 0.35, 1); }
+            z: 900;
+            width: 300 * self.u;
+            height: self.width * 9 / 16;
+            x: root.width - self.width - 22 * self.u;
+            y: root.height - self.height - 22 * self.u + (1 - self.out) * 40 * self.u;
+            opacity: clamp(self.out, 0, 1);
+            Rectangle { background: black; border-radius: 16 * corner.u; drop-shadow-blur: 36 * corner.u; drop-shadow-offset-y: 12 * corner.u; drop-shadow-color: #000000a6; }
+            Rectangle {
+                border-radius: 16 * corner.u;
+                clip: true;
+                background: black;
+                Image { width: 100%; height: 100%; source: root.player-video-frame; image-fit: cover; }
+                Rectangle { opacity: over.has-hover || shut.has-hover ? 1 : 0; animate opacity { duration: 180ms; } background: @linear-gradient(180deg, #00000066 0%, #00000000 40%, #00000000 55%, #000000b3 100%); }
+                Text { x: 14 * corner.u; y: parent.height - 30 * corner.u; width: parent.width - 28 * corner.u; text: root.player-heading; color: white; opacity: over.has-hover || shut.has-hover ? 1 : 0; font-family: Tv.font; font-size: 14 * corner.u; font-weight: 700; overflow: elide; }
+            }
+            Rectangle { border-radius: 16 * corner.u; border-width: 1px; border-color: #ffffff2e; }
+            over := TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: @tr("Back to {}", root.player-heading); accessible-action-default => { Live.corner-back(); } clicked => { Live.corner-back(); } }
+            shut := RoundButton {
+                x: 10 * corner.u; y: 10 * corner.u; width: 28 * corner.u; height: 28 * corner.u; u: corner.u; icon-size: 13 * corner.u;
+                opacity: over.has-hover || self.has-hover ? 1 : 0;
+                icon: @image-url("assets/images/icons/close.svg");
+                accessible-name: @tr("Stop");
+                clicked => { player-close(); }
+            }
         }
 
         if (root.effective-show-player) : PlayerPage {

@@ -300,7 +300,8 @@ pub fn setup_ui_callbacks(
                         ui.set_player_loading(true);
                         ui.set_player_buffering(false);
                         ui.set_player_buffering_percent(0.0);
-                        ui.set_player_controls_visible(true);
+                        // (Changing channels doesn't bring all of it out each time.)
+                        ui.set_player_controls_visible(channel.is_none() || !navigation.is_player_visible());
                         ui.set_player_is_series(is_series);
                         if is_series {
                             ui.set_player_seasons(ui.get_detail_seasons());

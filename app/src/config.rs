@@ -40,6 +40,8 @@ pub struct AppConfig {
     pub ask_still_watching: bool,
     /// Trailers play by themselves behind a title's page and the banner.
     pub trailers_behind: bool,
+    /// A channel plays on in the corner when the player is left.
+    pub live_corner: bool,
     /// Pictures for what is on TV, by its name, where the add-on has none.
     pub find_tv_pictures: bool,
     /// A mark on filler episodes of anime.
@@ -193,6 +195,7 @@ impl Default for AppConfig {
             night_sound: false,
             ask_still_watching: true,
             trailers_behind: true,
+            live_corner: true,
             find_tv_pictures: true,
             mark_fillers: true,
             find_people: true,

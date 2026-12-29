@@ -9,6 +9,7 @@ import { EpisodeItem, StreamLink, SourceRow, EpisodeMark } from "details.slint";
 import { MenuHead, MenuLine, MenuRow, MenuPanel } from "../components/menu.slint";
 import { ChapterItem, ChapterStrip, PauseScreen, StillWatching } from "../components/player_extras.slint";
 import { Menus } from "../components/menu_state.slint";
+import { Live, MiniGuide, ChannelSign } from "live.slint";
 
 export struct CastDevice {
     id: string,
@@ -1115,7 +1116,7 @@ export component PlayerPage inherits Rectangle {
     }
 
     // The three round buttons in the middle.
-    if (controls-visible && !pip-active && has-video-frame && error-message == "") : HorizontalLayout {
+    if (controls-visible && !pip-active && has-video-frame && error-message == "" && !(root.live && Live.mini)) : HorizontalLayout {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         width: self.preferred-width;
@@ -1263,7 +1264,9 @@ export component PlayerPage inherits Rectangle {
     // Official web control-bar geometry: a 10rem fade, a 2.5rem seek row and
     // a 4rem button row with 2rem page gutters. Explicit anchors keep the
     // timeline and right-side controls full-width on every Slint renderer.
-    if (controls-visible && !pip-active) : Rectangle {
+    if (root.live && !pip-active) : MiniGuide { x: 0; y: parent.height - self.height; width: parent.width; u: Tv.p; z: 170; }
+    if (root.live && !pip-active) : ChannelSign { x: (parent.width - self.width) / 2; u: Tv.p; z: 172; }
+    if (controls-visible && !pip-active && !(root.live && Live.mini)) : Rectangle {
         y: parent.height - (160 * Tv.p);
         width: 100%;
         height: (160 * Tv.p);
@@ -1461,6 +1464,7 @@ export component PlayerPage inherits Rectangle {
         }
 
 
+        // A channel: the next and the last one, the one before, and what the others show.
         // At the bottom right: subtitles and sound as Apple has them, and "more",
         // which also brings out what Apple's player doesn't have.
         HorizontalLayout {
@@ -1498,6 +1502,18 @@ export component PlayerPage inherits Rectangle {
                     tooltip: video-scale-mode == 0 ? @tr("PLAYER_SCALE_FIT" => "Fit") : (video-scale-mode == 1 ? @tr("PLAYER_SCALE_CROP" => "Crop") : @tr("PLAYER_SCALE_STRETCH" => "Stretch"));
                     clicked => { video-scale-mode = Math.mod(video-scale-mode + 1, 3); change-video-scale(video-scale-mode); }
                 }
+                }
+            }
+            if (root.live && Live.mini-kinds.length > 0) : Capsule {
+                width: (134 * Tv.p);
+                HorizontalLayout {
+                padding: 1px;
+                padding-left: (6 * Tv.p);
+                padding-right: (6 * Tv.p);
+                PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/chevron-up.svg"); tooltip: @tr("Previous Channel"); clicked => { Live.flip(-1); } }
+                PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/chevron-down.svg"); tooltip: @tr("Next Channel"); clicked => { Live.flip(1); } }
+                PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/history.svg"); tooltip: @tr("Last Channel"); clicked => { Live.last(); } }
+                PlayerIconButton { icon-source: @image-url("../assets/images/icons/tv/list-video.svg"); tooltip: @tr("What’s On"); clicked => { root.only-menu(""); Live.mini-shown(true); } }
                 }
             }
             if (is-series) : Capsule {

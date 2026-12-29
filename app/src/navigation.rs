@@ -278,6 +278,19 @@ impl NavigationController {
         }
     }
 
+    /// The page that is open (it can be under the player) is another title's from now on.
+    pub fn instead(&self, id: &str) {
+        let mut state = self.write_state();
+        let open = state.routes.iter_mut().rev().find_map(|route| match route {
+            Route::Details { media_id } => Some(media_id),
+            _ => None,
+        });
+        if let Some(open) = open {
+            id.clone_into(open);
+            state.revision = state.revision.wrapping_add(1);
+        }
+    }
+
     pub fn dispatch_and_project(
         &self,
         ui: &MainWindow,
@@ -491,6 +504,17 @@ mod tests {
         assert_eq!(routes.len(), 1 + DEEPEST);
         assert_eq!(routes[0], Route::Tab(Tab::Board));
         assert_eq!(navigation.snapshot().open_title(), Some("movie-39"));
+    }
+
+    #[test]
+    fn the_page_under_the_player_can_become_another_one() {
+        let navigation = NavigationController::new(Tab::Board.index());
+        navigation.dispatch(NavigationIntent::OpenDetails { media_id: "one".to_owned() });
+        navigation.dispatch(NavigationIntent::OpenPlayer);
+        navigation.instead("two");
+        assert!(navigation.is_player_visible());
+        assert_eq!(navigation.snapshot().open_title(), Some("two"));
+        assert!(navigation.details_presentation("two").is_some());
     }
 
     #[test]

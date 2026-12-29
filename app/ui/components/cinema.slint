@@ -645,6 +645,8 @@ export component TvStrip inherits TouchArea {
     private property <length> most: max(0px, strip.viewport-width - strip.width);
     private property <length> now: min(root.to, root.most);
     public pure function place(i: int) -> length { return root.edge + i * (root.card-width + root.gap); }
+    // That one in the middle, as far as it goes.
+    public function reveal(i: int) { root.to = clamp(root.place(i) + root.card-width / 2 - root.width / 2, 0px, root.most); }
     changed count => { root.to = 0px; }
     mouse-cursor: default;
     scroll-event(e) => {

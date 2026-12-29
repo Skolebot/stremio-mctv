@@ -812,6 +812,12 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
+                        label: @tr("Channels play on in the corner");
+                        description: @tr("When you leave the player, a channel stays small at the bottom right.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.live-corner; toggled => { Choices.change-live-corner(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
                         label: @tr("Trailers play by themselves");
                         description: @tr("Behind a title's page, and in Home's banner while the pointer rests on it.");
                         ToggleSwitch { unit: root.unit; checked: Behind.on; toggled => { Behind.switched(self.on); } }
