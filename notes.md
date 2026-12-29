@@ -2,6 +2,20 @@
 
 **New here, or on an older version?** Download `Stremio-TV-Windows.exe` below and run it. Your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
+### New in 1.6.0: Live TV, made new
+
+For add-ons with channels. With a programme guide you get:
+
+- **Watch:** a big banner that shows what's on, without sound, and rows for what's on now, sports, films tonight and what starts soon.
+- **Guide:** every channel's day. What's on now shows its picture and glows where the red line crosses it.
+- **Sports:** pick your teams and get a reminder before they play. Live scores for football and basketball, from [SportScore](https://sportscore.com/).
+- **Up and Down** change the channel, **Backspace** goes back to the last one, and **G** opens a small guide over the picture. (The volume is on the mouse wheel then.)
+- **V** adds another channel, up to four at once. Left and Right choose which one you hear.
+- **A channel plays on in the corner** when you leave the player. You can turn that off in Settings.
+- **Start Over**, for add-ons that keep their programmes.
+- **Channels and programmes in the search.**
+- A channel has a page of its own, with what's on and what comes. A channel that drops is called again by itself.
+
 ### New in 1.5.3
 
 - **Live TV without a programme guide** is calm now: your favourites first, then sports, then country by country. Channels go by their plain names, everywhere in the app, and closing a channel takes you back to the channels. In Continue Watching a channel says LIVE.
@@ -46,7 +60,8 @@
 - It installs beside the normal Stremio and keeps its own data.
 - It comes without movies and shows: like Stremio, it only shows what your own add-ons find.
 - To find new versions, the app asks GitHub when it starts and every six hours. You can turn that off: Settings > General > Update automatically.
-- New in what it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's and Trakt's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
+- Live scores ask sportscore.com for the list of matches being played, only while you look at the Sports page. It never says which teams you follow. Settings > Live scores turns it off.
+- What else it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's and Trakt's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
 - For the NVIDIA Shield there is [a version of its own](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v1.5.3).
 
 `SHA256SUMS.txt` lets you check that the download is complete.
