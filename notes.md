@@ -2,6 +2,12 @@
 
 **New here, or on an older version?** Download `Stremio-TV-Windows.exe` below and run it. Your settings stay. Windows may warn about it, because the installer isn't signed: **More info** > **Run anyway**.
 
+### New in 1.6.1
+
+- **Sports for everybody:** Live TV's Sports page is there with every add-on now, and without any. It shows the NBA, the Superliga, the Premier League, the Champions League and other big football leagues for the next day and a half, in your own time, with live scores. Pick a league, follow your teams, and get a reminder.
+- **Clicking a live match** plays it if one of your channels has it in its guide. If not, NBA games open in your browser at League Pass or HBO Max (Settings; you need a subscription there), and football opens the match at SportScore.
+- **A channel that drops or stands still** goes on with its next source by itself.
+
 ### New in 1.6.0: Live TV, made new
 
 For add-ons with channels. With a programme guide you get:
@@ -60,7 +66,7 @@ For add-ons with channels. With a programme guide you get:
 - It installs beside the normal Stremio and keeps its own data.
 - It comes without movies and shows: like Stremio, it only shows what your own add-ons find.
 - To find new versions, the app asks GitHub when it starts and every six hours. You can turn that off: Settings > General > Update automatically.
-- Live scores ask sportscore.com for the list of matches being played, only while you look at the Sports page. It never says which teams you follow. Settings > Live scores turns it off.
+- The Sports page asks sportscore.com for the list of matches and scores, only while you look at it. It never says which teams you follow. Settings > Matches and live scores turns it off.
 - What else it asks the internet: YouTube for trailers, Wikipedia for people, animefillerlist.com for the filler marks, and, only if you link or add somebody, Letterboxd's and Trakt's public pages and Stremio's Cinemeta for the films. The names you link are kept in your own Stremio account, so that your other PCs know them.
 - For the NVIDIA Shield there is [a version of its own](https://github.com/Skolebot/stremio-mctv/releases/tag/shield-v1.5.3).
 
