@@ -31,6 +31,8 @@ export struct LiveMatch {
     score: string,
     live: bool,
     reminded: bool,
+    // None of the channels has it: it opens where it can be seen.
+    outside: bool,
 }
 
 // One of several channels at once.
@@ -152,6 +154,10 @@ export global Live {
     // Some score is shown: then it says whose numbers they are.
     in-out property <bool> scored;
     callback scores-site();
+    // The leagues there are matches of, and the one that is looked at.
+    in-out property <[string]> leagues;
+    in-out property <string> league;
+    callback league-chosen(string);
     // The banner shows what is on, without sound.
     in-out property <image> peek-frame;
     in-out property <bool> peek-showing;
@@ -1389,7 +1395,7 @@ component MatchRow inherits Rectangle {
     Crest { x: root.width - 52 * u - self.width; size: 30 * u; team: root.match.b; }
     Image {
         x: root.width - 34 * u; width: 17 * u; height: 17 * u;
-        source: root.match.live ? @image-url("../assets/images/icons/tv/play.svg") : @image-url("../assets/images/icons/tv/bell.svg");
+        source: root.match.live && root.match.outside ? @image-url("../assets/images/icons/tv/square-arrow-out-up-right.svg") : root.match.live ? @image-url("../assets/images/icons/tv/play.svg") : @image-url("../assets/images/icons/tv/bell.svg");
         colorize: root.match.live || root.match.reminded ? Tv.accent : hit.has-hover ? white : #ffffff66;
     }
     accessible-role: button;
@@ -1437,9 +1443,10 @@ component SportView inherits Rectangle {
         changed viewport-y => { Motion.moved(); }
         for _all in 1 : body := Rectangle {
             private property <length> main-h: root.some ? 212 * u + 30 * u : 0px;
+            private property <length> leagues-h: Live.leagues.length > 2 ? 52 * u : 0px;
             private property <length> teams-h: Live.teams.length > 0 ? 108 * u : 0px;
             width: root.width;
-            height: 8 * u + main-h + teams-h + own.height + others.height + (Live.more.length > 0 ? 230 * u : 0px) + 40 * u;
+            height: 8 * u + main-h + teams-h + leagues-h + own.height + others.height + (Live.more.length > 0 ? 230 * u : 0px) + 40 * u;
             if (root.some) : MainMatch {
                 x: 38 * u; y: 8 * u; width: root.width - 64 * u; u: root.u; match: Live.main;
                 clicked => {
@@ -1476,7 +1483,23 @@ component SportView inherits Rectangle {
                     touch := TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: team.name; accessible-checked: team.followed; accessible-action-default => { self.clicked(); } clicked => { Live.follow(team.name); } }
                 }
             }
-            own := Matches { x: 38 * u; y: 8 * u + body.main-h + body.teams-h; width: root.width - 64 * u; u: root.u; title: @tr("My Teams"); items: Live.own; watch(id, kind) => { root.watch(id, kind); } }
+            if (body.leagues-h > 0) : which := Flickable {
+                x: 26 * u; y: body.main-h + body.teams-h - 8 * u; width: root.width - 52 * u; height: 58 * u;
+                private property <length> wide;
+                viewport-width: max(self.width, self.wide);
+                GlassSwitch {
+                    x: 12 * u; y: 14 * u; height: 30 * u; u: root.u; room: 14 * u; size: 12.5 * u;
+                    plain: true;
+                    options: Live.leagues;
+                    nameless: @tr("All");
+                    value: Live.league;
+                    init => { which.wide = self.width + 24 * u; }
+                    changed width => { which.wide = self.width + 24 * u; }
+                    chosen(name) => { Live.league-chosen(name); }
+                    rolled(by) => { which.viewport-x = clamp(which.viewport-x + by, which.width - which.viewport-width, 0px); }
+                }
+            }
+            own := Matches { x: 38 * u; y: 8 * u + body.main-h + body.teams-h + body.leagues-h; width: root.width - 64 * u; u: root.u; title: @tr("My Teams"); items: Live.own; watch(id, kind) => { root.watch(id, kind); } }
             others := Matches { x: 38 * u; y: own.y + own.height; width: root.width - 64 * u; u: root.u; title: @tr("All Matches"); items: Live.others; watch(id, kind) => { root.watch(id, kind); } }
             if (Live.more.length > 0) : GlowRow { y: others.y + others.height; unit: root.unit; title: @tr("More Sports"); items: Live.more; watch(id, kind) => { root.watch(id, kind); } }
             if (Live.scored) : Text {
@@ -1490,7 +1513,7 @@ component SportView inherits Rectangle {
     }
     if (!root.some && Live.more.length == 0) : VerticalLayout {
         alignment: center;
-        EmptyState { unit: root.unit; height: 14 * root.unit; icon-source: @image-url("../assets/images/icons/tv/tv.svg"); title: @tr("No Sports Today"); message: @tr("Matches show up here when your channels’ guide has them."); }
+        EmptyState { unit: root.unit; height: 14 * root.unit; icon-source: @image-url("../assets/images/icons/tv/tv.svg"); title: @tr("No Sports Today"); message: @tr("The next matches show up here a day and a half before they begin."); }
     }
 }
 
@@ -1623,7 +1646,7 @@ export component LivePage inherits Page {
         watch(id, kind) => { root.watch(id, kind); }
         guide-of(title) => { Live.part = 1; root.chip-chosen(title); }
     }
-    if (root.guide && Live.part == 2 && root.sources.length > 0) : SportView { y: 76 * u; height: root.height - 76 * u; unit: root.unit; watch(id, kind) => { root.watch(id, kind); } }
+    if (Live.part == 2) : SportView { y: 76 * u; height: root.height - 76 * u; unit: root.unit; watch(id, kind) => { root.watch(id, kind); } }
 
     Rectangle {
         z: 40;
@@ -1632,13 +1655,20 @@ export component LivePage inherits Page {
         // (Clear while the banner is under it; then what passes below fades away.)
         private property <float> filled: root.watching && Live.banner.length > 0 ? clamp((root.watched - 40 * u) / (120 * u), 0, 1) : 1;
         Rectangle { x: -root.lead; width: parent.width + root.lead; opacity: parent.filled; visible: parent.filled > 0; background: root.watching ? @linear-gradient(180deg, Tv.page 0%, Tv.page.with-alpha(0.86) 60%, Tv.page.with-alpha(0) 100%) : Tv.page; }
-        EdgeFade { y: parent.height; u: root.u; scrolled: root.guide ? 0px : page.scrolled; }
+        EdgeFade { y: parent.height; u: root.u; scrolled: root.guide || Live.part == 2 ? 0px : page.scrolled; }
         if (!(root.watching && Live.banner.length > 0)) : TvHeading { x: 38 * u; y: 16 * u; height: 30 * u; u: root.u; text: @tr("Live TV"); }
         if (root.guide) : GlassSwitch {
             x: (parent.width - self.width) / 2; y: 14 * u; u: root.u;
             options: [@tr("Watch"), @tr("Guide"), @tr("Sports")];
             value: Live.part == 0 ? @tr("Watch") : Live.part == 1 ? @tr("Guide") : @tr("Sports");
             chosen(name) => { Live.part = name == @tr("Watch") ? 0 : name == @tr("Guide") ? 1 : 2; Live.turned(); }
+        }
+        // (An add-on without programmes has only its channels to show; the matches are there in any case.)
+        if (!root.guide && !(root.loading && root.channels.length == 0 && Live.part != 2)) : GlassSwitch {
+            x: (parent.width - self.width) / 2; y: 14 * u; u: root.u;
+            options: [@tr("Channels"), @tr("Sports")];
+            value: Live.part == 2 ? @tr("Sports") : @tr("Channels");
+            chosen(name) => { Live.part = name == @tr("Sports") ? 2 : 0; Live.turned(); }
         }
         if (root.sources.length > 1) : SelectField {
             x: parent.width - self.width - Tv.free-right * u;
@@ -1654,7 +1684,7 @@ export component LivePage inherits Page {
         }
     }
 
-    if (root.sources.length == 0) : VerticalLayout {
+    if (root.sources.length == 0 && Live.part != 2) : VerticalLayout {
         alignment: center;
         EmptyState {
             unit: root.unit;
@@ -1665,7 +1695,7 @@ export component LivePage inherits Page {
         }
         if (!root.addons-locked) : HorizontalLayout { alignment: center; TvPill { u: root.u; label: @tr("Browse Addons"); clicked => { root.browse-addons(); } } }
     }
-    if (root.sources.length > 0 && root.channels.length == 0 && !root.loading && root.chip == "") : VerticalLayout {
+    if (root.sources.length > 0 && root.channels.length == 0 && !root.loading && root.chip == "" && Live.part != 2) : VerticalLayout {
         alignment: center;
         EmptyState {
             unit: root.unit;
@@ -1695,7 +1725,7 @@ export component LivePage inherits Page {
         y: 76 * u;
         height: root.height - 76 * u;
         clip: true;
-        visible: root.sources.length > 0 && (root.channels.length > 0 || root.loading || root.chip != "") && !root.guide;
+        visible: root.sources.length > 0 && (root.channels.length > 0 || root.loading || root.chip != "") && !root.guide && Live.part != 2;
 
         list := ListView {
             horizontal-scrollbar-policy: ScrollBarPolicy.always-off;

@@ -812,9 +812,15 @@ export component SettingsPage inherits Page {
                     }
                     SettingsOption {
                         unit: root.unit;
-                        label: @tr("Live scores");
-                        description: @tr("On Live TV’s Sports page, for football and basketball. Asks sportscore.com what is being played.");
+                        label: @tr("Matches and live scores");
+                        description: @tr("The NBA and football on Live TV’s Sports page. Asks sportscore.com what is being played.");
                         ToggleSwitch { unit: root.unit; checked: Choices.live-scores; toggled => { Choices.change-live-scores(self.on); } }
+                    }
+                    SettingsOption {
+                        unit: root.unit;
+                        label: @tr("Open NBA games in HBO Max");
+                        description: @tr("Off: they open at nba.com, for League Pass. Both need a subscription of their own.");
+                        ToggleSwitch { unit: root.unit; checked: Choices.nba-at-hbo; toggled => { Choices.change-nba-at-hbo(self.on); } }
                     }
                     SettingsOption {
                         unit: root.unit;

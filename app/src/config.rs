@@ -42,6 +42,8 @@ pub struct AppConfig {
     pub trailers_behind: bool,
     /// How matches stand, on the Sports page.
     pub live_scores: bool,
+    /// NBA matches open at HBO Max, not at the NBA itself.
+    pub nba_at_hbo: bool,
     /// A channel plays on in the corner when the player is left.
     pub live_corner: bool,
     /// Pictures for what is on TV, by its name, where the add-on has none.
@@ -198,6 +200,7 @@ impl Default for AppConfig {
             ask_still_watching: true,
             trailers_behind: true,
             live_scores: true,
+            nba_at_hbo: false,
             live_corner: true,
             find_tv_pictures: true,
             mark_fillers: true,

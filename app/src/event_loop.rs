@@ -309,6 +309,18 @@ pub fn install_hover_preview_callbacks(
     choices.set_mark_fillers(crate::config::load_config().mark_fillers);
     choices.set_find_tv_pictures(crate::config::load_config().find_tv_pictures);
     choices.set_race_sources(crate::config::load_config().race_sources);
+    choices.set_nba_at_hbo(crate::config::load_config().nba_at_hbo);
+    choices.on_change_nba_at_hbo({
+        let ui_weak = ui_weak.clone();
+        move |on| {
+            if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<crate::Choices>().set_nba_at_hbo(on);
+            }
+            let mut config = crate::config::load_config();
+            config.nba_at_hbo = on;
+            crate::config::save_config(&config);
+        }
+    });
     choices.set_live_scores(crate::config::load_config().live_scores);
     choices.on_change_live_scores({
         let ui_weak = ui_weak.clone();

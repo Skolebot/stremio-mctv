@@ -395,43 +395,102 @@ fn watch_page(ui: &MainWindow, seen: &[&Channel], now: DateTime<Utc>, card: &dyn
 /// Who plays against whom, and whom somebody follows.
 fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: &dyn Fn(&Channel, &Show) -> bool) {
     let live = ui.global::<crate::Live>();
-    let mut found: Vec<(&Channel, &Show, (String, String))> = channels.iter().flat_map(|channel| channel.shows.iter().map(move |show| (channel, show))).filter(|(channel, show)| show.to > now && sport(channel, show)).filter_map(|(channel, show)| Some((channel, show, teams(&show.title)?))).collect();
-    found.sort_by_key(|(_, show, _)| show.from);
-    // (The same match on several channels is one: the first that has it.)
-    let mut told = std::collections::HashSet::new();
-    found.retain(|(_, show, pair)| told.insert((pair.clone(), show.from)));
-    let mine = |pair: &(String, String)| crate::live_kept::follows(&pair.0) || crate::live_kept::follows(&pair.1);
-    crate::live_kept::expect(found.iter().filter(|(_, _, pair)| mine(pair)).map(|(channel, show, _)| crate::live_kept::Reminder { channel: channel.id.clone(), kind: channel.kind.clone(), name: channel.name.clone(), title: show.title.clone(), from: show.from }).collect());
-    if crate::config::load_config().live_scores {
-        let basketball = |channel: &Channel, show: &Show| show.genres.iter().chain(&channel.genres).chain([&show.title, &channel.name]).any(|word| ["basket", "nba"].iter().any(|sport| word.to_lowercase().contains(sport)));
-        ask_scores(ui, found.iter().filter(|(_, show, _)| show.from <= now).map(|(channel, show, pair)| crate::scores::Wanted { a: pair.0.clone(), b: pair.1.clone(), from: show.from, to: show.to, basketball: basketball(channel, show) }).collect());
+    let config = crate::config::load_config();
+    let mut told = HashSet::new();
+    let mut found: Vec<Match> = channels
+        .iter()
+        .flat_map(|channel| channel.shows.iter().map(move |show| (channel, show)))
+        .filter(|(channel, show)| show.to > now && sport(channel, show))
+        .filter_map(|(channel, show)| {
+            let pair = teams(&show.title)?;
+            // (The same match on several channels is one: the first that has it.)
+            told.insert((pair.clone(), show.from)).then(|| Match {
+                basketball: show.genres.iter().chain(&channel.genres).chain([&show.title, &channel.name]).any(|word| ["basket", "nba"].iter().any(|sport| word.to_lowercase().contains(sport))),
+                score: (config.live_scores && show.from <= now).then(|| crate::scores::of(&pair.0, &pair.1, show.from)).flatten(),
+                pair,
+                from: show.from,
+                to: Some(show.to),
+                title: show.title.clone(),
+                channel_id: channel.id.clone(),
+                kind: channel.kind.clone(),
+                channel: channel.name.clone(),
+                genre: show.genres.first().cloned().unwrap_or_default(),
+                league: "",
+                on: show.from <= now,
+            })
+        })
+        .collect();
+    if config.live_scores {
+        ask_scores(ui, found.iter().filter(|one| one.on).map(|one| crate::scores::Wanted { a: one.pair.0.clone(), b: one.pair.1.clone(), from: one.from, to: one.to.unwrap_or(now), basketball: one.basketball }).collect());
+        // The matches everybody knows, whether a channel has them or not.
+        for fixture in crate::scores::fixtures() {
+            let both = |a: &str, b: &str| crate::scores::same(&fixture.home, a) && crate::scores::same(&fixture.away, b);
+            let near = |one: &Match| (one.from - fixture.from).num_minutes().abs() < 90 && (both(&one.pair.0, &one.pair.1) || both(&one.pair.1, &one.pair.0));
+            if let Some(one) = found.iter_mut().find(|one| near(one)) {
+                one.league = fixture.league;
+                continue;
+            }
+            found.push(Match {
+                channel_id: fixture.id(),
+                title: format!("{} – {}", fixture.home, fixture.away),
+                from: fixture.from,
+                to: None,
+                kind: "match".into(),
+                channel: fixture.league.into(),
+                // (Where it opens.)
+                genre: if fixture.league != "NBA" { "" } else if config.nba_at_hbo { "HBO Max" } else { "League Pass" }.into(),
+                league: fixture.league,
+                on: fixture.live,
+                basketball: fixture.score.as_ref().is_some_and(|score| score.basketball),
+                pair: (fixture.home, fixture.away),
+                score: fixture.score,
+            });
+        }
     }
-    let score = |show: &Show, pair: &(String, String)| (show.from <= now).then(|| crate::scores::of(&pair.0, &pair.1, show.from)).flatten().filter(|_| crate::config::load_config().live_scores);
-    let one = |(channel, show, pair): &(&Channel, &Show, (String, String))| {
-        let on = show.from <= now;
-        let score = score(show, pair);
-        let (a, b) = against(&pair.0, &pair.1);
+    found.sort_by_key(|one| one.from);
+    let followed = crate::live_kept::teams();
+    let mine = |one: &Match| followed.iter().any(|team| crate::scores::same(team, &one.pair.0) || crate::scores::same(team, &one.pair.1));
+    crate::live_kept::expect(found.iter().filter(|one| mine(one)).map(|one| crate::live_kept::Reminder { channel: one.channel_id.clone(), kind: one.kind.clone(), name: one.channel.clone(), title: one.title.clone(), from: one.from }).collect());
+    // One league, if that was chosen.
+    let mut leagues: Vec<&str> = found.iter().map(|one| one.league).filter(|league| !league.is_empty()).collect();
+    leagues.sort_by_key(|league| crate::scores::rank(league));
+    leagues.dedup();
+    leagues.insert(0, "");
+    let chosen = live.get_league();
+    if leagues.contains(&chosen.as_str()) {
+        found.retain(|one| chosen.is_empty() || one.league == chosen.as_str());
+    } else {
+        live.set_league("".into());
+    }
+    if let Some(new) = keep(&live.get_leagues(), leagues.into_iter().map(Into::into).collect()) {
+        live.set_leagues(new);
+    }
+    let one = |one: &Match| {
+        let (a, b) = against(&one.pair.0, &one.pair.1);
         LiveMatch {
             a,
             b,
-            channel_id: channel.id.as_str().into(),
-            media_type: channel.kind.as_str().into(),
-            channel: channel.name.as_str().into(),
-            title: show.title.as_str().into(),
-            begins: show.from.to_rfc3339().into(),
-            score: score.as_ref().map(|score| format!("{} – {}", score.a, score.b)).unwrap_or_default().into(),
-            time: if let Some(score) = &score { score.part.as_str().into() } else if on { "LIVE".into() } else { when(show.from, now).into() },
-            note: if on { remaining((show.to - now).num_minutes()) } else { show.genres.first().cloned().unwrap_or_default() }.into(),
-            live: on,
-            reminded: crate::live_kept::is_reminded(&channel.id, show.from),
+            channel_id: one.channel_id.as_str().into(),
+            media_type: one.kind.as_str().into(),
+            channel: one.channel.as_str().into(),
+            title: one.title.as_str().into(),
+            begins: one.from.to_rfc3339().into(),
+            score: one.score.as_ref().map(|score| format!("{} – {}", score.a, score.b)).unwrap_or_default().into(),
+            time: if let Some(score) = &one.score { score.part.as_str().into() } else if one.on { "LIVE".into() } else { when(one.from, now).into() },
+            note: match one.to {
+                Some(to) if one.on => remaining((to - now).num_minutes()),
+                _ => one.genre.clone(),
+            }
+            .into(),
+            live: one.on,
+            reminded: crate::live_kept::is_reminded(&one.channel_id, one.from),
+            outside: one.to.is_none(),
         }
     };
-    let main = found.iter().position(|(_, show, pair)| show.from <= now && mine(pair)).or_else(|| found.iter().position(|(_, show, _)| show.from <= now)).or(if found.is_empty() { None } else { Some(0) });
+    live.set_scored(found.iter().any(|one| one.score.is_some() || !one.league.is_empty()));
+    let main = found.iter().position(|one| one.on && mine(one)).or_else(|| found.iter().position(|one| one.on)).or_else(|| found.iter().position(&mine)).or(if found.is_empty() { None } else { Some(0) });
     let first = main.map(|at| found.remove(at));
-    live.set_scored(first.iter().chain(&found).any(|(_, show, pair)| score(show, pair).is_some()));
-    if let Some((_, show, pair)) = &first
-        && let Some(new) = score(show, pair)
-    {
+    if let Some(Match { pair, score: Some(new), .. }) = &first {
         // (Baskets are too many to celebrate.)
         let old = STOOD.replace(Some((pair.clone(), new.a, new.b)));
         if let Some((_, a, b)) = old.filter(|(old, ..)| old == pair && !new.basketball)
@@ -442,7 +501,7 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
         }
     }
     live.set_main(first.as_ref().map(&one).unwrap_or_default());
-    let (own, others): (Vec<_>, Vec<_>) = found.iter().partition(|(_, _, pair)| mine(pair));
+    let (own, others): (Vec<_>, Vec<_>) = found.iter().partition(|one| mine(one));
     if let Some(new) = keep(&live.get_own(), own.into_iter().take(20).map(&one).collect()) {
         live.set_own(new);
     }
@@ -450,10 +509,10 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
         live.set_others(new);
     }
     // Those that are followed first, then whoever plays next.
-    let mut names = crate::live_kept::teams();
-    for (_, _, pair) in first.iter().chain(&found) {
-        for name in [&pair.0, &pair.1] {
-            if names.len() < 40 && !names.contains(name) {
+    let mut names = followed.clone();
+    for one in first.iter().chain(&found) {
+        for name in [&one.pair.0, &one.pair.1] {
+            if names.len() < 40 && !names.iter().any(|other| crate::scores::same(other, name)) {
                 names.push(name.clone());
             }
         }
@@ -468,6 +527,23 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
     }
 }
 
+/// A match, from the guide or from the leagues' own plan.
+struct Match {
+    pair: (String, String),
+    from: DateTime<Utc>,
+    /// None for one that no channel has.
+    to: Option<DateTime<Utc>>,
+    title: String,
+    channel_id: String,
+    kind: String,
+    channel: String,
+    genre: String,
+    league: &'static str,
+    on: bool,
+    basketball: bool,
+    score: Option<crate::scores::Score>,
+}
+
 thread_local! {
     /// How the match at the top stood last.
     static STOOD: RefCell<Option<((String, String), u16, u16)>> = const { RefCell::new(None) };
@@ -475,12 +551,13 @@ thread_local! {
 
 /// (Only for somebody who looks at the matches.)
 fn ask_scores(ui: &MainWindow, wanted: Vec<crate::scores::Wanted>) {
-    if wanted.is_empty() || ui.get_active_tab() != PAGE || ui.get_show_player() || ui.global::<crate::Live>().get_part() != 2 || ui.global::<crate::Shown>().get_away() {
+    if ui.get_active_tab() != PAGE || ui.get_show_player() || ui.global::<crate::Live>().get_part() != 2 || ui.global::<crate::Shown>().get_away() {
         return;
     }
     let weak = ui.as_weak();
     tokio::spawn(async move {
-        if crate::scores::ask(wanted).await {
+        let (scores, plan) = futures::future::join(crate::scores::ask(wanted), crate::scores::ask_plan()).await;
+        if scores || plan {
             let _ = weak.upgrade_in_event_loop(|ui| refresh(&ui));
         }
     });
@@ -667,8 +744,11 @@ fn show(ui: &MainWindow) {
         .collect();
     if guide && state.day == 0 {
         watch_page(ui, &seen, now, &card, &sport);
-        sport_page(ui, &state.channels, now, &sport);
     }
+    if !guide && ui.global::<crate::Live>().get_more().row_count() > 0 {
+        ui.global::<crate::Live>().set_more(ModelRc::default());
+    }
+    sport_page(ui, if guide && state.day == 0 { &state.channels } else { &[] }, now, &sport);
     if guide {
         // (Those that have no picture may be known by their names. Only what is on, of the first ones.)
         let bare: Vec<Show> = seen.iter().take(60).filter_map(|channel| channel.shows.iter().find(|show| show.from <= now && show.to > now && show.picture.is_empty())).cloned().collect();
@@ -809,6 +889,13 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
         let weak = weak.clone();
         move |id, kind| {
             let id = id.to_string();
+            // (No channel has it: where it is shown opens in the browser.)
+            if id.starts_with("match:") {
+                if let Err(error) = open::that(crate::scores::place_of(&id, crate::config::load_config().nba_at_hbo)) {
+                    tracing::warn!(%error, "could not open the browser");
+                }
+                return;
+            }
             OPENED.set(id.clone());
             if let Some(ui) = weak.upgrade() {
                 super::several::peek_over(&ui);
@@ -942,6 +1029,15 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
                 state.day = 0;
                 other
             });
+        }
+    });
+    live.on_league_chosen({
+        let weak = weak.clone();
+        move |league| {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<crate::Live>().set_league(league);
+                show(&ui);
+            }
         }
     });
     live.on_follow({
