@@ -125,7 +125,7 @@ class H(BaseHTTPRequestHandler):
             if 'iptvdead' in flags(): return self.send(b'', code=502)
             if '/catalog/' in path: return self.send({'metas': [] if 'iptvempty' in flags() else all})
             if '/meta/' in path: return self.send({'meta': all[int(path.rsplit(':', 1)[1][:-5])]})
-            return self.send({'streams': [dict(name='Live', description='1080p', url=f'{BASE}/media/wide.mp4')]})
+            return self.send({'streams': [dict(name='Live 4K', description='2160p', url=f'{BASE}/media/trailer.mp4?first')] + [dict(name='Live', description='1080p', url=f'{BASE}/media/wide.mp4')]})
         if path.startswith(('/tv/', '/plaintv/')) and not path.endswith('manifest.json'):
             x = re.match(r'/(tv|plaintv)/(\w+)/tv/([^/]+?)(?:/(.*))?\.json$', path); ex = dict(p.split('=', 1) for p in (x[4] or '').split('&') if p); time.sleep(.4)
             if 'tvdead' in flags(): return self.send(b'', code=502)
@@ -133,7 +133,7 @@ class H(BaseHTTPRequestHandler):
                 sk = int(ex.get('skip', 0)); some = [i for i in range(len(CH)) if ex.get('genre', '') in ('', dict(s='Sports', n='News', m='Movies', k='Kids', d='Documentary')[CH[i][1]])]
                 return self.send({'metasDetailed' if 'date' in ex else 'metas': [tvmeta(i, ex.get('date')) for i in (some[sk:sk + 20] if x[1] == 'tv' else some)]})
             if x[2] == 'meta': return self.send({'meta': tvmeta(int(x[3][5:]), iso(datetime.datetime.now(datetime.timezone.utc))[:10])})
-            return self.send({'streams': [dict(name='Live', description='1080p', url=f'{BASE}/media/wide.mp4')]})
+            return self.send({'streams': [dict(name='Live 4K', description='2160p', url=f'{BASE}/media/trailer.mp4?first')] + [dict(name='Live', description='1080p', url=f'{BASE}/media/wide.mp4')]})
         if path.endswith('/feed.json'): return self.send([dict(id=m['id'], name=m['name'], type=m['type'], poster=m.get('poster'), imdbRating=m['imdbRating'], popularity=1000 - i, releaseInfo=m['releaseInfo']) for i, m in enumerate(films + shows)])
         if path.startswith('/wiki/'):
             q_ = parse_qs(urlsplit(self.path).query).get('q', [''])[0].lower(); time.sleep(.2)
