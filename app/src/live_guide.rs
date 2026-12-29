@@ -138,6 +138,14 @@ pub fn team_colour(name: &str) -> [u8; 3] {
     KNOWN.iter().find(|(known, _)| is(known)).map_or_else(|| OTHERS[name.bytes().fold(7usize, |all, byte| all.wrapping_mul(31).wrapping_add(byte.into())) % OTHERS.len()], |(_, colour)| *colour)
 }
 
+/// The colours of two teams that play each other: the guest's is another one when they are too much alike.
+pub fn two_colours(a: &str, b: &str) -> ([u8; 3], [u8; 3]) {
+    let (home, guest) = (team_colour(a), team_colour(b));
+    let far = |other: [u8; 3]| home.iter().zip(other).map(|(one, other)| (i32::from(*one) - i32::from(other)).pow(2)).sum::<i32>() > 90 * 90;
+    let guest = if far(guest) { guest } else { *[[31, 111, 235], [245, 130, 0], [150, 152, 162]].iter().find(|other| far(**other)).unwrap_or(&guest) };
+    (home, guest)
+}
+
 /// Safe as a part of an address.
 pub fn part(text: &str) -> String {
     text.bytes().fold(String::new(), |mut all, byte| {
@@ -857,6 +865,16 @@ mod tests {
         let tidied = tidy(all);
         assert_eq!(tidied.iter().map(|channel| channel.quality.as_str()).collect::<Vec<_>>(), ["4K", "HD", "SD", "Backup", "", "", "", ""]);
         assert_eq!(tidied.iter().filter(|channel| channel.own_logo).map(|channel| channel.name.as_str()).collect::<Vec<_>>(), ["Rai 2"]);
+    }
+
+    #[test]
+    fn two_teams_never_look_the_same() {
+        for (a, b) in [("Foxes", "Bears"), ("Silkeborg", "AaB"), ("Arsenal", "Liverpool"), ("AGF", "Randers"), ("Juventus", "Newcastle")] {
+            let (home, guest) = two_colours(a, b);
+            let far: i32 = home.iter().zip(guest).map(|(one, other)| (i32::from(*one) - i32::from(other)).pow(2)).sum();
+            assert!(far > 60 * 60, "{a} {b} {home:?} {guest:?}");
+        }
+        assert_eq!(two_colours("Brøndby", "FC København"), (team_colour("Brøndby"), team_colour("FC København")));
     }
 
     #[test]

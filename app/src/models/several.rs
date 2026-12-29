@@ -6,7 +6,7 @@ use std::{
         Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use playback_mpv::{PreviewConfig, PreviewEvent, PreviewRuntime, PreviewSource};
@@ -22,6 +22,9 @@ struct Extra {
     /// Its own number: the same channel can come twice after another.
     turn: u64,
     player: Option<PreviewRuntime>,
+    url: String,
+    /// When it was last called again.
+    again: Option<Instant>,
 }
 
 thread_local! { static EXTRAS: RefCell<Vec<Extra>> = const { RefCell::new(Vec::new()) }; }
@@ -56,19 +59,20 @@ pub fn add(ui: &MainWindow, base: String, id: &str, kind: &str, name: &str) {
     }
     static TURN: AtomicU64 = AtomicU64::new(1);
     let turn = TURN.fetch_add(1, Ordering::Relaxed);
-    EXTRAS.with_borrow_mut(|extras| extras.push(Extra { turn, player: None }));
+    EXTRAS.with_borrow_mut(|extras| extras.push(Extra { turn, player: None, url: String::new(), again: None }));
     all.push(LiveCell { id: id.into(), kind: kind.into(), name: name.into(), ..Default::default() });
     put(ui, all);
     let link = format!("{base}/stream/{kind}/{}.json", super::live::part(id));
     let weak = ui.as_weak();
     tokio::spawn(async move {
         let url = ask(&link).await;
-        let _ = weak.upgrade_in_event_loop(move |ui| match url.and_then(|url| start(&ui, turn, url)) {
-            Some(player) => {
+        let _ = weak.upgrade_in_event_loop(move |ui| match url.and_then(|url| Some((start(&ui, turn, url.clone())?, url))) {
+            Some((player, url)) => {
                 let mut player = Some(player);
                 EXTRAS.with_borrow_mut(|extras| {
                     if let Some(extra) = extras.iter_mut().find(|extra| extra.turn == turn) {
                         extra.player = player.take();
+                        extra.url = url;
                     }
                 });
                 // (Closed in the meantime.)
@@ -111,7 +115,15 @@ fn start(ui: &MainWindow, turn: u64, url: String) -> Option<PreviewRuntime> {
                 shown.store(true, Ordering::Release);
             });
         }
-        PreviewEvent::Unavailable { .. } | PreviewEvent::Finished { .. } => {
+        // (A channel has no end: when the line drops, it is called again.)
+        PreviewEvent::Finished { .. } => {
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                if !call_again(&ui, turn) {
+                    change(&ui, turn, |cell| cell.failed = true);
+                }
+            });
+        }
+        PreviewEvent::Unavailable { .. } => {
             let _ = weak.upgrade_in_event_loop(move |ui| change(&ui, turn, |cell| cell.failed = true));
         }
         _ => {}
@@ -120,9 +132,23 @@ fn start(ui: &MainWindow, turn: u64, url: String) -> Option<PreviewRuntime> {
     .ok()?;
     let controller = player.controller();
     let _ = controller.set_volume(volume_of(ui));
-    let source = PreviewSource { generation: turn, url, audio_url: None, start_seconds: 0.0, muted: true, large: true };
-    controller.play(source).ok()?;
+    controller.play(source(turn, url, true)).ok()?;
     Some(player)
+}
+
+fn source(turn: u64, url: String, muted: bool) -> PreviewSource {
+    PreviewSource { generation: turn, url, audio_url: None, start_seconds: 0.0, muted, large: true }
+}
+
+fn call_again(ui: &MainWindow, turn: u64) -> bool {
+    let heard = ui.global::<crate::Live>().get_heard();
+    EXTRAS.with_borrow_mut(|extras| {
+        let Some((at, extra)) = extras.iter_mut().enumerate().find(|(_, extra)| extra.turn == turn) else { return false };
+        let worth = extra.again.is_none_or(|last| last.elapsed() > Duration::from_secs(12));
+        extra.again = Some(Instant::now());
+        let Some(player) = extra.player.as_ref().filter(|_| worth) else { return false };
+        player.controller().play(source(turn, extra.url.clone(), heard != at as i32 + 1)).is_ok()
+    })
 }
 
 fn volume_of(ui: &MainWindow) -> f64 {

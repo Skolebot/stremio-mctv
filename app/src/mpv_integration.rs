@@ -1677,7 +1677,8 @@ impl NativePlaybackBridge {
         let navigation = navigation.clone();
         let _ = slint::invoke_from_event_loop(move || {
             let Some(ui) = ui.upgrade() else { return };
-            if navigation.snapshot().revision != route_revision {
+            // (On the way to another channel it already says which.)
+            if navigation.snapshot().revision != route_revision || crate::models::live::on_the_way() {
                 return;
             }
             if let Some(title) = title {
@@ -3625,6 +3626,15 @@ fn handle_event(
             let nothing_left = reason == EndReason::Error
                 && read_state(state_slot).duration > 0.0
                 && error.as_deref().is_some_and(|error| error.contains("(-16)"));
+            // A channel has no end: when the line drops, it is called again.
+            if reason == EndReason::Eof && crate::models::live::calls_again() {
+                let url = lock_session(session).opened.clone();
+                if let (Some(controller), Some(url)) = (controller.get(), url) {
+                    tracing::info!("the channel stopped sending: once more");
+                    log_command(controller.send(PlaybackCommand::Load { url, start_at: None }));
+                    return;
+                }
+            }
             if reason == EndReason::Eof || nothing_left {
                 let state = read_state(state_slot).clone();
                 let more = core.model().ok().is_some_and(|model| {

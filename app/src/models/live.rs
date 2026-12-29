@@ -4,7 +4,7 @@
 
 use crate::live_guide::{
     ALL_CHANNELS, Channel, FAVORITES, HOURS, MORE, SPORTS, Shelf, Show, Source, ask, chips, clock, day_name, groups_of, is_sport, of_genre, remaining, shelves,
-    sources, team_colour, teams, tidy, wanted_genre, window,
+    sources, team_colour, teams, two_colours, tidy, wanted_genre, window,
 };
 use crate::models::details::{load_meta_details_for_video, open_details_route};
 use crate::{AppModel, LiveCard, LiveChannel, LiveMatch, LivePick, LiveShelf, LiveShow, LiveTeam, MainWindow, NavigationController, image_cache};
@@ -145,7 +145,7 @@ fn keep<T: Clone + PartialEq + 'static>(old: &ModelRc<T>, new: Vec<T>) -> Option
 
 /// The two teams, if it's a match.
 fn sides(show: &Show) -> (LiveTeam, LiveTeam) {
-    if is_sport(&show.genres) && let Some((a, b)) = teams(&show.title) { (team(&a), team(&b)) } else { Default::default() }
+    if is_sport(&show.genres) && let Some((a, b)) = teams(&show.title) { against(&a, &b) } else { Default::default() }
 }
 
 /// What only the programme that is on shows of itself.
@@ -230,6 +230,13 @@ fn when(from: DateTime<Utc>, now: DateTime<Utc>) -> String {
     }
 }
 
+/// Two teams that play each other.
+fn against(a: &str, b: &str) -> (LiveTeam, LiveTeam) {
+    let (home, guest) = two_colours(a, b);
+    let in_colour = |name: &str, [r, g, b]: [u8; 3]| LiveTeam { colour: slint::Color::from_rgb_u8(r, g, b), ..team(name) };
+    (in_colour(a, home), in_colour(b, guest))
+}
+
 fn team(name: &str) -> LiveTeam {
     let [r, g, b] = team_colour(name);
     // (`FC København` is a K.)
@@ -257,7 +264,7 @@ fn watch_page(ui: &MainWindow, seen: &[&Channel], now: DateTime<Utc>, card: &dyn
         if sport(channel, show)
             && let Some((a, b)) = teams(&show.title)
         {
-            (card.a, card.b) = (team(&a), team(&b));
+            (card.a, card.b) = against(&a, &b);
             card.title = format!("{a} – {b}").into();
         }
         card
@@ -317,9 +324,10 @@ fn sport_page(ui: &MainWindow, channels: &[Channel], now: DateTime<Utc>, sport: 
     crate::live_kept::expect(found.iter().filter(|(_, _, pair)| mine(pair)).map(|(channel, show, _)| crate::live_kept::Reminder { channel: channel.id.clone(), kind: channel.kind.clone(), name: channel.name.clone(), title: show.title.clone(), from: show.from }).collect());
     let one = |(channel, show, pair): &(&Channel, &Show, (String, String))| {
         let on = show.from <= now;
+        let (a, b) = against(&pair.0, &pair.1);
         LiveMatch {
-            a: team(&pair.0),
-            b: team(&pair.1),
+            a,
+            b,
             channel_id: channel.id.as_str().into(),
             media_type: channel.kind.as_str().into(),
             channel: channel.name.as_str().into(),
@@ -985,6 +993,24 @@ fn tune(ui: &MainWindow, id: &str, kind: &str) {
             }
         });
     });
+}
+
+/// Another channel is chosen than the one whose picture is there.
+pub fn on_the_way() -> bool {
+    let on = ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+    on.is_some_and(|on| FLIPPING.with_borrow(|flipping| !flipping.played.is_empty() && flipping.played != on))
+}
+
+/// The channel that is watched stopped: whether it is worth another try. (Not again and again: then it is really over.)
+pub fn calls_again() -> bool {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_none() {
+        return false;
+    }
+    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let worth = last.is_none_or(|last| last.elapsed() > std::time::Duration::from_secs(12));
+    *last = Some(Instant::now());
+    worth
 }
 
 /// Says so when a channel turns out to have nothing to play, and goes back to the one that is still there.
