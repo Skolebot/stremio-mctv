@@ -39,12 +39,12 @@ The profiles of your Stremio account (a part of Stremio Supporter), the same as 
 
 <img src=".github/pictures/live.webp" width="900" alt="Live TV: a large banner, what is on now, and sports">
 
-For add-ons with channels and a programme guide.
+Sports are there with every add-on. The Watch page and the guide need one with channels and a programme guide.
 
 <table>
 <tr>
 <td width="50%"><img src=".github/pictures/live-guide.webp" alt="The guide: a row for each channel, with a red line at the current time"><br><b>The guide.</b> What's on shows its picture and glows where the red line crosses it.</td>
-<td width="50%"><img src=".github/pictures/live-sports.webp" alt="The Sports page: a match with its score, teams to follow, and the matches to come"><br><b>Sports.</b> Follow your teams, get a reminder before they play, and see live football and basketball scores.</td>
+<td width="50%"><img src=".github/pictures/live-sports.webp" alt="The Sports page: a match with its score, teams to follow, and the matches to come"><br><b>Sports.</b> The NBA, the Superliga, the Premier League and more, with live scores. Follow your teams and get a reminder before they play.</td>
 </tr>
 <tr>
 <td><img src=".github/pictures/live-four.webp" alt="Four channels at once"><br><b>Up to four channels at once.</b> Press V to add one, and Left or Right to choose which one you hear.</td>
