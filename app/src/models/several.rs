@@ -2,6 +2,7 @@
 
 use std::{
     cell::RefCell,
+    collections::VecDeque,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -22,7 +23,8 @@ struct Extra {
     /// Its own number: the same channel can come twice after another.
     turn: u64,
     player: Option<PreviewRuntime>,
-    url: String,
+    /// The channel's sources: the first is the one that plays, the others wait for it to fail.
+    urls: VecDeque<String>,
     /// When it was last called again.
     again: Option<Instant>,
 }
@@ -61,20 +63,20 @@ pub fn add(ui: &MainWindow, base: String, id: &str, kind: &str, name: &str) {
     }
     static TURN: AtomicU64 = AtomicU64::new(1);
     let turn = TURN.fetch_add(1, Ordering::Relaxed);
-    EXTRAS.with_borrow_mut(|extras| extras.push(Extra { turn, player: None, url: String::new(), again: None }));
+    EXTRAS.with_borrow_mut(|extras| extras.push(Extra { turn, player: None, urls: VecDeque::new(), again: None }));
     all.push(LiveCell { id: id.into(), kind: kind.into(), name: name.into(), ..Default::default() });
     put(ui, all);
     let link = format!("{base}/stream/{kind}/{}.json", super::live::part(id));
     let weak = ui.as_weak();
     tokio::spawn(async move {
-        let url = ask(&link).await;
-        let _ = weak.upgrade_in_event_loop(move |ui| match url.and_then(|url| Some((start(&ui, turn, url.clone())?, url))) {
-            Some((player, url)) => {
+        let urls = ask(&link).await;
+        let _ = weak.upgrade_in_event_loop(move |ui| match urls.front().cloned().and_then(|url| start(&ui, turn, url)) {
+            Some(player) => {
                 let mut player = Some(player);
                 EXTRAS.with_borrow_mut(|extras| {
                     if let Some(extra) = extras.iter_mut().find(|extra| extra.turn == turn) {
                         extra.player = player.take();
-                        extra.url = url;
+                        extra.urls = urls;
                     }
                 });
                 // (Closed in the meantime.)
@@ -96,7 +98,7 @@ pub fn peek(ui: &MainWindow, base: String, id: &str, kind: &str) {
     let link = format!("{base}/stream/{kind}/{}.json", super::live::part(id));
     let weak = ui.as_weak();
     tokio::spawn(async move {
-        let Some(url) = ask(&link).await else { return };
+        let Some(url) = ask(&link).await.pop_front() else { return };
         let _ = weak.clone().upgrade_in_event_loop(move |ui| {
             if PEEK.with_borrow(|(now, _)| *now != turn) || !fits(&ui) {
                 return;
@@ -142,19 +144,22 @@ pub fn peek_over(ui: &MainWindow) {
     ui.global::<crate::Live>().set_peek_showing(false);
 }
 
-/// The first of the channel's sources that is a plain address.
-async fn ask(link: &str) -> Option<String> {
+/// The channel's sources that are plain addresses.
+async fn ask(link: &str) -> VecDeque<String> {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     let client = CLIENT.get_or_init(|| reqwest::Client::builder().connect_timeout(Duration::from_secs(8)).timeout(Duration::from_secs(20)).build().unwrap_or_default());
-    let answer: serde_json::Value = client.get(link).send().await.ok()?.json().await.ok()?;
-    first(&answer)
+    let asked = async { client.get(link).send().await?.json::<serde_json::Value>().await };
+    asked.await.map(|answer| plain(&answer)).unwrap_or_default()
 }
 
-fn first(answer: &serde_json::Value) -> Option<String> {
-    answer["streams"].as_array()?.iter().filter_map(|stream| serde_json::from_value::<Stream>(stream.clone()).ok()).find_map(|stream| match stream.source {
-        StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => Some(url.to_string()),
-        _ => None,
-    })
+fn plain(answer: &serde_json::Value) -> VecDeque<String> {
+    let streams = answer["streams"].as_array().into_iter().flatten().filter_map(|stream| serde_json::from_value::<Stream>(stream.clone()).ok());
+    streams
+        .filter_map(|stream| match stream.source {
+            StreamSource::Url { url } if matches!(url.scheme(), "http" | "https") => Some(url.to_string()),
+            _ => None,
+        })
+        .collect()
 }
 
 fn start(ui: &MainWindow, turn: u64, url: String) -> Option<PreviewRuntime> {
@@ -177,13 +182,17 @@ fn start(ui: &MainWindow, turn: u64, url: String) -> Option<PreviewRuntime> {
         // (A channel has no end: when the line drops, it is called again.)
         PreviewEvent::Finished { .. } => {
             let _ = weak.upgrade_in_event_loop(move |ui| {
-                if !call_again(&ui, turn) {
+                if !call_again(&ui, turn, true) {
                     change(&ui, turn, |cell| cell.failed = true);
                 }
             });
         }
         PreviewEvent::Unavailable { .. } => {
-            let _ = weak.upgrade_in_event_loop(move |ui| change(&ui, turn, |cell| cell.failed = true));
+            let _ = weak.upgrade_in_event_loop(move |ui| {
+                if !call_again(&ui, turn, false) {
+                    change(&ui, turn, |cell| cell.failed = true);
+                }
+            });
         }
         _ => {}
     })
@@ -199,14 +208,18 @@ fn source(turn: u64, url: String, muted: bool) -> PreviewSource {
     PreviewSource { generation: turn, url, audio_url: None, start_seconds: 0.0, muted, large: true }
 }
 
-fn call_again(ui: &MainWindow, turn: u64) -> bool {
+/// The same source once more, if it came before (`same`) and not only just now; else the next one, as long as there is one.
+fn call_again(ui: &MainWindow, turn: u64, same: bool) -> bool {
     let heard = ui.global::<crate::Live>().get_heard();
     EXTRAS.with_borrow_mut(|extras| {
         let Some((at, extra)) = extras.iter_mut().enumerate().find(|(_, extra)| extra.turn == turn) else { return false };
-        let worth = extra.again.is_none_or(|last| last.elapsed() > Duration::from_secs(12));
+        let worth = same && super::live::once_more(extra.again.map(|last| last.elapsed()), extra.urls.len() < 2);
         extra.again = Some(Instant::now());
-        let Some(player) = extra.player.as_ref().filter(|_| worth) else { return false };
-        player.controller().play(source(turn, extra.url.clone(), heard != at as i32 + 1)).is_ok()
+        if !worth {
+            extra.urls.pop_front();
+        }
+        let (Some(player), Some(url)) = (&extra.player, extra.urls.front()) else { return false };
+        player.controller().play(source(turn, url.clone(), heard != at as i32 + 1)).is_ok()
     })
 }
 
@@ -286,14 +299,14 @@ pub fn clear(ui: &MainWindow) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn the_first_plain_address_is_taken() {
+    fn plain_addresses_are_taken_in_their_order() {
         let answer = serde_json::json!({"streams": [
             {"externalUrl": "https://example.com/page"},
             {"infoHash": "0123456789012345678901234567890123456789"},
             {"url": "https://example.com/live.m3u8", "name": "HD"},
             {"url": "https://example.com/other.m3u8"},
         ]});
-        assert_eq!(super::first(&answer).as_deref(), Some("https://example.com/live.m3u8"));
-        assert_eq!(super::first(&serde_json::json!({"streams": []})), None);
+        assert_eq!(super::plain(&answer), ["https://example.com/live.m3u8", "https://example.com/other.m3u8"]);
+        assert!(super::plain(&serde_json::json!({"streams": []})).is_empty());
     }
 }

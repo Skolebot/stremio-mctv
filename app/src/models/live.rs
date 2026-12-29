@@ -13,7 +13,7 @@ use chrono::{DateTime, Duration, Local, Timelike, Utc};
 use core_env::DesktopEnv;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::Instant,
@@ -563,7 +563,10 @@ fn ask_scores(ui: &MainWindow, wanted: Vec<crate::scores::Wanted>) {
     });
 }
 
-thread_local! { static TICKS: slint::Timer = slint::Timer::default(); }
+thread_local! {
+    static TICKS: slint::Timer = slint::Timer::default();
+    static LOOKS: slint::Timer = slint::Timer::default();
+}
 
 /// Something more is known: the page shows it, if it's open.
 pub fn refresh(ui: &MainWindow) {
@@ -907,6 +910,10 @@ pub fn setup(ui: &MainWindow, runtime: &Arc<Runtime<DesktopEnv, AppModel>>, navi
             load_meta_details_for_video(&runtime, id.clone(), Some(kind.to_string()), Some(id));
         }
     });
+    LOOKS.with(|looks| {
+        let weak = weak.clone();
+        looks.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(2), move || drop(weak.upgrade().map(|ui| look_at_it(&ui))));
+    });
     // What is on goes on while the page is looked at.
     TICKS.with(|ticks| {
         let weak = weak.clone();
@@ -1242,16 +1249,41 @@ pub fn on_the_way() -> bool {
     on.is_some_and(|on| FLIPPING.with_borrow(|flipping| !flipping.played.is_empty() && flipping.played != on))
 }
 
-/// The channel that is watched stopped: whether it is worth another try. (Not again and again: then it is really over.)
-pub fn calls_again() -> bool {
-    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    if ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_none() {
-        return false;
+/// Whether it is a channel that is watched.
+pub fn is_on() -> bool {
+    ON.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).is_some()
+}
+
+/// A picture that stands still: after this long the channel's next source is tried.
+const STUCK: std::time::Duration = std::time::Duration::from_secs(12);
+
+/// (Every other second, for somebody who watches a channel.)
+fn look_at_it(ui: &MainWindow) {
+    thread_local! { static SINCE: Cell<Option<Instant>> = const { Cell::new(None) }; }
+    let stands = ui.get_show_player() && ui.get_player_live() && ui.get_player_has_video_frame() && ui.get_player_buffering() && !ui.get_player_paused();
+    if !stands {
+        SINCE.set(None);
+        return;
     }
-    let mut last = LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let worth = last.is_none_or(|last| last.elapsed() > std::time::Duration::from_secs(12));
-    *last = Some(Instant::now());
-    worth
+    let since = SINCE.get().unwrap_or_else(Instant::now);
+    SINCE.set(Some(since));
+    if since.elapsed() > STUCK {
+        SINCE.set(None);
+        tracing::info!("the channel stands still: its next source");
+        ui.invoke_player_source_failed("The channel stopped sending.".into(), false);
+    }
+}
+
+/// The channel that is watched stopped. How long the same source lasted since the last time, if there was one.
+pub fn lasted() -> Option<std::time::Duration> {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    LAST.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).replace(Instant::now()).map(|last| last.elapsed())
+}
+
+/// Whether the same source is worth another try: one that holds for a minute is fine, and one that has nobody to take
+/// its place may drop more often. (Not again and again: then it is really over.)
+pub fn once_more(lasted: Option<std::time::Duration>, alone: bool) -> bool {
+    lasted.is_none_or(|lasted| lasted.as_secs() >= if alone { 12 } else { 60 })
 }
 
 /// Says so when a channel turns out to have nothing to play, and goes back to the one that is still there.
@@ -1473,7 +1505,10 @@ static ON: Mutex<Option<String>> = Mutex::new(None);
 
 /// Something else plays now: a channel, or not.
 pub fn playing(ui: &MainWindow, channel: Option<&str>) {
-    super::several::clear(ui);
+    // (Another source of the same channel leaves the others beside it alone.)
+    if channel.is_none_or(|channel| FLIPPING.with_borrow(|flipping| flipping.played != channel)) {
+        super::several::clear(ui);
+    }
     FLIPPING.with_borrow_mut(|flipping| flipping.again.clear());
     // (A programme from its beginning is a film like any other.)
     let channel = channel.filter(|id| {

@@ -3626,14 +3626,28 @@ fn handle_event(
             let nothing_left = reason == EndReason::Error
                 && read_state(state_slot).duration > 0.0
                 && error.as_deref().is_some_and(|error| error.contains("(-16)"));
-            // A channel has no end: when the line drops, it is called again.
-            if reason == EndReason::Eof && crate::models::live::calls_again() {
+            // A channel has no end: when the line drops, it is called again, or its next source is.
+            if reason == EndReason::Eof && crate::models::live::is_on() {
+                let lasted = crate::models::live::lasted();
                 let url = lock_session(session).opened.clone();
-                if let (Some(controller), Some(url)) = (controller.get(), url) {
-                    tracing::info!("the channel stopped sending: once more");
-                    log_command(controller.send(PlaybackCommand::Load { url, start_at: None }));
-                    return;
-                }
+                let controller = controller.clone();
+                let ui = ui.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let Some(ui) = ui.upgrade() else { return };
+                    let alone = slint::Model::row_count(&ui.get_stream_links()) < 2;
+                    if crate::models::live::once_more(lasted, alone)
+                        && let (Some(controller), Some(url)) = (controller.get(), url)
+                    {
+                        tracing::info!("the channel stopped sending: once more");
+                        log_command(controller.send(PlaybackCommand::Load { url, start_at: None }));
+                    } else if ui.get_live_corner() {
+                        ui.invoke_player_close();
+                    } else {
+                        tracing::info!("the channel stopped sending again: its next source");
+                        ui.invoke_player_source_failed("The channel stopped sending.".into(), false);
+                    }
+                });
+                return;
             }
             if reason == EndReason::Eof || nothing_left {
                 let state = read_state(state_slot).clone();
