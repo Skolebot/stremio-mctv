@@ -20,7 +20,7 @@ jobs:
         with:
           name: Stremio-TV-setup
           path: setup
-          run-id: 52545136361
+          run-id: 52586919955
           github-token: ${{ github.token }}
       - name: A software graphics card
         shell: bash
